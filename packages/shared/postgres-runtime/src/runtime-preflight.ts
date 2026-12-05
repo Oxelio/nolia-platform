@@ -10,6 +10,7 @@ import {
   type AccessInventory,
   columnPrivileges,
   migrationTable,
+  requiredRuntimeColumns,
   runtimeAccess,
   type RuntimeKind,
   tablePrivileges,
@@ -80,10 +81,12 @@ async function assertRelationPrivileges(
     where n.nspname = 'public' and c.relkind in ('r', 'p', 'v', 'm', 'f')
   `.execute(db);
   const relations = new Map<string, Set<string>>();
-  for (const row of result.rows) {
-    const { table_name: table, column_name: column } = row;
-    const access = inventory[table] ?? {};
-    if (inventory[table] && !row.is_table) {
+  for (const {
+    table_name: table,
+    column_name: column,
+    is_table: isTable,
+  } of result.rows) {
+    if (inventory[table] && !isTable) {
       throw new DatabasePrerequisiteError("schema_inventory");
     }
     const columns = relations.get(table) ?? new Set<string>();
@@ -91,6 +94,23 @@ async function assertRelationPrivileges(
       columns.add(column);
     }
     relations.set(table, columns);
+  }
+  for (const [table, access] of Object.entries(inventory)) {
+    const columns = relations.get(table);
+    if (
+      !columns ||
+      requiredRuntimeColumns[table]?.some((column) => !columns.has(column)) ||
+      Object.values(access).some(
+        (grant) =>
+          grant !== true && grant.some((column) => !columns.has(column)),
+      )
+    ) {
+      throw new DatabasePrerequisiteError("schema_inventory");
+    }
+  }
+  for (const row of result.rows) {
+    const { table_name: table, column_name: column } = row;
+    const access = inventory[table] ?? {};
     if (
       row.grant_option ||
       row.column_grant_option ||
@@ -105,18 +125,6 @@ async function assertRelationPrivileges(
         }))
     ) {
       throw new DatabasePrerequisiteError("runtime_privileges");
-    }
-  }
-  for (const [table, access] of Object.entries(inventory)) {
-    const columns = relations.get(table);
-    if (
-      !columns ||
-      Object.values(access).some(
-        (grant) =>
-          grant !== true && grant.some((column) => !columns.has(column)),
-      )
-    ) {
-      throw new DatabasePrerequisiteError("schema_inventory");
     }
   }
 }
@@ -143,11 +151,18 @@ export async function verifyRuntimeDatabase(
         phase = "runtime_privileges";
         const scope = await sql<{ valid: boolean }>`
         select has_database_privilege(current_database(), 'CONNECT')
+          and not pg_is_in_recovery()
+          and current_setting('default_transaction_read_only') = 'off'
           and not has_database_privilege(current_database(), 'CREATE, TEMP, CONNECT WITH GRANT OPTION')
           and has_schema_privilege('public', 'USAGE')
           and not has_schema_privilege('public', 'USAGE WITH GRANT OPTION')
           and not exists (
-            select 1 from pg_catalog.pg_namespace n where has_schema_privilege(n.oid, 'CREATE')
+            select 1 from pg_catalog.pg_namespace n
+            where has_schema_privilege(n.oid, 'CREATE') or (
+              n.nspname not in ('public', 'information_schema')
+              and left(n.nspname, 3) <> 'pg_'
+              and has_schema_privilege(n.oid, 'USAGE')
+            )
           )
           and not exists (
             select 1 from pg_catalog.pg_class c

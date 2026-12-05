@@ -25,10 +25,14 @@ vi.mock("@architecture/postgres-runtime", () => ({
   createPostgresDatabase: state.create,
   verifyRuntimeDatabase: state.verify,
 }));
-vi.mock("@architecture/postgres-runtime/preparation", () => ({
-  prepareDatabase: state.prepare,
-  migrateDatabase: state.migrate,
-}));
+vi.mock(
+  import("@architecture/postgres-runtime/preparation"),
+  async (original) => ({
+    ...(await original()),
+    prepareDatabase: state.prepare,
+    migrateDatabase: state.migrate,
+  }),
+);
 vi.mock("./preparation-config.js", () => ({
   loadDatabasePreparationConfig: () => ({
     user: "owner",

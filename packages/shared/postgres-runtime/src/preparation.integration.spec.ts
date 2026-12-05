@@ -15,12 +15,13 @@ import {
   KyselyOutboxWriterAdapter,
   type MessagingDatabase,
 } from "@architecture/messaging-persistence-kysely";
-import { sql } from "kysely";
+import { Kysely, PostgresDialect, sql } from "kysely";
+import { Pool } from "pg";
 import { expect, it } from "vitest";
 
-import { createPostgresDatabase } from "./database.js";
+import { createPostgresDatabase, type RuntimeDatabase } from "./database.js";
 import { getAllMigrations } from "./migration-inventory.js";
-import { prepareDatabase } from "./preparation.js";
+import { prepareDatabase, type RuntimeLogin } from "./preparation.js";
 import { verifyRuntimeDatabase } from "./runtime-preflight.js";
 
 const integrationUrl = process.env["IAM_INTEGRATION_DATABASE_URL"];
@@ -42,18 +43,30 @@ it.skipIf(!integrationUrl)(
     const suffix = randomUUID().replaceAll("-", "");
     const database = `iam_refactor_test_${suffix}`;
     const api = { user: `api_${suffix}`, password: randomUUID() };
-    const worker = { user: `worker_${suffix}`, password: randomUUID() };
+    const worker = {
+      user: `worker_${suffix}`,
+      password: `a\u0301\u00a0'\\${randomUUID()}`,
+    };
     const admin = createPostgresDatabase({
       connectionString: adminUrl.href,
       max: 1,
     });
     const testUrl = new URL(adminUrl);
     testUrl.pathname = "/" + database;
-    const owner = createPostgresDatabase({
-      connectionString: testUrl.href,
-      max: 1,
+    const ownerStatements: string[] = [];
+    const owner = new Kysely<RuntimeDatabase>({
+      dialect: new PostgresDialect({
+        pool: new Pool({
+          connectionString: testUrl.href,
+          max: 1,
+          options: "-c search_path=public",
+        }),
+      }),
+      log: ({ query }) => {
+        ownerStatements.push(query.sql);
+      },
     });
-    function runtime(login: typeof api) {
+    function runtime(login: RuntimeLogin) {
       const url = new URL(testUrl);
       url.username = login.user;
       url.password = login.password;
@@ -67,6 +80,18 @@ it.skipIf(!integrationUrl)(
         verifyRuntimeDatabase(owner, "api", api.user),
       ).rejects.toThrow("runtime_identity");
       await prepareDatabase(owner, { api, worker });
+      const passwordStatements = ownerStatements.filter((statement) =>
+        /alter role .* password /i.test(statement),
+      );
+      expect(passwordStatements).toHaveLength(2);
+      expect(
+        passwordStatements.every(
+          (statement) =>
+            statement.includes("SCRAM-SHA-256$") &&
+            !statement.includes(api.password) &&
+            !statement.includes(worker.password.slice(-36)),
+        ),
+      ).toBe(true);
       await verifyRuntimeDatabase(apiDb, "api", api.user);
       await verifyRuntimeDatabase(workerDb, "worker", worker.user);
       await expect(
@@ -206,6 +231,37 @@ it.skipIf(!integrationUrl)(
         verifyRuntimeDatabase(workerDb, "worker", worker.user),
       ).rejects.toThrow("runtime_identity");
       await sql`revoke ${sql.id(api.user)} from ${sql.id(worker.user)}`.execute(
+        owner,
+      );
+      await sql`create schema private_fixture`.execute(owner);
+      await sql`grant usage on schema private_fixture to public`.execute(owner);
+      await expect(
+        verifyRuntimeDatabase(workerDb, "worker", worker.user),
+      ).rejects.toThrow("runtime_privileges");
+      await sql`revoke usage on schema private_fixture from public`.execute(
+        owner,
+      );
+      await sql`alter role ${sql.id(worker.user)} in database ${sql.id(database)} set default_transaction_read_only to on`.execute(
+        owner,
+      );
+      const readOnlyRuntime = runtime(worker);
+      try {
+        await expect(
+          verifyRuntimeDatabase(readOnlyRuntime, "worker", worker.user),
+        ).rejects.toThrow("runtime_privileges");
+      } finally {
+        await readOnlyRuntime.destroy();
+        await sql`alter role ${sql.id(worker.user)} in database ${sql.id(database)} reset default_transaction_read_only`.execute(
+          owner,
+        );
+      }
+      await sql`alter table public.messaging_outbox rename column occurred_at to drifted_timestamp`.execute(
+        owner,
+      );
+      await expect(
+        verifyRuntimeDatabase(workerDb, "worker", worker.user),
+      ).rejects.toThrow("schema_inventory");
+      await sql`alter table public.messaging_outbox rename column drifted_timestamp to occurred_at`.execute(
         owner,
       );
       await owner

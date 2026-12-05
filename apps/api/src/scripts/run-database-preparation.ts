@@ -5,6 +5,7 @@ import {
 import {
   migrateDatabase,
   prepareDatabase,
+  validateRuntimeLogins,
 } from "@architecture/postgres-runtime/preparation";
 
 import {
@@ -19,14 +20,8 @@ export async function runDatabasePreparation(
   try {
     const config = loadDatabasePreparationConfig();
     const logins = operation === "down" ? undefined : loadRuntimeLogins();
-    if (
-      logins &&
-      Object.values(logins).some(
-        ({ password, user }) =>
-          user === config.user || password === config.password,
-      )
-    ) {
-      throw new Error("Runtime logins must differ from the preparation login");
+    if (logins) {
+      validateRuntimeLogins(logins, config);
     }
     const owner = createPostgresDatabase({ ...config, max: 1 });
     try {

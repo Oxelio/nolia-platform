@@ -1,3 +1,4 @@
+import { createPostgresDatabase } from "@architecture/postgres-runtime";
 import { config } from "dotenv";
 import { expect, it, vi } from "vitest";
 
@@ -5,8 +6,13 @@ import {
   loadDatabasePreparationConfig,
   loadRuntimeLogins,
 } from "./preparation-config.js";
+import { runDatabasePreparation } from "./run-database-preparation.js";
 
 vi.mock("dotenv", () => ({ config: vi.fn() }));
+vi.mock("@architecture/postgres-runtime", () => ({
+  createPostgresDatabase: vi.fn(),
+  verifyRuntimeDatabase: vi.fn(),
+}));
 
 const base = {
   DATABASE_HOST: "postgres",
@@ -56,3 +62,37 @@ it("rejects API-only credentials and missing separate Worker credentials", () =>
     }),
   ).toThrow(/^Invalid runtime login configuration$/);
 });
+
+it.each([
+  { WORKER_DATABASE_USER: base.API_DATABASE_USER },
+  { WORKER_DATABASE_PASSWORD: base.API_DATABASE_PASSWORD },
+  { WORKER_DATABASE_USER: "invalid name" },
+  { WORKER_DATABASE_PASSWORD: base.PREPARATION_DATABASE_PASSWORD },
+  {
+    API_DATABASE_PASSWORD: "a\u0301-fixture",
+    WORKER_DATABASE_PASSWORD: "á-fixture",
+  },
+])(
+  "validates runtime logins before opening the reset connection",
+  async (overrides) => {
+    const previousExitCode = process.exitCode;
+    const logger = vi
+      .spyOn(console, "error")
+      .mockImplementation(() => undefined);
+    for (const [key, value] of Object.entries({ ...base, ...overrides })) {
+      vi.stubEnv(key, value);
+    }
+    try {
+      await runDatabasePreparation("reset");
+      expect(createPostgresDatabase).not.toHaveBeenCalled();
+      expect(logger).toHaveBeenCalledExactlyOnceWith(
+        "Database preparation failed: configuration",
+      );
+      expect(process.exitCode).toBe(1);
+    } finally {
+      process.exitCode = previousExitCode;
+      logger.mockRestore();
+      vi.unstubAllEnvs();
+    }
+  },
+);

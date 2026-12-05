@@ -29,6 +29,23 @@ const lifecycle: TableAccess = { ...writes, DELETE: true };
 
 export const migrationTable = "kysely_migration";
 
+const outboxColumns = [
+  "id",
+  "topic",
+  "version",
+  "aggregate_id",
+  "occurred_at",
+  "payload",
+  "context",
+  "status",
+  "attempts",
+  "available_at",
+  "claimed_at",
+  "claim_token",
+  "published_at",
+  "last_error",
+] as const;
+
 const api: AccessInventory = {
   iam_users: lifecycle,
   iam_login_identities: writes,
@@ -56,22 +73,7 @@ const api: AccessInventory = {
   iam_oauth_pending: lifecycle,
   messaging_outbox: {
     SELECT: ["id"],
-    INSERT: [
-      "id",
-      "topic",
-      "version",
-      "aggregate_id",
-      "occurred_at",
-      "payload",
-      "context",
-      "status",
-      "attempts",
-      "available_at",
-      "claimed_at",
-      "claim_token",
-      "published_at",
-      "last_error",
-    ],
+    INSERT: outboxColumns,
   },
   audit_events: { SELECT: true, DELETE: true },
   audit_deleted_subjects: { SELECT: ["expires_at"], DELETE: true },
@@ -107,6 +109,47 @@ const deliveryColumns = [
   "claim_token",
   "sent_at",
 ] as const;
+const auditColumns = [
+  "id",
+  "type",
+  "actor_type",
+  "actor_id",
+  "subject_id",
+  "result",
+  "occurred_at",
+  "expires_at",
+  "metadata",
+  "correlation_id",
+  "client",
+  "legal_hold",
+  "actor_reference",
+  "subject_reference",
+  "network_fingerprint",
+] as const;
+
+export const requiredRuntimeColumns: Readonly<
+  Record<string, readonly string[]>
+> = {
+  audit_events: auditColumns,
+  iam_security_config_revisions: [
+    "representation_version",
+    "comparison_data",
+    "justification",
+    "origin",
+    "restored_from_revision_id",
+    "id",
+    "version",
+    "status",
+    "values",
+    "created_by",
+    "created_at",
+    "published_at",
+    "previous_revision_id",
+  ],
+  messaging_outbox: outboxColumns,
+  notification_preferences: ["user_id", "channel", "enabled", "updated_at"],
+  notifications: notificationColumns,
+};
 
 const worker: AccessInventory = {
   iam_users: { SELECT: ["id", "role", "status"] },
@@ -129,23 +172,7 @@ const worker: AccessInventory = {
   },
   audit_events: {
     SELECT: true,
-    INSERT: [
-      "id",
-      "type",
-      "actor_type",
-      "actor_id",
-      "subject_id",
-      "result",
-      "occurred_at",
-      "expires_at",
-      "metadata",
-      "correlation_id",
-      "client",
-      "legal_hold",
-      "actor_reference",
-      "subject_reference",
-      "network_fingerprint",
-    ],
+    INSERT: auditColumns,
     UPDATE: ["actor_id", "subject_id", "metadata", "correlation_id", "client"],
     DELETE: true,
   },
