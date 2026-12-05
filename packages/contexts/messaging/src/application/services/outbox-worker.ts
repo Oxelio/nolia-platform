@@ -3,7 +3,7 @@ import type { IntegrationEvent } from "@architecture/messaging/domain";
 import { OutboxRepository } from "#repositories/outbox.repository";
 
 export interface OutboxWorkerLogger {
-  error(details: unknown, message: string): void;
+  error(details: { readonly settled?: boolean }, message: string): void;
 }
 
 export interface IntegrationEventDispatcher {
@@ -34,16 +34,13 @@ export class OutboxWorker {
         message.markPublished();
       } catch {
         message.markFailed("dispatch_failed");
-        this.logger.error(
-          { eventId: message.identifier.value, code: "dispatch_failed" },
-          "Outbox dispatch failed",
-        );
       }
-      if (!(await this.repository.finalize(claim))) {
-        this.logger.error(
-          { eventId: message.identifier.value },
-          "Outbox claim expired or replaced",
-        );
+      const settled = await this.repository.finalize(claim);
+      if (message.status !== "published") {
+        this.logger.error({ settled }, "Outbox dispatch failed");
+      }
+      if (!settled) {
+        this.logger.error({}, "Outbox claim expired or replaced");
       }
       processed += 1;
     }

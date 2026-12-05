@@ -9,11 +9,12 @@ interface QueueDiagnostics {
   readonly succeeded: number;
   readonly withheld: number;
   readonly deadLetters: number;
-  readonly failed: number;
-  readonly attempted: number;
+  readonly awaitingRetry: number;
+  readonly recordedAttempts: number;
   readonly unresolved: number;
   readonly oldestOutstandingSeconds: number | null;
   readonly oldestActionableSeconds: number | null;
+  readonly oldestRetriedSeconds: number | null;
 }
 
 function queueDiagnostics(
@@ -33,13 +34,15 @@ function queueDiagnostics(
       count(*) filter (where status = ${success})::integer as "succeeded",
       count(*) filter (where status = 'suppressed')::integer as "withheld",
       count(*) filter (where status = 'dead_letter')::integer as "deadLetters",
-      count(*) filter (where status = 'failed')::integer as "failed",
-      coalesce(sum(attempts), 0)::float8 as "attempted",
+      count(*) filter (where status = 'failed')::integer as "awaitingRetry",
+      coalesce(sum(attempts), 0)::float8 as "recordedAttempts",
       ${unresolved} as "unresolved",
       extract(epoch from clock_timestamp() - min(${createdAt})
         filter (where status in ('pending', 'failed', 'processing')))::float8 as "oldestOutstandingSeconds",
       extract(epoch from clock_timestamp() - min(${createdAt})
-        filter (where (${due}) or (${expired})))::float8 as "oldestActionableSeconds"
+        filter (where (${due}) or (${expired})))::float8 as "oldestActionableSeconds",
+      extract(epoch from clock_timestamp() - min(${createdAt})
+        filter (where status = 'failed'))::float8 as "oldestRetriedSeconds"
     from ${source}
   `;
 }

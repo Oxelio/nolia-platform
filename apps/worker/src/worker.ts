@@ -118,12 +118,16 @@ export async function startWorker(config: WorkerConfig, stopping: AbortSignal) {
       ),
       router,
       {
-        error: (_details, message) =>
-          workerDiagnostic(
-            message === "Outbox dispatch failed"
-              ? "worker.outbox.dispatch_failed"
-              : "worker.outbox.ownership_lost",
-          ),
+        error: (details, message) => {
+          if (message === "Outbox dispatch failed") {
+            workerDiagnostic("worker.outbox.dispatch_failed");
+            if (details.settled) {
+              workerDiagnostic("worker.attempt_failed", { loop: "outbox" });
+            }
+          } else {
+            workerDiagnostic("worker.outbox.ownership_lost");
+          }
+        },
       },
     );
     const startedAt = Date.now();
@@ -176,6 +180,10 @@ export async function startWorker(config: WorkerConfig, stopping: AbortSignal) {
       async () => {
         const result = await notifications.deliverPending.execute({
           signal: stopping,
+          onFailedAttempt: () =>
+            workerDiagnostic("worker.attempt_failed", {
+              loop: "notifications",
+            }),
         });
         if (!result.success) {
           throw new Error("Notification delivery poll rejected");
@@ -202,14 +210,25 @@ export async function startWorker(config: WorkerConfig, stopping: AbortSignal) {
           }
           workerDiagnostic("worker.heartbeat", { loops, lastAuditSuccess });
           const now = Date.now();
-          if (now - (lastAuditSuccess ?? startedAt) > 7_200_000) {
+          if (now - (lastAuditSuccess ?? startedAt) >= 7_200_000) {
             workerDiagnostic("worker.audit.purge_overdue");
+          }
+        },
+        () => workerDiagnostic("worker.heartbeat_failed"),
+        30_000,
+        true,
+      ),
+      startBackgroundPolling(
+        async () => {
+          if (stopping.aborted) {
+            return;
           }
           const queues = await collectProgress(db, stopping);
           if (!queues || stopping.aborted) {
             return;
           }
           workerDiagnostic("worker.progress", queues);
+          const now = Date.now();
           const deadLetters =
             queues.outbox.deadLetters + queues.notifications.deadLetters;
           if (
@@ -226,8 +245,7 @@ export async function startWorker(config: WorkerConfig, stopping: AbortSignal) {
             if (
               queue.expiredClaims > 0 ||
               (queue.oldestActionableSeconds ?? 0) > 300 ||
-              (queue.failed > 0 &&
-                (queue.oldestOutstandingSeconds ?? 0) > 300) ||
+              (queue.oldestRetriedSeconds ?? 0) > 300 ||
               (queue.due > 0 &&
                 now - (loops[name].lastCompletedAt ?? startedAt) > 300_000)
             ) {

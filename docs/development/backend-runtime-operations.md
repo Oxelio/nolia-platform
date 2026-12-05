@@ -71,8 +71,35 @@ Inspect the Worker process and its structured `worker.heartbeat` and
 `docker compose logs --since 5m worker` for the local Compose profile.
 Compare actual publication, send and withholding counts with due work,
 expired claims and oldest outstanding ages. A polled iteration may finish
-after recording a retry. Track failed attempts and unresolved eligibility
-separately from settlement and report any increase in dead letters.
+after recording a retry. Count `worker.attempt_failed` per loop across Worker
+replicas. Each event represents a failed attempt accepted at fenced
+finalization, including an exhausted attempt. The `awaitingRetry` gauge counts
+rows in retry backoff or due for retry. `recordedAttempts` sums attempts on
+retained rows, including successful attempts. Observe unresolved eligibility
+checks, expired claims and any increase in dead letters separately.
+
+Run the following check from the active Compose project under local
+supervision. It exits unsuccessfully if the Worker service is absent, any
+replica is stopped, or any running replica has emitted no heartbeat in its
+current run in the last 90 seconds.
+
+```bash
+(
+  set -e -o pipefail
+  ids=$(docker compose ps -aq worker)
+  test -n "$ids"
+  for id in $ids; do
+    state=$(docker inspect --format '{{.State.Running}} {{.State.StartedAt}}' "$id")
+    read -r running started <<< "$state"
+    test "$running" = true
+    docker logs --since 90s --timestamps "$id" 2>&1 |
+      awk -v started="$started" '
+        $1 >= started && $2 ~ /^\{"event":"worker\.heartbeat"/ { found = 1 }
+        END { exit !found }
+      '
+  done
+)
+```
 
 Alert on a missing heartbeat for 90 seconds, no completed processing
 iteration for five minutes while due work exists, actionable or repeatedly

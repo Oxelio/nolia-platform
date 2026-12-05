@@ -149,13 +149,13 @@ it("distinguishes poll completion and failed progress, warns on aged work, and s
     outbox: {
       due: 2,
       deadLetters: 0,
-      failed: 1,
-      oldestOutstandingSeconds: 301,
+      oldestRetriedSeconds: 301,
     },
     notifications: { due: 1, deadLetters: 0, expiredClaims: 1 },
   };
+  const pending = Promise.withResolvers<typeof progress>();
   state.progress
-    .mockResolvedValueOnce(progress)
+    .mockReturnValueOnce(pending.promise)
     .mockResolvedValueOnce({
       ...progress,
       outbox: { ...progress.outbox, deadLetters: 1 },
@@ -163,25 +163,40 @@ it("distinguishes poll completion and failed progress, warns on aged work, and s
     .mockRejectedValueOnce(new Error("diagnostic-secret-sentinel"));
   const stopping = new AbortController();
   const worker = await startWorker(config, stopping.signal);
-  const [outbox, notifications, audit, diagnostic] = state.schedules;
-  if (!outbox || !notifications || !audit || !diagnostic) {
+  const [outbox, notifications, audit, heartbeat, diagnostic] = state.schedules;
+  if (!outbox || !notifications || !audit || !heartbeat || !diagnostic) {
     throw new Error("Missing required poller");
   }
   expect(state.schedules.map(({ interval }) => interval)).toEqual([
-    1_000, 1_000, 3_600_000, 30_000,
+    1_000, 1_000, 3_600_000, 30_000, 30_000,
   ]);
   expect(audit.immediate).toBe(true);
+  expect(heartbeat.immediate).toBe(true);
   await expect(outbox.work()).rejects.toBe(failure);
   outbox.onError(failure);
   await notifications.work();
   await audit.work();
-  await diagnostic.work();
+  const collecting = diagnostic.work();
+  await heartbeat.work();
+  expect(
+    logger.mock.calls.some(([line]) =>
+      String(line).includes('"event":"worker.heartbeat"'),
+    ),
+  ).toBe(true);
+  expect(
+    logger.mock.calls.some(([line]) =>
+      String(line).includes('"event":"worker.progress"'),
+    ),
+  ).toBe(false);
+  pending.resolve(progress);
+  await collecting;
   await outbox.work();
   await diagnostic.work();
   await expect(diagnostic.work()).rejects.toThrow("diagnostic-secret-sentinel");
   diagnostic.onError(failure);
   stopping.abort();
   await outbox.work();
+  await heartbeat.work();
   await diagnostic.work();
   await Promise.all([worker.close(), worker.close()]);
   expect(drain).toHaveBeenCalledTimes(2);

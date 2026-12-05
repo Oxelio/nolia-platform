@@ -146,9 +146,36 @@ it.skipIf(!integrationUrl)(
   async () => {
     await withPreparedDatabase(async ({ owner, api, worker, env }) => {
       const eventId = randomUUID();
-      await new KyselyOutboxWriterAdapter(
+      const oldPending = randomUUID();
+      const recentRetry = randomUUID();
+      const outbox = new KyselyOutboxWriterAdapter(
         api.$pickTables<keyof MessagingDatabase>(),
-      ).append([acceptedFact(eventId)]);
+      );
+      await owner.transaction().execute(async (trx) => {
+        // Keep both fixture rows outside the runnable queue during collection.
+        const writer = new KyselyOutboxWriterAdapter(
+          trx.$pickTables<keyof MessagingDatabase>(),
+        );
+        await writer.append([
+          acceptedFact(oldPending),
+          acceptedFact(recentRetry),
+        ]);
+        const deferredUntil = new Date(Date.now() + 3_600_000);
+        await trx
+          .updateTable("messaging_outbox")
+          .set({
+            available_at: deferredUntil,
+            occurred_at: new Date(Date.now() - 3_600_000),
+          })
+          .where("id", "=", oldPending)
+          .execute();
+        await trx
+          .updateTable("messaging_outbox")
+          .set({ available_at: deferredUntil, status: "failed", attempts: 1 })
+          .where("id", "=", recentRetry)
+          .execute();
+      });
+      await outbox.append([acceptedFact(eventId)]);
       const processFixture = launchWorker(env);
       try {
         await processFixture.started();
@@ -176,9 +203,17 @@ it.skipIf(!integrationUrl)(
           new AbortController().signal,
         );
         expect(progress).toMatchObject({
-          outbox: { succeeded: 1, due: 0 },
+          outbox: {
+            succeeded: 1,
+            due: 0,
+            future: 2,
+            awaitingRetry: 1,
+            recordedAttempts: 2,
+          },
           notifications: { succeeded: 0, due: 0 },
         });
+        expect(progress?.outbox.oldestOutstandingSeconds).toBeGreaterThan(300);
+        expect(progress?.outbox.oldestRetriedSeconds).toBeLessThan(300);
         expect(JSON.stringify(progress)).not.toContain("payload-sentinel");
         if (process.platform !== "win32") {
           expect(await processFixture.stop("SIGTERM")).toEqual([0, null]);
