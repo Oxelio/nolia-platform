@@ -93,6 +93,21 @@ jobs:
           docker build --file apps/web/Dockerfile --tag architecture-web-web:log-canary .
           bash apps/web/test/nginx-log-confidentiality.sh architecture-web-web:log-canary
 
+      - name: Verify the Worker production image
+        shell: bash
+        run: |
+          docker build --file apps/worker/Dockerfile --tag architecture-web-worker:validation .
+          docker run --rm --network none architecture-web-worker:validation --eval '
+            const assert = require("node:assert/strict");
+            const fs = require("node:fs");
+            assert.notEqual(process.getuid(), 0);
+            assert.ok(fs.existsSync("dist/main.js"));
+            const packages = fs.readdirSync("node_modules/.pnpm");
+            for (const prefix of ["ioredis@", "redis@", "fastify@", "oidc-provider@", "@modelcontextprotocol+", "@architecture+iam-session-redis@"]) {
+              assert.ok(!packages.some(name => name.startsWith(prefix)), prefix);
+            }
+          '
+
       - name: Preview release version without publishing
         run: pnpm release:plan
 

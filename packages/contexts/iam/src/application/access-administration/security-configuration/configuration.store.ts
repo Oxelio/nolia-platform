@@ -26,7 +26,6 @@ export interface PublishedConfigurationReader {
   readPublished(): Promise<ConfigurationRevision>;
 }
 export interface ConfigurationStore extends PublishedConfigurationReader {
-  initialize(): Promise<void>;
   readCenter(): Promise<{
     published: ConfigurationRevision;
     revisions: readonly ConfigurationRevisionMetadata[];

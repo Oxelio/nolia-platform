@@ -240,6 +240,9 @@ importers:
       '@architecture/audit-persistence-kysely':
         specifier: workspace:*
         version: link:../../packages/adapters/audit/persistence-kysely
+      '@architecture/audit-sha256':
+        specifier: workspace:*
+        version: link:../../packages/adapters/audit/sha256
       '@architecture/iam':
         specifier: workspace:*
         version: link:../../packages/contexts/iam
@@ -264,21 +267,18 @@ importers:
       '@architecture/messaging-persistence-kysely':
         specifier: workspace:*
         version: link:../../packages/adapters/messaging/persistence-kysely
+      '@architecture/node-runtime':
+        specifier: workspace:*
+        version: link:../../packages/shared/node-runtime
       '@architecture/notifications':
         specifier: workspace:*
         version: link:../../packages/contexts/notifications
-      '@architecture/notifications-delivery-nodemailer':
-        specifier: workspace:*
-        version: link:../../packages/adapters/notifications/delivery-nodemailer
-      '@architecture/notifications-delivery-slack-webhook':
-        specifier: workspace:*
-        version: link:../../packages/adapters/notifications/delivery-slack-webhook
-      '@architecture/notifications-delivery-sms-webhook':
-        specifier: workspace:*
-        version: link:../../packages/adapters/notifications/delivery-sms-webhook
       '@architecture/notifications-persistence-kysely':
         specifier: workspace:*
         version: link:../../packages/adapters/notifications/persistence-kysely
+      '@architecture/postgres-runtime':
+        specifier: workspace:*
+        version: link:../../packages/shared/postgres-runtime
       '@fastify/cookie':
         specifier: ^11.1.2
         version: 11.1.2
@@ -501,6 +501,88 @@ importers:
         specifier: ^4.1.10
         version: 4.1.10(@types/node@24.13.3)(@vitest/coverage-v8@4.1.10)(jsdom@31.0.1)(vite@8.1.5(@types/node@24.13.3)(esbuild@0.28.1)(jiti@1.21.7)(tsx@4.23.1)(yaml@2.9.1))
 
+  apps/worker:
+    dependencies:
+      '@architecture/audit':
+        specifier: workspace:*
+        version: link:../../packages/contexts/audit
+      '@architecture/audit-persistence-kysely':
+        specifier: workspace:*
+        version: link:../../packages/adapters/audit/persistence-kysely
+      '@architecture/audit-sha256':
+        specifier: workspace:*
+        version: link:../../packages/adapters/audit/sha256
+      '@architecture/iam':
+        specifier: workspace:*
+        version: link:../../packages/contexts/iam
+      '@architecture/iam-persistence-kysely':
+        specifier: workspace:*
+        version: link:../../packages/adapters/iam/persistence-kysely
+      '@architecture/messaging':
+        specifier: workspace:*
+        version: link:../../packages/contexts/messaging
+      '@architecture/messaging-persistence-kysely':
+        specifier: workspace:*
+        version: link:../../packages/adapters/messaging/persistence-kysely
+      '@architecture/node-runtime':
+        specifier: workspace:*
+        version: link:../../packages/shared/node-runtime
+      '@architecture/notifications':
+        specifier: workspace:*
+        version: link:../../packages/contexts/notifications
+      '@architecture/notifications-delivery-nodemailer':
+        specifier: workspace:*
+        version: link:../../packages/adapters/notifications/delivery-nodemailer
+      '@architecture/notifications-delivery-slack-webhook':
+        specifier: workspace:*
+        version: link:../../packages/adapters/notifications/delivery-slack-webhook
+      '@architecture/notifications-delivery-sms-webhook':
+        specifier: workspace:*
+        version: link:../../packages/adapters/notifications/delivery-sms-webhook
+      '@architecture/notifications-persistence-kysely':
+        specifier: workspace:*
+        version: link:../../packages/adapters/notifications/persistence-kysely
+      '@architecture/postgres-runtime':
+        specifier: workspace:*
+        version: link:../../packages/shared/postgres-runtime
+      kysely:
+        specifier: ^0.29.4
+        version: 0.29.4
+      pg:
+        specifier: ^8.22.0
+        version: 8.22.0
+      zod:
+        specifier: ^4.4.3
+        version: 4.4.3
+    devDependencies:
+      '@architecture/eslint-config':
+        specifier: workspace:*
+        version: link:../../packages/tooling/eslint-config
+      '@types/node':
+        specifier: ^25.9.5
+        version: 25.9.5
+      '@types/pg':
+        specifier: ^8.20.0
+        version: 8.20.0
+      '@vitest/coverage-v8':
+        specifier: ^4.1.10
+        version: 4.1.10(vitest@4.1.10)
+      eslint:
+        specifier: ^9.39.5
+        version: 9.39.5(jiti@2.6.1)(supports-color@7.2.0)
+      prettier:
+        specifier: ^3.9.6
+        version: 3.9.6
+      tsx:
+        specifier: ^4.23.1
+        version: 4.23.1
+      typescript:
+        specifier: ^5.9.3
+        version: 5.9.3
+      vitest:
+        specifier: ^4.1.10
+        version: 4.1.10(@types/node@25.9.5)(@vitest/coverage-v8@4.1.10)(jsdom@31.0.1)(vite@8.1.5(@types/node@25.9.5)(esbuild@0.28.1)(jiti@2.6.1)(tsx@4.23.1)(yaml@2.9.1))
+
   packages/adapters/audit/persistence-kysely:
     dependencies:
       '@architecture/audit':
@@ -509,6 +591,34 @@ importers:
       kysely:
         specifier: ^0.29.4
         version: 0.29.4
+    devDependencies:
+      '@architecture/eslint-config':
+        specifier: workspace:*
+        version: link:../../../tooling/eslint-config
+      '@types/node':
+        specifier: ^25.9.5
+        version: 25.9.5
+      '@vitest/coverage-v8':
+        specifier: ^4.1.10
+        version: 4.1.10(vitest@4.1.10)
+      eslint:
+        specifier: ^9.39.5
+        version: 9.39.5(jiti@2.6.1)(supports-color@7.2.0)
+      prettier:
+        specifier: ^3.9.6
+        version: 3.9.6
+      typescript:
+        specifier: ^5.9.3
+        version: 5.9.3
+      vitest:
+        specifier: ^4.1.10
+        version: 4.1.10(@types/node@25.9.5)(@vitest/coverage-v8@4.1.10)(jsdom@31.0.1)(vite@8.1.5(@types/node@25.9.5)(esbuild@0.28.1)(jiti@2.6.1)(tsx@4.23.1)(yaml@2.9.1))
+
+  packages/adapters/audit/sha256:
+    dependencies:
+      '@architecture/audit':
+        specifier: workspace:*
+        version: link:../../../contexts/audit
     devDependencies:
       '@architecture/eslint-config':
         specifier: workspace:*
@@ -1052,6 +1162,79 @@ importers:
       vitest:
         specifier: ^4.1.10
         version: 4.1.10(@types/node@24.13.3)(@vitest/coverage-v8@4.1.10)(jsdom@31.0.1)(vite@8.1.5(@types/node@24.13.3)(esbuild@0.28.1)(jiti@2.6.1)(tsx@4.23.1)(yaml@2.9.1))
+
+  packages/shared/node-runtime:
+    devDependencies:
+      '@architecture/eslint-config':
+        specifier: workspace:*
+        version: link:../../tooling/eslint-config
+      '@types/node':
+        specifier: ^25.9.5
+        version: 25.9.5
+      '@vitest/coverage-v8':
+        specifier: ^4.1.10
+        version: 4.1.10(vitest@4.1.10)
+      eslint:
+        specifier: ^9.39.5
+        version: 9.39.5(jiti@2.6.1)(supports-color@7.2.0)
+      prettier:
+        specifier: ^3.9.6
+        version: 3.9.6
+      typescript:
+        specifier: ^5.9.3
+        version: 5.9.3
+      vitest:
+        specifier: ^4.1.10
+        version: 4.1.10(@types/node@25.9.5)(@vitest/coverage-v8@4.1.10)(jsdom@31.0.1)(vite@8.1.5(@types/node@25.9.5)(esbuild@0.28.1)(jiti@2.6.1)(tsx@4.23.1)(yaml@2.9.1))
+
+  packages/shared/postgres-runtime:
+    dependencies:
+      '@architecture/audit-persistence-kysely':
+        specifier: workspace:*
+        version: link:../../adapters/audit/persistence-kysely
+      '@architecture/iam-persistence-kysely':
+        specifier: workspace:*
+        version: link:../../adapters/iam/persistence-kysely
+      '@architecture/messaging-persistence-kysely':
+        specifier: workspace:*
+        version: link:../../adapters/messaging/persistence-kysely
+      '@architecture/notifications-persistence-kysely':
+        specifier: workspace:*
+        version: link:../../adapters/notifications/persistence-kysely
+      '@mongodb-js/saslprep':
+        specifier: 1.6.3
+        version: 1.6.3
+      kysely:
+        specifier: ^0.29.4
+        version: 0.29.4
+      pg:
+        specifier: ^8.22.0
+        version: 8.22.0
+    devDependencies:
+      '@architecture/eslint-config':
+        specifier: workspace:*
+        version: link:../../tooling/eslint-config
+      '@types/node':
+        specifier: ^25.9.5
+        version: 25.9.5
+      '@types/pg':
+        specifier: ^8.20.0
+        version: 8.20.0
+      '@vitest/coverage-v8':
+        specifier: ^4.1.10
+        version: 4.1.10(@types/node@25.9.5)(vite@8.1.5(@types/node@25.9.5)(esbuild@0.28.1)(jiti@2.6.1)(tsx@4.23.1)(yaml@2.9.1))(vitest@4.1.10)
+      eslint:
+        specifier: ^9.39.5
+        version: 9.39.5(jiti@2.6.1)(supports-color@7.2.0)
+      prettier:
+        specifier: ^3.9.6
+        version: 3.9.6
+      typescript:
+        specifier: ^5.9.3
+        version: 5.9.3
+      vitest:
+        specifier: ^4.1.10
+        version: 4.1.10(@types/node@25.9.5)(@vitest/coverage-v8@4.1.10)(jsdom@31.0.1)(vite@8.1.5(@types/node@25.9.5)(esbuild@0.28.1)(jiti@2.6.1)(tsx@4.23.1)(yaml@2.9.1))
 
   packages/tooling/delivery-automation:
     devDependencies:
@@ -1878,6 +2061,9 @@ packages:
   '@modelcontextprotocol/server@2.4.0':
     resolution: {integrity: sha512-rgR9yxSaAJ+bcsi/XroT/S2AfPiIWloXAnrdfYSCms9ivVju0ishu/wW0J21Ho6+ZOR1r7RyeRbjiRuF87ix5Q==}
     engines: {node: '>=20'}
+
+  '@mongodb-js/saslprep@1.6.3':
+    resolution: {integrity: sha512-aHGFvT95c82CoQ7hb6qXpz8Hcc5PJb3ZtQ+P01QDBbyQday0mjcrJPeNJOHCgWe0pGX0zKmKP+1mWi/I/BCX9Q==}
 
   '@napi-rs/wasm-runtime@1.1.6':
     resolution: {integrity: sha512-ZLv/JdUfkvOy9eCnnBaGfiO+XimbjebAeO+MRQqD/B+FR1tnRN0tpKSJHRbE8sFfS6aqsXZ67TQjfwfsxULVbg==}
@@ -4239,6 +4425,9 @@ packages:
     resolution: {integrity: sha512-yz3xRaG20c6/BOzvYoDaGtPmGscs7YivItZEEqe6GbwNfHuxu9YNmvnEkMzKldAGY4/80pRcQRZSEnhquk9XuQ==}
     engines: {node: '>= 0.8'}
 
+  memory-pager@1.5.0:
+    resolution: {integrity: sha512-ZS4Bp4r/Zoeq6+NLJpP+0Zzm0pR8whtGPf1XExKLJBAczGMnSi3It14OiNCStjQjM6NU1okjQGSxgEZN8eBYKg==}
+
   merge2@1.4.1:
     resolution: {integrity: sha512-8q7VEgMJW4J8tcfVPy8g09NcQwZdbwFEqhe/WZkoIzjn/3TGDwtOCYtXGxA3O8tPzpczCCDgv+P2P5y00ZJOOg==}
     engines: {node: '>= 8'}
@@ -5023,6 +5212,9 @@ packages:
   source-map@0.6.1:
     resolution: {integrity: sha512-UjgapumWlbMhkBgzT7Ykc5YXUT46F0iKu8SGXq0bcwP5dz/h0Plj6enJqjz1Zbq2l5WaqYnrVbwWOWMyF3F47g==}
     engines: {node: '>=0.10.0'}
+
+  sparse-bitfield@3.0.3:
+    resolution: {integrity: sha512-kvzhi7vqKTfkh0PZU+2D2PIllw2ymqJKujUcyPMd9Y75Nv4nPbGJZXNhxsgdQab2BmlDct1YnfQCguEvHr7VsQ==}
 
   split2@4.2.0:
     resolution: {integrity: sha512-UcjcJOWknrNkF6PLX83qcHM6KHgVKNkV62Y8a5uYDVv9ydGQVwAHMKqHdJje1VTWpljG0WYpCDhrCdAOYH4TWg==}
@@ -6267,6 +6459,10 @@ snapshots:
     dependencies:
       '@modelcontextprotocol/core': 2.4.0
       zod: 4.4.3
+
+  '@mongodb-js/saslprep@1.6.3':
+    dependencies:
+      sparse-bitfield: 3.0.3
 
   '@napi-rs/wasm-runtime@1.1.6(@emnapi/core@1.11.1)(@emnapi/runtime@1.11.1)':
     dependencies:
@@ -8778,6 +8974,8 @@ snapshots:
 
   media-typer@1.1.1: {}
 
+  memory-pager@1.5.0: {}
+
   merge2@1.4.1: {}
 
   micromatch@4.0.8:
@@ -9600,6 +9798,10 @@ snapshots:
 
   source-map@0.6.1:
     optional: true
+
+  sparse-bitfield@3.0.3:
+    dependencies:
+      memory-pager: 1.5.0
 
   split2@4.2.0: {}
 

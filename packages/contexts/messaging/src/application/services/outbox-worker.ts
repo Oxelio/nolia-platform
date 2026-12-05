@@ -3,7 +3,7 @@ import type { IntegrationEvent } from "@architecture/messaging/domain";
 import { OutboxRepository } from "#repositories/outbox.repository";
 
 export interface OutboxWorkerLogger {
-  error(details: unknown, message: string): void;
+  error(details: { readonly settled?: boolean }, message: string): void;
 }
 
 export interface IntegrationEventDispatcher {
@@ -17,10 +17,14 @@ export class OutboxWorker {
     private readonly logger: OutboxWorkerLogger = console,
   ) {}
 
-  async drain(batchSize = 50): Promise<number> {
+  async drain(batchSize = 50, signal?: AbortSignal): Promise<number> {
+    if (signal?.aborted) {
+      return 0;
+    }
     await this.repository.recoverStale();
     let processed = 0;
-    while (processed < batchSize) {
+    // Settle the current claim before acquiring the next one or stopping.
+    while (processed < batchSize && !signal?.aborted) {
       const claim = await this.repository.claim();
       if (!claim) {
         break;
@@ -29,18 +33,15 @@ export class OutboxWorker {
       try {
         await this.router.dispatch(message.event);
         message.markPublished();
-      } catch (error) {
-        message.markFailed(error);
-        this.logger.error(
-          { error, eventId: message.identifier.value },
-          "Outbox dispatch failed",
-        );
+      } catch {
+        message.markFailed("dispatch_failed");
       }
-      if (!(await this.repository.finalize(claim))) {
-        this.logger.error(
-          { eventId: message.identifier.value },
-          "Outbox claim expired or replaced",
-        );
+      const settled = await this.repository.finalize(claim);
+      if (message.status !== "published") {
+        this.logger.error({ settled }, "Outbox dispatch failed");
+      }
+      if (!settled) {
+        this.logger.error({}, "Outbox claim expired or replaced");
       }
       processed += 1;
     }

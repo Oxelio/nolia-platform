@@ -7,11 +7,12 @@ const state = vi.hoisted(() => ({
   buildIam: vi.fn(),
   loadOAuth: vi.fn(),
   poll: vi.fn(),
+  verifyDatabase: vi.fn(),
 }));
 vi.mock("#config/oauth.config", () => ({ loadOAuthOptions: state.loadOAuth }));
 vi.mock("#config/app.config", () => ({
   loadConfig: () => ({
-    database: {},
+    database: { user: "api_fixture" },
     redis: {},
     smtp: {
       host: "localhost",
@@ -21,14 +22,16 @@ vi.mock("#config/app.config", () => ({
       from: "test@example.test",
       verifyUrl: "http://localhost/verify",
     },
-    notifications: {},
     security: {},
   }),
 }));
 vi.mock("./database.module.js", () => ({ createDatabase: () => state.db }));
 vi.mock("./redis.module.js", () => ({ createRedis: state.createRedis }));
 vi.mock("./iam.module.js", () => ({ buildIamModule: state.buildIam }));
-vi.mock("./background-polling.js", () => ({
+vi.mock("@architecture/postgres-runtime", () => ({
+  verifyRuntimeDatabase: state.verifyDatabase,
+}));
+vi.mock("@architecture/node-runtime", () => ({
   startBackgroundPolling: state.poll,
 }));
 
@@ -125,37 +128,36 @@ describe("MCP application composition", () => {
   });
 });
 
-describe("application worker lifecycle", () => {
-  it("schedules hourly retention and waits for it during shutdown", async () => {
-    let finish!: () => void;
-    const stopRetention = vi.fn(
-      () =>
-        new Promise<void>((resolve) => {
-          finish = resolve;
-        }),
-    );
-    state.poll
-      .mockReturnValueOnce(async () => undefined)
-      .mockReturnValueOnce(async () => undefined)
-      .mockReturnValueOnce(stopRetention);
+describe("API composition lifecycle", () => {
+  it("serves manual Audit purge without scheduling background consumers", async () => {
     const purge = vi
       .spyOn(KyselyAuditRepositoryAdapter.prototype, "purgeExpired")
       .mockResolvedValue(0);
+    const app = await buildApplicationModule();
     try {
-      const app = await buildApplicationModule();
-      expect(state.poll.mock.calls[2]?.[2]).toBe(3_600_000);
-      await state.poll.mock.calls[2]?.[0]();
+      expect(state.verifyDatabase).toHaveBeenCalledExactlyOnceWith(
+        state.db,
+        "api",
+        "api_fixture",
+      );
+      expect(state.poll).not.toHaveBeenCalled();
+      await app.audit.purge();
       expect(purge).toHaveBeenCalledOnce();
-      const closing = app.dispose();
-      expect(state.db.destroy).not.toHaveBeenCalled();
-      finish();
-      await closing;
-      expect(stopRetention).toHaveBeenCalledOnce();
-      expect(state.db.destroy).toHaveBeenCalledOnce();
     } finally {
       purge.mockRestore();
+      await app.dispose();
     }
   });
+
+  it("fails closed before Redis or HTTP assembly when preflight fails", async () => {
+    const failure = new Error("database preflight failed");
+    state.verifyDatabase.mockRejectedValueOnce(failure);
+    await expect(buildApplicationModule()).rejects.toBe(failure);
+    expect(state.createRedis).not.toHaveBeenCalled();
+    expect(state.poll).not.toHaveBeenCalled();
+    expect(state.db.destroy).toHaveBeenCalledOnce();
+  });
+
   it("closes PostgreSQL when Redis creation throws", async () => {
     const failure = new Error("Redis construction failed");
     state.createRedis.mockImplementation(() => {
@@ -173,7 +175,8 @@ describe("application worker lifecycle", () => {
     expect(state.db.destroy).toHaveBeenCalledOnce();
     expect(state.poll).not.toHaveBeenCalled();
   });
-  it("waits for both active workers before closing their connections", async () => {
+  it("waits for API-local OAuth retention before closing connections", async () => {
+    state.buildIam.mockResolvedValueOnce({ oauth: { purgeExpired: vi.fn() } });
     let complete!: () => void;
     const stop = vi.fn(
       () =>
@@ -185,6 +188,7 @@ describe("application worker lifecycle", () => {
     const app = await buildApplicationModule(),
       disposing = app.dispose();
     expect(stop).toHaveBeenCalledOnce();
+    expect(state.poll.mock.calls[0]?.[2]).toBe(60_000);
     expect(state.db.destroy).not.toHaveBeenCalled();
     expect(state.redis.quit).not.toHaveBeenCalled();
     complete();

@@ -20,35 +20,24 @@ import { UpdateNotificationPreferenceUseCase } from "#application/preferences/up
 import type { NotificationRepository } from "#repositories/notification.repository";
 import type { NotificationPreferenceRepository } from "#repositories/notification-preference.repository";
 
-export interface NotificationsDependencies {
+export interface InteractiveNotificationsDependencies {
   readonly notificationRepository: NotificationRepository;
   readonly preferenceRepository: NotificationPreferenceRepository;
-  readonly recipientDirectory: NotificationRecipientDirectory;
-  readonly deliveries?: readonly NotificationDelivery[];
 }
 
-export interface NotificationsApplication {
-  readonly integrationEventHandler: IntegrationEventHandler;
+export interface InteractiveNotificationsApplication {
   readonly listNotifications: ListNotifications;
   readonly unreadCount: GetUnreadNotificationCount;
   readonly markRead: MarkNotificationRead;
   readonly markAllRead: MarkAllNotificationsRead;
   readonly getPreferences: GetNotificationPreferences;
   readonly updatePreference: UpdateNotificationPreference;
-  readonly deliverPending: DeliverPendingNotifications;
 }
 
-export function createNotifications(
-  dependencies: NotificationsDependencies,
-): NotificationsApplication {
-  const deliveries = dependencies.deliveries ?? [];
+export function createInteractiveNotifications(
+  dependencies: InteractiveNotificationsDependencies,
+): InteractiveNotificationsApplication {
   return {
-    integrationEventHandler: new NotificationEventHandlerUseCase(
-      dependencies.notificationRepository,
-      dependencies.preferenceRepository,
-      dependencies.recipientDirectory,
-      deliveries,
-    ),
     listNotifications: new ListNotificationsUseCase(
       dependencies.notificationRepository,
     ),
@@ -67,10 +56,41 @@ export function createNotifications(
     updatePreference: new UpdateNotificationPreferenceUseCase(
       dependencies.preferenceRepository,
     ),
-    deliverPending: new DeliverPendingNotificationsUseCase(
-      dependencies.notificationRepository,
+  };
+}
+
+export interface AsynchronousNotificationsDependencies extends InteractiveNotificationsDependencies {
+  readonly recipientDirectory: NotificationRecipientDirectory;
+  readonly deliveries: readonly NotificationDelivery[];
+}
+
+export interface AsynchronousNotificationsApplication {
+  readonly integrationEventHandler: IntegrationEventHandler;
+  readonly deliverPending: DeliverPendingNotifications;
+}
+
+export function createAsynchronousNotifications(
+  dependencies: AsynchronousNotificationsDependencies,
+): AsynchronousNotificationsApplication {
+  const { notificationRepository, preferenceRepository, recipientDirectory } =
+    dependencies;
+  const deliveries = [...dependencies.deliveries];
+  if (
+    new Set(deliveries.map(({ channel }) => channel)).size !== deliveries.length
+  ) {
+    throw new Error("Duplicate notification delivery channel");
+  }
+  return {
+    integrationEventHandler: new NotificationEventHandlerUseCase(
+      notificationRepository,
+      preferenceRepository,
+      recipientDirectory,
       deliveries,
-      dependencies.recipientDirectory,
+    ),
+    deliverPending: new DeliverPendingNotificationsUseCase(
+      notificationRepository,
+      deliveries,
+      recipientDirectory,
     ),
   };
 }

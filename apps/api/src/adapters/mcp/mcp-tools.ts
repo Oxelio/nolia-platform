@@ -1,5 +1,5 @@
 import type { GetCurrentAccount } from "@architecture/iam/application";
-import type { NotificationsApplication } from "@architecture/notifications/application";
+import type { InteractiveNotificationsApplication } from "@architecture/notifications/application";
 import type { CallToolResult } from "@modelcontextprotocol/server";
 import { z } from "zod";
 
@@ -25,7 +25,7 @@ function toolResult(
 export function buildMcpTools(
   getCurrentAccount: GetCurrentAccount,
   notifications: Pick<
-    NotificationsApplication,
+    InteractiveNotificationsApplication,
     "getPreferences" | "updatePreference"
   >,
 ): readonly McpTool[] {

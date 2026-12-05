@@ -62,7 +62,6 @@ function fixture() {
     qrCode: vi.fn<IamDependencies["crypto"]["qrCode"]>(),
   } satisfies IamDependencies["crypto"];
   const configuration = {
-    initialize: vi.fn<IamDependencies["configuration"]["initialize"]>(),
     readCenter: vi.fn<IamDependencies["configuration"]["readCenter"]>(),
     history: vi.fn<IamDependencies["configuration"]["history"]>(),
     find: vi.fn<IamDependencies["configuration"]["find"]>(),

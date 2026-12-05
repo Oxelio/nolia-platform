@@ -1,3 +1,15 @@
+x-api-fixture: &api-fixture
+  build:
+    context: .
+    dockerfile: apps/api/Dockerfile
+    target: builder
+  working_dir: /app/apps/api
+  tmpfs:
+    - /tmp
+  read_only: true
+  logging:
+    driver: none
+
 services:
   postgres:
     image: postgres:18.4-alpine3.24
@@ -44,18 +56,30 @@ services:
     logging:
       driver: none
 
-  api:
-    build:
-      context: .
-      dockerfile: apps/api/Dockerfile
-      target: builder
-    working_dir: /app/apps/api
-    network_mode: service:mailpit
-    command:
-      - sh
-      - -ec
-      - test ! -e .env && node dist/scripts/migrate-up.mjs && exec node dist/main.mjs
+  migrate:
+    <<: *api-fixture
+    command: ["node", "dist/scripts/migrate-up.mjs"]
     depends_on:
+      postgres:
+        condition: service_healthy
+    environment:
+      DATABASE_HOST: postgres
+      DATABASE_PORT: 5432
+      DATABASE_NAME: iam_refactor_test
+      PREPARATION_DATABASE_USER: iam_test
+      PREPARATION_DATABASE_PASSWORD: iam_test
+      API_DATABASE_USER: iam_test_api
+      API_DATABASE_PASSWORD: synthetic-api-password
+      WORKER_DATABASE_USER: iam_test_worker
+      WORKER_DATABASE_PASSWORD: synthetic-worker-password
+
+  api:
+    <<: *api-fixture
+    network_mode: service:mailpit
+    command: ["sh", "-ec", "test ! -e .env && exec node dist/main.mjs"]
+    depends_on:
+      migrate:
+        condition: service_completed_successfully
       postgres:
         condition: service_healthy
       redis:
@@ -68,8 +92,8 @@ services:
       DATABASE_HOST: postgres
       DATABASE_PORT: 5432
       DATABASE_NAME: iam_refactor_test
-      DATABASE_USER: iam_test
-      DATABASE_PASSWORD: iam_test
+      DATABASE_USER: iam_test_api
+      DATABASE_PASSWORD: synthetic-api-password
       REDIS_HOST: redis
       REDIS_PORT: 6379
       SMTP_HOST: 127.0.0.1
@@ -81,6 +105,29 @@ services:
       SMTP_RECOVERY_URL: http://fixture.invalid/recovery
       SMTP_DELETION_CANCELLATION_URL: http://fixture.invalid/cancel-deletion
       SECURITY_ENCRYPTION_KEY: disposable-fixture-key-do-not-reuse
+  worker:
+    build:
+      context: .
+      dockerfile: apps/worker/Dockerfile
+    network_mode: service:mailpit
+    stop_grace_period: 75s
+    depends_on:
+      migrate:
+        condition: service_completed_successfully
+      mailpit:
+        condition: service_started
+    environment:
+      WORKER_DATABASE_HOST: postgres
+      WORKER_DATABASE_PORT: 5432
+      WORKER_DATABASE_NAME: iam_refactor_test
+      WORKER_DATABASE_USER: iam_test_worker
+      WORKER_DATABASE_PASSWORD: synthetic-worker-password
+      WORKER_SMTP_HOST: 127.0.0.1
+      WORKER_SMTP_PORT: 1025
+      WORKER_SMTP_USERNAME: fixture
+      WORKER_SMTP_PASSWORD: fixture
+      WORKER_SMTP_FROM_ADDRESS: fixture@example.test
+      WORKER_NOTIFICATION_CHANNELS: email
     tmpfs:
       - /tmp
     read_only: true

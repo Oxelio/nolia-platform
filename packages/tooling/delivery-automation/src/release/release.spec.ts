@@ -190,9 +190,18 @@ function remoteApi(root: string, remote: string) {
 
 describe("release source pipeline", () => {
   it("discovers all actual manifests and binds first-stable authorization to its source SHA", async () => {
-    expect(
-      workspaceManifests(resolve(import.meta.dirname, "../../../../..")),
-    ).toHaveLength(23);
+    const manifests = workspaceManifests(
+      resolve(import.meta.dirname, "../../../../.."),
+    );
+    expect(manifests).toHaveLength(27);
+    expect(manifests).toEqual(
+      expect.arrayContaining([
+        "packages/adapters/audit/sha256/package.json",
+        "packages/shared/node-runtime/package.json",
+        "packages/shared/postgres-runtime/package.json",
+        "apps/worker/package.json",
+      ]),
+    );
     const f = fixture();
     await expect(
       readReleasePlan(f.root, f.sha, {

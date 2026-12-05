@@ -1,7 +1,10 @@
 export {
-  createNotifications,
-  type NotificationsApplication,
-  type NotificationsDependencies,
+  type AsynchronousNotificationsApplication,
+  type AsynchronousNotificationsDependencies,
+  createAsynchronousNotifications,
+  createInteractiveNotifications,
+  type InteractiveNotificationsApplication,
+  type InteractiveNotificationsDependencies,
 } from "./create-notifications.js";
 export type {
   DeliverPendingNotifications,
@@ -37,7 +40,10 @@ export type {
   MarkNotificationReadOutput,
 } from "./inbox/mark-notification-read/mark-notification-read.contracts.js";
 export { MarkNotificationReadUseCase } from "./inbox/mark-notification-read/mark-notification-read.use-case.js";
-export { NotificationEventHandlerUseCase } from "./intake/notification-event-handler.use-case.js";
+export {
+  NOTIFICATION_TOPICS,
+  NotificationEventHandlerUseCase,
+} from "./intake/notification-event-handler.use-case.js";
 export { NotificationDelivery } from "./ports/notification-delivery.port.js";
 export {
   type AffectedUserDeliveryEligibility,

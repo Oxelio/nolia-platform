@@ -7,6 +7,7 @@
   "scripts": {
     "prepare": "husky",
     "dev:api": "pnpm --filter api dev",
+    "dev:worker": "pnpm --filter worker dev",
     "dev:web": "pnpm --filter web dev",
     "migrate:up": "pnpm --filter api migrate:up",
     "migrate:down": "pnpm --filter api migrate:down",

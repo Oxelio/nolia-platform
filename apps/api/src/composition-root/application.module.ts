@@ -2,12 +2,9 @@
 
 import {
   AcceptAuditEntryUseCase,
-  AuditAcceptanceEventHandler,
-  AuditIntegrationEventHandler,
   type AuditQueriesApplication,
   type AuditRetention,
   createAuditAccountExporter,
-  createAuditEventConsumer,
   createAuditQueries,
   createAuditRetention,
 } from "@architecture/audit/application";
@@ -15,6 +12,7 @@ import {
   type AuditDatabase,
   KyselyAuditRepositoryAdapter,
 } from "@architecture/audit-persistence-kysely";
+import { Sha256AuditPseudonymizerAdapter } from "@architecture/audit-sha256";
 import type {
   IamApplication,
   PublishedConfigurationReader,
@@ -27,38 +25,28 @@ import {
   KyselyUserAdapter,
 } from "@architecture/iam-persistence-kysely";
 import {
-  IntegrationEventRouter,
-  OutboxWorker,
-} from "@architecture/messaging/application";
-import {
-  KyselyOutboxRepositoryAdapter,
   KyselyOutboxWriterAdapter,
   type MessagingDatabase,
 } from "@architecture/messaging-persistence-kysely";
+import { startBackgroundPolling } from "@architecture/node-runtime";
 import {
-  createNotifications,
-  type NotificationDelivery,
-  type NotificationsApplication,
+  createInteractiveNotifications,
+  type InteractiveNotificationsApplication,
 } from "@architecture/notifications/application";
-import { NodemailerNotificationDeliveryAdapter } from "@architecture/notifications-delivery-nodemailer";
-import { SlackWebhookNotificationDeliveryAdapter } from "@architecture/notifications-delivery-slack-webhook";
-import { SmsWebhookNotificationDeliveryAdapter } from "@architecture/notifications-delivery-sms-webhook";
 import {
   KyselyNotificationPreferenceRepositoryAdapter,
   KyselyNotificationRepositoryAdapter,
   type NotificationDatabase,
 } from "@architecture/notifications-persistence-kysely";
+import { verifyRuntimeDatabase } from "@architecture/postgres-runtime";
 
 import { IamAuditAccessAdapter } from "#adapters/audit/iam-audit-access.adapter";
-import { Sha256AuditPseudonymizerAdapter } from "#adapters/audit/sha256-audit-pseudonymizer.adapter";
 import type { OAuthProvider } from "#adapters/iam/oauth-provider";
 import { createMcpResource } from "#adapters/mcp/mcp-resource";
-import { IamNotificationRecipientDirectoryAdapter } from "#adapters/notifications/iam-notification-recipient-directory.adapter";
 import { loadConfig } from "#config/app.config";
 import { loadMcpOptions, type McpOptions } from "#config/mcp.config";
 import { loadOAuthOptions } from "#config/oauth.config";
 
-import { startBackgroundPolling } from "./background-polling.js";
 import { createDatabase } from "./database.module.js";
 import { buildIamModule } from "./iam.module.js";
 import { createRedis } from "./redis.module.js";
@@ -69,8 +57,7 @@ export interface ApplicationModule {
   readonly configuration: PublishedConfigurationReader;
   readonly audit: AuditRetention;
   readonly auditQueries: AuditQueriesApplication;
-  readonly notifications: NotificationsApplication;
-  readonly outboxWorker: OutboxWorker;
+  readonly notifications: InteractiveNotificationsApplication;
   readonly oauth?: OAuthProvider | undefined;
   readonly mcp?: McpOptions | undefined;
   readonly webOrigin: string;
@@ -102,6 +89,7 @@ export async function buildApplicationModule(
   const db = createDatabase(config.database);
   let disconnectRedis: (() => void) | undefined;
   try {
+    await verifyRuntimeDatabase(db, "api", config.database.user);
     const redis = createRedis(config.redis);
     disconnectRedis = () => redis.disconnect();
     const email = new NodemailerEmailSenderAdapter(
@@ -120,10 +108,6 @@ export async function buildApplicationModule(
     const pseudonymizer = new Sha256AuditPseudonymizerAdapter();
     const acceptance = new AcceptAuditEntryUseCase(outbox, pseudonymizer);
     const auditRepository = new KyselyAuditRepositoryAdapter(auditDb);
-    const auditEvents = createAuditEventConsumer(
-      auditRepository,
-      pseudonymizer,
-    );
     const audit = createAuditRetention(auditRepository);
     const iamModule = await buildIamModule(
       db,
@@ -142,51 +126,15 @@ export async function buildApplicationModule(
           : delegatedResources,
       },
     );
-    const deliveries: NotificationDelivery[] = [
-      new NodemailerNotificationDeliveryAdapter(
-        config.smtp.host,
-        config.smtp.port,
-        config.smtp.username,
-        config.smtp.password,
-        config.smtp.from,
-      ),
-    ];
-    if (config.notifications.slackWebhookUrl) {
-      deliveries.push(
-        new SlackWebhookNotificationDeliveryAdapter(
-          config.notifications.slackWebhookUrl,
-        ),
-      );
-    }
-    if (config.notifications.smsWebhookUrl) {
-      deliveries.push(
-        new SmsWebhookNotificationDeliveryAdapter(
-          config.notifications.smsWebhookUrl,
-        ),
-      );
-    }
-    const notifications = createNotifications({
+    const notificationStores = {
       notificationRepository: new KyselyNotificationRepositoryAdapter(
         notificationDb,
       ),
       preferenceRepository: new KyselyNotificationPreferenceRepositoryAdapter(
         notificationDb,
       ),
-      recipientDirectory: new IamNotificationRecipientDirectoryAdapter(
-        iamModule.recipientReads,
-        iamModule.deliveryEligibility,
-      ),
-      deliveries,
-    });
-    const router = new IntegrationEventRouter([
-      new AuditAcceptanceEventHandler(auditEvents),
-      new AuditIntegrationEventHandler(auditEvents, {
-        getRetentionDays: async () =>
-          (await iamModule.configuration.readPublished()).values.audit
-            .retentionDays,
-      }),
-      notifications.integrationEventHandler,
-    ]);
+    };
+    const notifications = createInteractiveNotifications(notificationStores);
     const auditQueries = createAuditQueries({
       repository: auditRepository,
       acceptance,
@@ -195,29 +143,6 @@ export async function buildApplicationModule(
         iamModule.configuration,
       ),
     });
-    const outboxWorker = new OutboxWorker(
-      new KyselyOutboxRepositoryAdapter(messagingDb),
-      router,
-    );
-    const stopOutbox = startBackgroundPolling(
-      () => outboxWorker.drain(),
-      (error) => {
-        console.error("Outbox polling failed", error);
-      },
-    );
-    const stopNotifications = startBackgroundPolling(
-      () => notifications.deliverPending.execute(),
-      () => {
-        console.error("Notification delivery polling failed");
-      },
-    );
-    const stopAudit = startBackgroundPolling(
-      () => audit.purge(),
-      (error) => {
-        console.error("Audit retention polling failed", error);
-      },
-      3_600_000,
-    );
     const stopOAuthRetention =
       iamModule.oauth &&
       startBackgroundPolling(
@@ -235,18 +160,12 @@ export async function buildApplicationModule(
       audit,
       auditQueries,
       notifications,
-      outboxWorker,
       oauth: iamModule.oauth,
       mcp,
       webOrigin,
 
       async dispose() {
-        const stopped = await Promise.allSettled([
-          stopOutbox(),
-          stopNotifications(),
-          stopAudit(),
-          stopOAuthRetention?.(),
-        ]);
+        const stopped = await Promise.allSettled([stopOAuthRetention?.()]);
         const closed = await Promise.allSettled([redis.quit(), db.destroy()]);
         const failures = [...stopped, ...closed]
           .filter((result) => result.status === "rejected")

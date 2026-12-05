@@ -28,7 +28,7 @@ and `limit`/`offset`; the API tests the public envelope; the web tests criterion
 serialization. Current Kysely tests use query-builder doubles and do not replace
 PostgreSQL plan measurements on representative data.
 
-PostgreSQL/Redis security integration tests are opt-in. They are skipped in ordinary unit runs unless both integration URLs are set. A skipped run does not validate concurrency or transaction guarantees. SMTP delivery, legal-retention completeness and deployment scheduling still require their own evidence.
+The API PostgreSQL/Redis security integration tests are opt-in and require both integration URLs. The PostgreSQL preparation and Worker suites require the PostgreSQL URL alone. A skipped run does not validate concurrency or transaction guarantees. SMTP delivery, legal-retention completeness and deployment scheduling still require their own evidence.
 
 The [repository CI](continuous-integration.md) supplies both integration URLs to
 disposable services for its primary PR/post-merge suite and release validation.
@@ -231,7 +231,8 @@ Use the dedicated disposable Compose project, which has no application volumes:
 docker compose -p iam-refactor-tests -f compose.iam-test.yml up -d --wait
 $env:IAM_INTEGRATION_DATABASE_URL = 'postgresql://iam_test:iam_test@127.0.0.1:55432/iam_refactor_test'
 $env:IAM_INTEGRATION_REDIS_URL = 'redis://127.0.0.1:56379/15'
-pnpm --filter api test src/adapters/iam/iam-security.integration.spec.ts src/adapters/iam/iam-events.integration.spec.ts src/adapters/iam/delegated-authorization.integration.spec.ts
+pnpm --filter api test src/adapters/iam/iam-security.integration.spec.ts src/adapters/iam/delegated-authorization.integration.spec.ts
+pnpm --filter worker test src/iam-events.integration.spec.ts src/worker-process.integration.spec.ts
 docker compose -p iam-refactor-tests -f compose.iam-test.yml down
 ```
 
@@ -258,9 +259,10 @@ finalization in both success/failure orderings, ten abandoned attempts,
 independent notification channel updates, acknowledgement/archive preservation,
 concurrent replay, partial Audit/Notifications dispatch, version rejection and
 aggregate/outbox rollback followed by fresh-state retry. It never resets an
-application schema. Both integration URLs remain required by the isolated-suite
-configuration; these event-specific cases use PostgreSQL, while the security
-suite supplies the real Redis-boundary evidence.
+application schema. The Worker suite uses PostgreSQL alone. Its process fixtures exercise the
+compiled Worker, restricted roles, independent liveness, concurrent claims
+and crash recovery through a loopback provider. The API security suite
+supplies Redis-boundary evidence.
 
 ## Automatic release verification
 

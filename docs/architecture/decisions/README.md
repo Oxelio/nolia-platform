@@ -59,7 +59,7 @@ composition point, which is the intended extension seam.
 IAM-owned erasure evidence for delivery eligibility.
 
 [ADR-0011](0011-iam-recipient-directory-queries.md) records IAM ownership of
-recipient directory queries and the API composition adapter.
+recipient directory queries and the original API adapter placement.
 
 [ADR-0012](0012-oauth-authorization-server-integration-and-grant-authority.md)
 records the accepted decision for an embedded OAuth protocol adapter with IAM
@@ -68,6 +68,13 @@ for the integrated implementation and activation distinction.
 
 [ADR-0013](0013-mcp-inbound-adapter-and-runtime-composition.md) records the
 accepted target for MCP adapter placement in the existing Fastify runtime.
+
+[ADR-0014](0014-modular-backend-runtime-composition.md) records the decision
+implemented by Work #255. It generalizes ADR-0003 and moves the recipient
+adapter from the original ADR-0011 location to the Worker. See the
+[architecture overview](../overview.md) for source composition and
+[backend operations](../../development/backend-runtime-operations.md) for
+deployment activation.
 
 ## Open decisions
 

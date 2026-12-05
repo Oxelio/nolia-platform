@@ -4,6 +4,7 @@ import {
 } from "@architecture/iam/domain";
 import { describe, expect, it, vi } from "vitest";
 
+import { KyselyAccountRecipientReader } from "./kysely-account-recipient-reader.js";
 import { KyselyUserAdapter } from "./kysely-user.adapter.js";
 
 const row = {
@@ -51,7 +52,7 @@ function dbWith(result: unknown, rows: unknown[] = []) {
   };
 }
 
-describe("KyselyUserAdapter", () => {
+describe("KyselyAccountRecipientReader", () => {
   it.each([
     [
       { id: row.id, email: "user@example.test" },
@@ -67,7 +68,9 @@ describe("KyselyUserAdapter", () => {
     async (result, expected) => {
       const db = dbWith(result);
       await expect(
-        new KyselyUserAdapter(db as never).findRecipientContact(row.id),
+        new KyselyAccountRecipientReader(db as never).findRecipientContact(
+          row.id,
+        ),
       ).resolves.toEqual(expected);
       expect(db.chain.select).toHaveBeenCalledWith([
         "user.id",
@@ -86,7 +89,9 @@ describe("KyselyUserAdapter", () => {
     async (eligible) => {
       const db = dbWith(eligible ? { id: row.id } : undefined);
       await expect(
-        new KyselyUserAdapter(db as never).isActiveAdministrator(row.id),
+        new KyselyAccountRecipientReader(db as never).isActiveAdministrator(
+          row.id,
+        ),
       ).resolves.toBe(eligible);
       expect(db.chain.where.mock.calls).toEqual([
         ["role", "=", "admin"],
@@ -99,14 +104,18 @@ describe("KyselyUserAdapter", () => {
   it("lists only the IDs returned by the active administrator query", async () => {
     const db = dbWith(undefined, [{ id: row.id }]);
     await expect(
-      new KyselyUserAdapter(db as never).listActiveAdministratorIds(),
+      new KyselyAccountRecipientReader(
+        db as never,
+      ).listActiveAdministratorIds(),
     ).resolves.toEqual([row.id]);
     expect(db.chain.where.mock.calls).toEqual([
       ["role", "=", "admin"],
       ["status", "=", "active"],
     ]);
   });
+});
 
+describe("KyselyUserAdapter", () => {
   it("saves only the minimal user aggregate", async () => {
     const db = dbWith(null);
     await new KyselyUserAdapter(db as never).save(UserEntity.create());

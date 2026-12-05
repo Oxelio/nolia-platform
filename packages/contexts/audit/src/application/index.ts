@@ -1,5 +1,6 @@
 export {
   AcceptAuditEntryUseCase,
+  AUDIT_ACCEPTANCE_TOPIC,
   AuditAcceptanceEventHandler,
 } from "./accept-audit-entry.use-case.js";
 export type {

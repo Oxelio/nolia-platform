@@ -7,6 +7,7 @@ import {
   createAuditRetention,
 } from "@architecture/audit/application";
 import { KyselyAuditRepositoryAdapter } from "@architecture/audit-persistence-kysely";
+import { Sha256AuditPseudonymizerAdapter } from "@architecture/audit-sha256";
 import {
   PasswordValidation,
   PublishedIamPolicies,
@@ -28,20 +29,28 @@ import { NodemailerEmailSenderAdapter } from "@architecture/iam-email-nodemailer
 import { Argon2PasswordHasherAdapter } from "@architecture/iam-password-argon2";
 import {
   type IamDatabase,
+  initializeIamConfiguration,
   KyselyAccountDeletionAdapter,
   KyselyAccountExportAdapter,
   KyselyCriticalConfigurationConfirmationAdapter,
   KyselyDelegatedAuthorizationAdapter,
+  KyselyDeliveryEligibilityReader,
   KyselyIamUnitOfWorkAdapter,
   KyselyLoginIdentityAdapter,
   KyselyMfaAdapter,
   KyselyPasswordAuthenticatorAdapter,
   KyselyPasswordRecoveryAdapter,
+  KyselyPublishedConfigurationReader,
   KyselySecurityConfigurationAdapter,
   KyselyUserAdapter,
 } from "@architecture/iam-persistence-kysely";
 import { RedisSessionAdapter } from "@architecture/iam-session-redis";
 import { KyselyOutboxWriterAdapter } from "@architecture/messaging-persistence-kysely";
+import {
+  getAllMigrations,
+  verifyRuntimeDatabase,
+} from "@architecture/postgres-runtime";
+import { prepareDatabase } from "@architecture/postgres-runtime/preparation";
 import Fastify from "fastify";
 import { Redis } from "ioredis";
 import { Kysely, PostgresDialect, sql, type Transaction } from "kysely";
@@ -57,9 +66,7 @@ import {
   vi,
 } from "vitest";
 
-import { Sha256AuditPseudonymizerAdapter } from "#adapters/audit/sha256-audit-pseudonymizer.adapter";
 import { authPlugin } from "#app/auth";
-import { getAllMigrations } from "#app/scripts/migrations.provider";
 import type { AppDatabase } from "#composition-root/database.module";
 import { buildIamModule } from "#composition-root/iam.module";
 import { registerHttpAudit } from "#helpers/register-http-audit";
@@ -89,12 +96,17 @@ const clientResource = {
 describe.skipIf(!enabled)("IAM PostgreSQL/Redis security boundaries", () => {
   let db: Kysely<AppDatabase>,
     iamDb: Kysely<IamDatabase>,
+    apiDb: Kysely<AppDatabase>,
+    apiConnectionString: string,
     redis: Redis,
     admin: Pool;
   let module: Awaited<ReturnType<typeof buildIamModule>>;
   let connectedQueries: string[] | undefined;
-  const schema = `iam_test_${randomUUID().replaceAll("-", "")}`,
-    usersCreated: string[] = [];
+  const suffix = randomUUID().replaceAll("-", "");
+  const testDatabase = `iam_refactor_test_security_${suffix}`;
+  const apiLogin = { user: `api_${suffix}`, password: randomUUID() };
+  const workerLogin = { user: `worker_${suffix}`, password: randomUUID() };
+  const usersCreated: string[] = [];
   const tokens = new NodeSecurityTokensAdapter(),
     hasher = new Argon2PasswordHasherAdapter();
   const outbox = (trx: Kysely<IamDatabase>) =>
@@ -282,8 +294,26 @@ describe.skipIf(!enabled)("IAM PostgreSQL/Redis security boundaries", () => {
       );
     }
     admin = new Pool({ connectionString: databaseUrl });
-    await admin.query(`create schema "${schema}"`);
+    const createDatabase = new Kysely<AppDatabase>({
+      dialect: new PostgresDialect({ pool: admin }),
+    });
+    await sql`create database ${sql.id(testDatabase)}`.execute(createDatabase);
+    const url = new URL(databaseUrl);
+    url.pathname = "/" + testDatabase;
     db = new Kysely<AppDatabase>({
+      dialect: new PostgresDialect({
+        pool: new Pool({
+          connectionString: url.href,
+          options: "-c search_path=public",
+        }),
+      }),
+    });
+    iamDb = db.$pickTables<keyof IamDatabase>();
+    await prepareDatabase(db, { api: apiLogin, worker: workerLogin });
+    url.username = apiLogin.user;
+    url.password = apiLogin.password;
+    apiConnectionString = url.href;
+    apiDb = new Kysely<AppDatabase>({
       log(event) {
         if (event.level === "query") {
           connectedQueries?.push(event.query.sql);
@@ -291,24 +321,16 @@ describe.skipIf(!enabled)("IAM PostgreSQL/Redis security boundaries", () => {
       },
       dialect: new PostgresDialect({
         pool: new Pool({
-          connectionString: databaseUrl,
-          options: `-c search_path=${schema}`,
+          connectionString: apiConnectionString,
+          options: "-c search_path=public",
         }),
       }),
     });
-    iamDb = db as unknown as Kysely<IamDatabase>;
-    const migrated = await new Migrator({
-      db,
-      migrationTableSchema: schema,
-      provider: { getMigrations: async () => getAllMigrations() },
-    }).migrateToLatest();
-    if (migrated.error) {
-      throw migrated.error;
-    }
+    await verifyRuntimeDatabase(apiDb, "api", apiLogin.user);
     redis = new Redis(redisUrl, { maxRetriesPerRequest: 1 });
     await redis.ping();
     module = await buildIamModule(
-      db,
+      apiDb,
       redis,
       new NodemailerEmailSenderAdapter(
         "localhost",
@@ -318,10 +340,12 @@ describe.skipIf(!enabled)("IAM PostgreSQL/Redis security boundaries", () => {
         "test@example.test",
         "http://localhost/verify",
       ),
-      outbox(iamDb),
-      createAuditAccountExporter(new KyselyAuditRepositoryAdapter(db as never)),
+      outbox(apiDb.$pickTables<keyof IamDatabase>()),
+      createAuditAccountExporter(
+        new KyselyAuditRepositoryAdapter(apiDb as never),
+      ),
       new AcceptAuditEntryUseCase(
-        outbox(iamDb),
+        outbox(apiDb.$pickTables<keyof IamDatabase>()),
         new Sha256AuditPseudonymizerAdapter(),
       ),
       {
@@ -352,12 +376,22 @@ describe.skipIf(!enabled)("IAM PostgreSQL/Redis security boundaries", () => {
       }
       await redis.quit();
     }
-    if (db) {
-      await db.destroy();
-    }
+    await apiDb?.destroy();
+    await db?.destroy();
     if (admin) {
-      await admin.query(`drop schema "${schema}" cascade`);
-      await admin.end();
+      try {
+        const owner = new Kysely<AppDatabase>({
+          dialect: new PostgresDialect({ pool: admin }),
+        });
+        await sql`drop database if exists ${sql.id(testDatabase)}`.execute(
+          owner,
+        );
+        await sql`drop role if exists ${sql.id(workerLogin.user)}, ${sql.id(apiLogin.user)}`.execute(
+          owner,
+        );
+      } finally {
+        await admin.end();
+      }
     }
   }, 30000);
   async function seedIdentifier(id: string) {
@@ -1438,8 +1472,8 @@ describe.skipIf(!enabled)("IAM PostgreSQL/Redis security boundaries", () => {
     const alternateDb = new Kysely<AppDatabase>({
       dialect: new PostgresDialect({
         pool: new Pool({
-          connectionString: databaseUrl,
-          options: `-c search_path=${schema}`,
+          connectionString: apiConnectionString,
+          options: "-c search_path=public",
         }),
       }),
     });
@@ -1967,8 +2001,11 @@ describe.skipIf(!enabled)("IAM PostgreSQL/Redis security boundaries", () => {
     const actor = await account(true);
     const store = new KyselySecurityConfigurationAdapter(iamDb, outbox);
     const historyLength = (await store.history()).length;
-    await store.initialize();
+    await initializeIamConfiguration(iamDb);
     const current = await store.readPublished();
+    expect(
+      await new KyselyPublishedConfigurationReader(iamDb).readPublished(),
+    ).toEqual(current);
     const results = await Promise.all(
       [300, 600].map((duration) =>
         store.publish({
@@ -2856,15 +2893,16 @@ describe.skipIf(!enabled)("IAM PostgreSQL/Redis security boundaries", () => {
       now = new Date(),
       id = randomUUID();
     const userId = f.user.identifier.value;
-    expect(await store.readAffectedUserDeliveryEligibility(userId)).toBe(
+    const eligibility = new KyselyDeliveryEligibilityReader(iamDb);
+    expect(await eligibility.readAffectedUserDeliveryEligibility(userId)).toBe(
       "eligible",
     );
-    expect(await store.readAffectedUserDeliveryEligibility(randomUUID())).toBe(
-      "unresolved",
-    );
-    expect(await store.readAffectedUserDeliveryEligibility("invalid-id")).toBe(
-      "unresolved",
-    );
+    expect(
+      await eligibility.readAffectedUserDeliveryEligibility(randomUUID()),
+    ).toBe("unresolved");
+    expect(
+      await eligibility.readAffectedUserDeliveryEligibility("invalid-id"),
+    ).toBe("unresolved");
     f.user.requestDeletion();
     await store.request({
       user: f.user,
@@ -2882,7 +2920,7 @@ describe.skipIf(!enabled)("IAM PostgreSQL/Redis security boundaries", () => {
       .where("id", "=", id)
       .execute();
     expect(await store.eraseIfDue(id, new Date())).toBeNull();
-    expect(await store.readAffectedUserDeliveryEligibility(userId)).toBe(
+    expect(await eligibility.readAffectedUserDeliveryEligibility(userId)).toBe(
       "eligible",
     );
     await db
@@ -2899,7 +2937,7 @@ describe.skipIf(!enabled)("IAM PostgreSQL/Redis security boundaries", () => {
       "outbox unavailable",
     );
     expect(await f.users.findById(f.user.identifier)).not.toBeNull();
-    expect(await store.readAffectedUserDeliveryEligibility(userId)).toBe(
+    expect(await eligibility.readAffectedUserDeliveryEligibility(userId)).toBe(
       "eligible",
     );
 
@@ -2922,9 +2960,9 @@ describe.skipIf(!enabled)("IAM PostgreSQL/Redis security boundaries", () => {
     const competingErasure = store.eraseIfDue(id, new Date());
     const pending = Promise.all([erasure, competingErasure]);
     try {
-      expect(await store.readAffectedUserDeliveryEligibility(userId)).toBe(
-        "eligible",
-      );
+      expect(
+        await eligibility.readAffectedUserDeliveryEligibility(userId),
+      ).toBe("eligible");
     } finally {
       proceed.release();
       await pending;
@@ -2933,7 +2971,9 @@ describe.skipIf(!enabled)("IAM PostgreSQL/Redis security boundaries", () => {
     expect(outcomes.filter(Boolean)).toHaveLength(1);
     expect(await f.users.findById(f.user.identifier)).toBeNull();
     expect(
-      await store.readAffectedUserDeliveryEligibility(userId.toUpperCase()),
+      await eligibility.readAffectedUserDeliveryEligibility(
+        userId.toUpperCase(),
+      ),
     ).toBe("erased");
     const witnessKey = createHash("sha256")
       .update(`iam-account-erasure:v1:${userId}`)
@@ -2969,11 +3009,35 @@ describe.skipIf(!enabled)("IAM PostgreSQL/Redis security boundaries", () => {
       .insertInto("iam_account_erasure_evidence")
       .values({ subject_key: witnessKey })
       .execute();
-    const store = new KyselyAccountDeletionAdapter(iamDb, outbox);
-    expect(await store.readAffectedUserDeliveryEligibility(userId)).toBe(
+    const eligibility = new KyselyDeliveryEligibilityReader(iamDb);
+    expect(await eligibility.readAffectedUserDeliveryEligibility(userId)).toBe(
       "unresolved",
     );
   });
+  it("fails closed when the authoritative eligibility query exceeds its deadline", async () => {
+    const { user } = await account();
+    const locked = barrier(),
+      release = barrier();
+    const transaction = db.transaction().execute(async (trx) => {
+      await sql`lock table iam_users in access exclusive mode`.execute(trx);
+      locked.release();
+      await release.wait;
+    });
+    const watchdog = setTimeout(release.release, 8_000);
+    try {
+      await Promise.race([locked.wait, transaction]);
+      const reader = new KyselyDeliveryEligibilityReader(iamDb);
+      const started = Date.now();
+      expect(
+        await reader.readAffectedUserDeliveryEligibility(user.identifier.value),
+      ).toBe("unresolved");
+      expect(Date.now() - started).toBeLessThan(8_000);
+    } finally {
+      clearTimeout(watchdog);
+      release.release();
+      await transaction;
+    }
+  }, 15_000);
   function requiredFixture<T>(value: T | null | undefined): T {
     if (value === null || value === undefined) {
       throw new Error("Missing integration fixture");
@@ -3275,7 +3339,7 @@ describe.skipIf(!enabled)("IAM PostgreSQL/Redis security boundaries", () => {
       .set({ values: JSON.stringify(legacy), representation_version: 1 })
       .where("id", "=", current.id)
       .execute();
-    await store.initialize();
+    await initializeIamConfiguration(iamDb);
     const decoded = await store.readPublished();
     expect(decoded.values.accounts.allowedLoginIdentifiers).toEqual(["email"]);
     expect(decoded.values.sessions.durationMinutes).toBe(137);
@@ -3584,8 +3648,12 @@ describe.skipIf(!enabled)("IAM PostgreSQL/Redis security boundaries", () => {
         ).password_hash,
       ).toBe("legacy-hash-fixture");
 
-      await config.initialize();
-      await config.initialize();
+      await initializeIamConfiguration(
+        upgrade as unknown as Kysely<IamDatabase>,
+      );
+      await initializeIamConfiguration(
+        upgrade as unknown as Kysely<IamDatabase>,
+      );
       expect(await config.readPublished()).toMatchObject({
         id,
         version: 1,

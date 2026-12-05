@@ -2,8 +2,6 @@ import { createHash, randomUUID } from "node:crypto";
 
 import type {
   AccountDeletionStore,
-  AffectedUserDeliveryEligibility,
-  AffectedUserDeliveryEligibilityReader,
   DeletionRequest,
 } from "@architecture/iam/application";
 import { createIamSecurityEvent } from "@architecture/iam/application";
@@ -18,15 +16,8 @@ import {
   lockAdministrativeAccess,
 } from "./administrative-access.js";
 import { invalidateDelegatedAccount } from "./delegated-revocation.js";
+import { erasureWitnessKey } from "./erasure-witness-key.js";
 import { KyselyUserAdapter } from "./kysely-user.adapter.js";
-
-function erasureWitnessKey(userId: string): Buffer {
-  // ADR-0010 requires preserving this derivation while v1 records exist.
-  return createHash("sha256")
-    .update("iam-account-erasure:v1:")
-    .update(userId.toLowerCase())
-    .digest();
-}
 
 function deletion(row: IamAccountDeletionTable): DeletionRequest {
   return {
@@ -38,43 +29,11 @@ function deletion(row: IamAccountDeletionTable): DeletionRequest {
     executedAt: row.executed_at,
   };
 }
-export class KyselyAccountDeletionAdapter
-  implements AccountDeletionStore, AffectedUserDeliveryEligibilityReader
-{
+export class KyselyAccountDeletionAdapter implements AccountDeletionStore {
   constructor(
     private readonly db: Kysely<IamDatabase>,
     private readonly outbox: (trx: Kysely<IamDatabase>) => OutboxWriter,
   ) {}
-
-  async readAffectedUserDeliveryEligibility(
-    userId: string,
-  ): Promise<AffectedUserDeliveryEligibility> {
-    try {
-      const result = await this.db
-        .selectNoFrom((eb) => [
-          eb
-            .exists(
-              eb.selectFrom("iam_users").select("id").where("id", "=", userId),
-            )
-            .as("account_exists"),
-          eb
-            .exists(
-              eb
-                .selectFrom("iam_account_erasure_evidence")
-                .select("subject_key")
-                .where("subject_key", "=", erasureWitnessKey(userId)),
-            )
-            .as("witness_exists"),
-        ])
-        .executeTakeFirstOrThrow({ signal: AbortSignal.timeout(5_000) });
-      if (result.account_exists === result.witness_exists) {
-        return "unresolved";
-      }
-      return result.account_exists ? "eligible" : "erased";
-    } catch {
-      return "unresolved";
-    }
-  }
 
   async request(input: Parameters<AccountDeletionStore["request"]>[0]) {
     return this.db.transaction().execute(async (trx) => {

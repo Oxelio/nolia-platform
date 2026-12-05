@@ -38,6 +38,7 @@ const fixtureStorage = {
   mailpit: "/tmp",
   postgres: "/var/lib/postgresql",
   redis: "/data",
+  worker: "/tmp",
 };
 
 async function verifyIsolation(
@@ -79,7 +80,7 @@ async function verifyIsolation(
       const logConfig = host["LogConfig"];
       const networks = isRecord(settings) ? settings["Networks"] : undefined;
       const connected =
-        service === "api"
+        service === "api" || service === "worker"
           ? host["NetworkMode"] === `container:${mailpitId}`
           : isRecord(networks) && Object.keys(networks).join() === networkName;
       if (

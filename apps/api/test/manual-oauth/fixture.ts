@@ -7,13 +7,20 @@ export const clientOrigin = "https://localhost:5444";
 
 export function fixtureEnvironment() {
   const key = () => randomBytes(32).toString("base64url");
+  const apiPassword = key();
   const { privateKey } = generateKeyPairSync("ec", { namedCurve: "P-256" });
   return {
     DATABASE_HOST: "127.0.0.1",
     DATABASE_PORT: "55433",
     DATABASE_NAME: "iam_manual_oauth",
-    DATABASE_USER: "iam_manual",
-    DATABASE_PASSWORD: "iam_manual",
+    DATABASE_USER: "iam_manual_api",
+    DATABASE_PASSWORD: apiPassword,
+    PREPARATION_DATABASE_USER: "iam_manual",
+    PREPARATION_DATABASE_PASSWORD: "iam_manual",
+    API_DATABASE_USER: "iam_manual_api",
+    API_DATABASE_PASSWORD: apiPassword,
+    WORKER_DATABASE_USER: "iam_manual_worker",
+    WORKER_DATABASE_PASSWORD: key(),
     REDIS_HOST: "127.0.0.1",
     REDIS_PORT: "56380",
     SMTP_HOST: "127.0.0.1",
@@ -49,6 +56,4 @@ export function fixtureEnvironment() {
 
 export function configureFixture() {
   Object.assign(process.env, fixtureEnvironment());
-  delete process.env["NOTIFICATIONS_SLACK_WEBHOOK_URL"];
-  delete process.env["NOTIFICATIONS_SMS_WEBHOOK_URL"];
 }

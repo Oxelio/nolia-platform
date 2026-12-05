@@ -1,15 +1,19 @@
 // @file infrastructure/iam/persitence/kysely/src/index.ts
 
+export { initializeIamConfiguration } from "./adapters/initialize-iam-configuration.js";
 export { KyselyAccountDeletionAdapter } from "./adapters/kysely-account-deletion.adapter.js";
 export { KyselyAccountExportAdapter } from "./adapters/kysely-account-export.adapter.js";
+export { KyselyAccountRecipientReader } from "./adapters/kysely-account-recipient-reader.js";
 export { KyselyCriticalConfigurationConfirmationAdapter } from "./adapters/kysely-critical-configuration-confirmation.adapter.js";
 export { KyselyDelegatedAuthorizationAdapter } from "./adapters/kysely-delegated-authorization.adapter.js";
+export { KyselyDeliveryEligibilityReader } from "./adapters/kysely-delivery-eligibility-reader.js";
 export { KyselyEmailVerificationAdapter } from "./adapters/kysely-email-verification.adapter.js";
 export { KyselyIamUnitOfWorkAdapter } from "./adapters/kysely-iam-unit-of-work.adapter.js";
 export { KyselyLoginIdentityAdapter } from "./adapters/kysely-login-identity.adapter.js";
 export { KyselyMfaAdapter } from "./adapters/kysely-mfa.adapter.js";
 export { KyselyPasswordAuthenticatorAdapter } from "./adapters/kysely-password-authenticator.adapter.js";
 export { KyselyPasswordRecoveryAdapter } from "./adapters/kysely-password-recovery.adapter.js";
+export { KyselyPublishedConfigurationReader } from "./adapters/kysely-published-configuration-reader.js";
 export { KyselySecurityConfigurationAdapter } from "./adapters/kysely-security-configuration.adapter.js";
 export { KyselyUserAdapter } from "./adapters/kysely-user.adapter.js";
 export { iamUserMigrations } from "./persistence/migrations/001_create_iam_users.js";

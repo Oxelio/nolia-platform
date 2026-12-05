@@ -7,6 +7,7 @@ RUN npm install -g --ignore-scripts corepack@0.35.0 && corepack enable
 COPY package.json pnpm-lock.yaml pnpm-workspace.yaml ./
 COPY apps/web/package.json apps/web/package.json
 COPY apps/api/package.json apps/api/package.json
+COPY apps/worker/package.json apps/worker/package.json
 COPY packages/ packages/
 
 RUN corepack install

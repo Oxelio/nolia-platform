@@ -5,8 +5,8 @@ import {
   NotificationEntity,
   NotificationSeverityValueObject,
 } from "#domain/index";
+import type { NotificationRepository } from "#repositories/notification.repository";
 
-import type { NotificationRepository } from "../../repositories/notification.repository.js";
 import { DeliverPendingNotificationsUseCase } from "./deliver-pending-notifications.use-case.js";
 
 const directory = {
@@ -43,6 +43,78 @@ function createClaimedNotification(
 }
 
 describe("DeliverPendingNotificationsUseCase", () => {
+  it("settles an admitted delivery after stop without acquiring another", async () => {
+    const stopping = new AbortController();
+    const notification = createClaimedNotification();
+    const reservation = {
+      notification,
+      delivery: notification.deliveries[0],
+      claimToken: "owner",
+    };
+    const repository = {
+      recoverStaleDeliveries: vi.fn(),
+      claimDelivery: vi.fn(async () => {
+        stopping.abort();
+        return reservation;
+      }),
+      finalizeDelivery: vi.fn().mockResolvedValue(true),
+    };
+    const send = vi.fn();
+    const runner = new DeliverPendingNotificationsUseCase(
+      repository as never,
+      [{ channel: "email", send }],
+      directory,
+    );
+    expect(await runner.execute({ signal: stopping.signal })).toMatchObject({
+      success: true,
+      value: 1,
+    });
+    expect(repository.claimDelivery).toHaveBeenCalledOnce();
+    expect(send).toHaveBeenCalledOnce();
+    expect(repository.finalizeDelivery).toHaveBeenCalledExactlyOnceWith(
+      reservation,
+    );
+  });
+
+  it.each([true, false])(
+    "reports a failed provider attempt only after fenced finalization (%s)",
+    async (settled) => {
+      const notification = createClaimedNotification();
+      const reservation = {
+        notification,
+        delivery: notification.deliveries[0],
+        claimToken: "owner",
+      };
+      const onFailedAttempt = vi.fn();
+      const finalizeDelivery = vi.fn().mockResolvedValue(settled);
+      const repository = {
+        recoverStaleDeliveries: vi.fn(),
+        claimDelivery: vi
+          .fn()
+          .mockResolvedValueOnce(reservation)
+          .mockResolvedValue(null),
+        finalizeDelivery,
+      };
+      const send = vi
+        .fn()
+        .mockRejectedValue(new Error("synthetic provider failure"));
+      const runner = new DeliverPendingNotificationsUseCase(
+        repository as never,
+        [{ channel: "email", send }],
+        directory,
+      );
+      const result = runner.execute({ onFailedAttempt });
+      if (settled) {
+        await expect(result).resolves.toMatchObject({ success: true });
+        expect(onFailedAttempt).toHaveBeenCalledExactlyOnceWith();
+        expect(finalizeDelivery).toHaveBeenCalledBefore(onFailedAttempt);
+      } else {
+        await expect(result).rejects.toThrow("claim expired or replaced");
+        expect(onFailedAttempt).not.toHaveBeenCalled();
+      }
+    },
+  );
+
   it.each(["affected_user", "affected_user_and_administrator"] as const)(
     "preserves the %s basis without an administrative lookup",
     async (audience) => {

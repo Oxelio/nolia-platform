@@ -53,28 +53,61 @@ describe("OutboxWorker", () => {
     );
     expect(repository.finalize.mock.calls[0]?.[0].message.attempts).toBe(1);
   });
-  it("dead-letters a tenth failed attempt and reports ownership loss without overwriting", async () => {
-    const current = claim(10),
-      logger = { error: vi.fn() };
+  it("settles an admitted claim after stop without acquiring another", async () => {
+    const stopping = new AbortController();
+    const current = claim();
     const repository = {
       recoverStale: vi.fn(),
-      claim: vi.fn().mockResolvedValueOnce(current).mockResolvedValue(null),
-      finalize: vi.fn().mockResolvedValue(false),
+      claim: vi.fn(async () => {
+        stopping.abort();
+        return current;
+      }),
+      finalize: vi.fn().mockResolvedValue(true),
     };
-    await new OutboxWorker(
-      repository,
-      {
-        dispatch: async () => {
-          throw new Error("unavailable");
-        },
-      },
-      logger,
-    ).drain();
-    expect(current.message.status).toBe("dead_letter");
-    expect(current.message.attempts).toBe(10);
-    expect(logger.error).toHaveBeenCalledWith(
-      { eventId: "event" },
-      "Outbox claim expired or replaced",
-    );
+    const dispatch = vi.fn();
+    const worker = new OutboxWorker(repository, { dispatch });
+    expect(await worker.drain(50, stopping.signal)).toBe(1);
+    expect(repository.claim).toHaveBeenCalledOnce();
+    expect(dispatch).toHaveBeenCalledOnce();
+    expect(repository.finalize).toHaveBeenCalledExactlyOnceWith(current);
   });
+
+  it.each([true, false])(
+    "reports a tenth failed attempt with its fenced settlement state (%s)",
+    async (settled) => {
+      const current = claim(10),
+        logger = { error: vi.fn() };
+      const repository = {
+        recoverStale: vi.fn(),
+        claim: vi.fn().mockResolvedValueOnce(current).mockResolvedValue(null),
+        finalize: vi.fn().mockResolvedValue(settled),
+      };
+      await new OutboxWorker(
+        repository,
+        {
+          dispatch: async () => {
+            throw new Error("secret-sentinel synthetic@example.test");
+          },
+        },
+        logger,
+      ).drain();
+      expect(current.message.status).toBe("dead_letter");
+      expect(current.message.attempts).toBe(10);
+      expect(current.message.lastError).toBe("dispatch_failed");
+      expect(logger.error).toHaveBeenCalledWith(
+        { settled },
+        "Outbox dispatch failed",
+      );
+      expect(JSON.stringify(logger.error.mock.calls)).not.toContain(
+        "secret-sentinel",
+      );
+      expect(logger.error).toHaveBeenCalledTimes(settled ? 1 : 2);
+      if (!settled) {
+        expect(logger.error).toHaveBeenCalledWith(
+          {},
+          "Outbox claim expired or replaced",
+        );
+      }
+    },
+  );
 });

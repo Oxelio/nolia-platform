@@ -25,6 +25,7 @@ import {
   KyselyAccountDeletionAdapter,
   KyselyAccountExportAdapter,
   KyselyDelegatedAuthorizationAdapter,
+  KyselyDeliveryEligibilityReader,
 } from "@architecture/iam-persistence-kysely";
 import { RedisSessionAdapter } from "@architecture/iam-session-redis";
 import {
@@ -39,6 +40,7 @@ import {
   KyselyNotificationPreferenceRepositoryAdapter,
   type NotificationDatabase,
 } from "@architecture/notifications-persistence-kysely";
+import { getAllMigrations } from "@architecture/postgres-runtime";
 import fastify, {
   type FastifyInstance,
   type FastifyPluginCallback,
@@ -54,7 +56,6 @@ import { buildMcpRoutes } from "#adapters/mcp/mcp.routes";
 import { createMcpResource } from "#adapters/mcp/mcp-resource";
 import { buildMcpTools } from "#adapters/mcp/mcp-tools";
 import { authPlugin } from "#app/auth";
-import { getAllMigrations } from "#app/scripts/migrations.provider";
 import type { AppDatabase } from "#composition-root/database.module";
 import { buildIamModule } from "#composition-root/iam.module";
 import { loadMcpOptions, mcpPath } from "#config/mcp.config";
@@ -1696,7 +1697,9 @@ describe.skipIf(!databaseUrl || !redisUrl)(
       const deletion = new KyselyAccountDeletionAdapter(iamDb, outbox);
       expect(await deletion.eraseIfDue(deletionId, new Date())).toBe(accountId);
       expect(
-        await deletion.readAffectedUserDeliveryEligibility(accountId),
+        await new KyselyDeliveryEligibilityReader(
+          iamDb,
+        ).readAffectedUserDeliveryEligibility(accountId),
       ).toBe("erased");
       for (const table of linked) {
         expect(await rows(table)).toEqual([]);

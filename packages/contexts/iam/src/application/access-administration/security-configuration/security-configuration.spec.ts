@@ -40,7 +40,6 @@ async function fixture(admin = true) {
           : null,
     ),
     find: vi.fn(),
-    initialize: vi.fn(),
   } satisfies ConfigurationStore;
   return {
     store,

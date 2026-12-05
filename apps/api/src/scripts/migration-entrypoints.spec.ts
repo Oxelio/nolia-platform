@@ -1,59 +1,57 @@
 import { afterEach, expect, it, vi } from "vitest";
 
-const { migrations, destroy, schema, run, setProvider } = vi.hoisted(() => {
-  let provider: { getMigrations(): Promise<unknown> };
-  const migrations = vi.fn(() => ({}));
-  const destroy = vi.fn(() => Promise.resolve());
-  const builder = {
-    ifExists: () => builder,
-    cascade: () => builder,
-    execute: () => Promise.resolve(),
+const state = vi.hoisted(() => {
+  const chain = {
+    ifExists: () => chain,
+    cascade: () => chain,
+    execute: vi.fn(),
   };
-  const schema = {
-    dropSchema: vi.fn(() => builder),
-    createSchema: vi.fn(() => builder),
-  };
-  const run = vi.fn(async () => {
-    try {
-      const result = provider.getMigrations();
-      expect(result).toBeInstanceOf(Promise);
-      await result;
-      return { results: [{ status: "Success", migrationName: "fixture" }] };
-    } catch (error) {
-      return { error };
-    }
-  });
-  return {
-    migrations,
-    destroy,
-    schema,
-    run,
-    setProvider: (value: typeof provider) => {
-      provider = value;
+  const db = {
+    destroy: vi.fn(),
+    schema: {
+      dropSchema: vi.fn(() => chain),
+      createSchema: vi.fn(() => chain),
     },
   };
+  return {
+    db,
+    create: vi.fn((_options: unknown) => db),
+    prepare: vi.fn(),
+    checkRuntimeRoles: vi.fn(),
+    migrate: vi.fn(),
+    verify: vi.fn(),
+  };
 });
-vi.mock("#composition-root/database.module", () => ({
-  createDatabase: () => ({ schema, destroy }),
+vi.mock("@architecture/postgres-runtime", () => ({
+  createPostgresDatabase: state.create,
+  verifyRuntimeDatabase: state.verify,
 }));
-vi.mock("#config/app.config", () => ({ loadConfig: () => ({ database: {} }) }));
-vi.mock("./migrations.provider.js", () => ({ getAllMigrations: migrations }));
-vi.mock("kysely/migration", () => ({
-  Migrator: class {
-    constructor(input: { provider: { getMigrations(): Promise<unknown> } }) {
-      setProvider(input.provider);
-    }
-    migrateToLatest() {
-      return run();
-    }
-    migrateDown() {
-      return run();
-    }
-  },
+vi.mock(
+  import("@architecture/postgres-runtime/preparation"),
+  async (original) => ({
+    ...(await original()),
+    assertRuntimeRolesProvisionable: state.checkRuntimeRoles,
+    prepareDatabase: state.prepare,
+    migrateDatabase: state.migrate,
+  }),
+);
+vi.mock("./preparation-config.js", () => ({
+  loadDatabasePreparationConfig: () => ({
+    user: "owner",
+    password: "fixture-owner",
+  }),
+  loadRuntimeLogins: () => ({
+    api: { user: "api", password: "fixture-api" },
+    worker: { user: "worker", password: "fixture-worker" },
+  }),
 }));
 
 afterEach(() => {
+  process.exitCode = 0;
   vi.restoreAllMocks();
+  state.prepare.mockReset();
+  state.checkRuntimeRoles.mockReset();
+  state.migrate.mockReset();
   vi.clearAllMocks();
 });
 const entrypoints = [
@@ -63,36 +61,60 @@ const entrypoints = [
 ] as const;
 
 it.each(entrypoints)(
-  "%s awaits its provider and destroys its database",
+  "%s uses the preparation login and always closes its connections",
   async (name, load) => {
     vi.resetModules();
-    migrations.mockReturnValue({});
     vi.spyOn(console, "log").mockImplementation(() => undefined);
     await load();
-    expect(migrations).toHaveBeenCalledOnce();
-    expect(destroy).toHaveBeenCalledOnce();
-    expect(schema.dropSchema).toHaveBeenCalledTimes(name === "reset" ? 1 : 0);
+    expect(state.create.mock.calls[0]).toEqual([
+      { user: "owner", password: "fixture-owner", max: 1 },
+    ]);
+    expect(state.db.schema.dropSchema).toHaveBeenCalledTimes(
+      name === "reset" ? 1 : 0,
+    );
+    if (name === "reset") {
+      expect(state.checkRuntimeRoles).toHaveBeenCalledBefore(
+        state.db.schema.dropSchema,
+      );
+    }
+    expect(state.migrate).toHaveBeenCalledTimes(name === "down" ? 1 : 0);
+    expect(state.prepare).toHaveBeenCalledTimes(name === "down" ? 0 : 1);
+    expect(state.verify).toHaveBeenCalledTimes(name === "down" ? 0 : 2);
+    expect(state.db.destroy).toHaveBeenCalledTimes(name === "down" ? 1 : 3);
   },
 );
 
+it("keeps the existing schema when a configured role cannot be provisioned", async () => {
+  vi.resetModules();
+  state.checkRuntimeRoles.mockRejectedValueOnce(
+    new Error("synthetic role failure"),
+  );
+  const stderr = vi.spyOn(console, "error").mockImplementation(() => undefined);
+  await import("./migrate-reset.js");
+  expect(stderr).toHaveBeenCalledWith(
+    "Database preparation failed: runtime identity validation",
+  );
+  expect(state.db.schema.dropSchema).not.toHaveBeenCalled();
+  expect(state.prepare).not.toHaveBeenCalled();
+  expect(state.db.destroy).toHaveBeenCalledOnce();
+});
+
 it.each(entrypoints)(
-  "%s keeps synchronous provider failures rejected and cleans up before exit",
+  "%s minimizes failures and closes the owner before returning",
   async (_, load) => {
     vi.resetModules();
-    const failure = new Error("Unavailable migration inventory");
-    const exit = new Error("Expected process exit");
-    migrations.mockImplementationOnce(() => {
-      throw failure;
-    });
-    vi.spyOn(console, "log").mockImplementation(() => undefined);
+    const failure = new Error("private diagnostic sentinel");
+    state.prepare.mockRejectedValueOnce(failure);
+    state.migrate.mockRejectedValueOnce(failure);
     const stderr = vi
       .spyOn(console, "error")
       .mockImplementation(() => undefined);
-    vi.spyOn(process, "exit").mockImplementation(() => {
-      throw exit;
-    });
-    await expect(load()).rejects.toBe(exit);
-    expect(stderr).toHaveBeenCalledWith(failure);
-    expect(destroy).toHaveBeenCalledOnce();
+    await load();
+    expect(process.exitCode).toBe(1);
+    expect(stderr).toHaveBeenCalledWith(
+      "Database preparation failed: migration and bootstrap",
+    );
+    expect(state.db.destroy).toHaveBeenCalledOnce();
+    expect(state.verify).not.toHaveBeenCalled();
   },
 );

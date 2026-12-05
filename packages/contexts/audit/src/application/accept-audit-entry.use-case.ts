@@ -12,7 +12,7 @@ import { MAX_AUDIT_RETENTION_DAYS } from "#domain/audit-retention.policy";
 import type { AuditAcceptance, AuditEventConsumer } from "./audit.contracts.js";
 import type { AuditPseudonymizer } from "./audit-pseudonymizer.js";
 
-const TOPIC = "audit.entry-accepted";
+export const AUDIT_ACCEPTANCE_TOPIC = "audit.entry-accepted";
 
 /** Explicit loss policy: a failed durable append is reported, never a business rollback. */
 export class AcceptAuditEntryUseCase implements AuditAcceptance {
@@ -29,7 +29,7 @@ export class AcceptAuditEntryUseCase implements AuditAcceptance {
     const { ipAddress, ...context } = input.context;
     const event: IntegrationEvent = {
       eventId,
-      topic: TOPIC,
+      topic: AUDIT_ACCEPTANCE_TOPIC,
       version: 1,
       aggregateId: context.subjectId ?? context.actorId ?? eventId,
       occurredAt: input.occurredAt ?? new Date(),
@@ -58,10 +58,10 @@ export class AcceptAuditEntryUseCase implements AuditAcceptance {
 }
 
 export class AuditAcceptanceEventHandler implements IntegrationEventHandler {
-  readonly topics = [TOPIC];
+  readonly topics = [AUDIT_ACCEPTANCE_TOPIC];
   constructor(private readonly audit: Pick<AuditEventConsumer, "record">) {}
   async handle(event: IntegrationEvent): Promise<void> {
-    if (event.topic !== TOPIC) {
+    if (event.topic !== AUDIT_ACCEPTANCE_TOPIC) {
       return;
     }
     const { type, result, metadata, retentionDays } = event.payload;

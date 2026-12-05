@@ -1,16 +1,8 @@
 import { randomUUID } from "node:crypto";
 
-import type {
-  ConfigurationRevision,
-  ConfigurationStore,
-} from "@architecture/iam/application";
+import type { ConfigurationStore } from "@architecture/iam/application";
 import { createIamSecurityEvent } from "@architecture/iam/application";
-import {
-  changedPolicyKeys,
-  DEFAULT_SECURITY_POLICY,
-  parseStoredSecurityPolicy,
-  policyValue,
-} from "@architecture/iam/domain";
+import { changedPolicyKeys, policyValue } from "@architecture/iam/domain";
 import type { OutboxWriter } from "@architecture/messaging/application";
 import { type Kysely, sql } from "kysely";
 
@@ -20,120 +12,20 @@ import {
   hasAdministrativeAccess,
   lockAdministrativeAccess,
 } from "./administrative-access.js";
+import {
+  configurationMetadata,
+  configurationRevision,
+} from "./configuration-revision.js";
+import { KyselyPublishedConfigurationReader } from "./kysely-published-configuration-reader.js";
 export class KyselySecurityConfigurationAdapter implements ConfigurationStore {
   constructor(
     private readonly db: Kysely<IamDatabase>,
     private readonly outbox: (transaction: Kysely<IamDatabase>) => OutboxWriter,
   ) {}
-  private metadata(row: {
-    id: string;
-    version: number;
-    created_by: string;
-    created_at: Date;
-    previous_revision_id: string | null;
-    representation_version: number;
-    comparison_data: { key: string; before: unknown; after: unknown }[] | null;
-    published_at: Date | null;
-    status: string;
-    justification: string | null;
-    origin: string | null;
-    restored_from_revision_id: string | null;
-  }) {
-    return {
-      id: row.id,
-      version: row.version,
-      createdBy: row.created_by,
-      createdAt: row.created_at,
-      previousRevisionId: row.previous_revision_id,
-      representationVersion: row.representation_version,
-      status: row.status,
-      publishedAt: row.published_at,
-      changes: row.comparison_data,
-      justification: row.justification,
-      origin: row.origin,
-      restoredFromRevisionId: row.restored_from_revision_id,
-    };
+  readPublished() {
+    return new KyselyPublishedConfigurationReader(this.db).readPublished();
   }
-  private revision(row: {
-    id: string;
-    version: number;
-    values: unknown;
-    created_by: string;
-    created_at: Date;
-    previous_revision_id: string | null;
-    representation_version: number;
-    comparison_data: { key: string; before: unknown; after: unknown }[] | null;
-    published_at: Date | null;
-    status: string;
-    justification: string | null;
-    origin: string | null;
-    restored_from_revision_id: string | null;
-  }): ConfigurationRevision {
-    const parsed = parseStoredSecurityPolicy(
-      row.values,
-      row.representation_version,
-    );
-    if (!parsed.success) {
-      throw new Error(
-        `Unsupported or corrupt IAM configuration revision ${row.id} (representation ${row.representation_version})`,
-      );
-    }
-    return { ...this.metadata(row), values: parsed.value };
-  }
-  async initialize() {
-    await this.db.transaction().execute(async (trx) => {
-      await sql`select pg_advisory_xact_lock(728194001)`.execute(trx);
-      const existing = await trx
-        .selectFrom("iam_security_config_revisions")
-        .select("id")
-        .where("status", "=", "published")
-        .executeTakeFirst();
-      if (existing) {
-        const stored = await trx
-          .selectFrom("iam_security_config_revisions")
-          .selectAll()
-          .where("id", "=", existing.id)
-          .executeTakeFirstOrThrow();
-        this.revision(stored);
-      } else {
-        const historical = await trx
-          .selectFrom("iam_security_config_revisions")
-          .select("id")
-          .executeTakeFirst();
-        if (historical) {
-          throw new Error(
-            "IAM configuration history exists without a published revision",
-          );
-        }
-        await trx
-          .insertInto("iam_security_config_revisions")
-          .values({
-            id: randomUUID(),
-            version: 1,
-            status: "published",
-            values: JSON.stringify(DEFAULT_SECURITY_POLICY),
-            representation_version: 2,
-            origin: "initialization",
-            justification: "Deployment initialization",
-            created_by: "00000000-0000-0000-0000-000000000000",
-            created_at: new Date(),
-            published_at: new Date(),
-            previous_revision_id: null,
-          })
-          .execute();
-      }
-    });
-  }
-  async readPublished() {
-    return this.revision(
-      await this.db
-        .selectFrom("iam_security_config_revisions")
-        .selectAll()
-        .where("status", "=", "published")
-        .orderBy("version", "desc")
-        .executeTakeFirstOrThrow(),
-    );
-  }
+
   async readCenter() {
     return this.db
       .transaction()
@@ -154,7 +46,7 @@ export class KyselySecurityConfigurationAdapter implements ConfigurationStore {
         .orderBy("version", "desc")
         .limit(50)
         .execute()
-    ).map((row) => this.metadata(row));
+    ).map((row) => configurationMetadata(row));
   }
   async find(id: string) {
     const row = await this.db
@@ -162,7 +54,7 @@ export class KyselySecurityConfigurationAdapter implements ConfigurationStore {
       .selectAll()
       .where("id", "=", id)
       .executeTakeFirst();
-    return row ? this.revision(row) : null;
+    return row ? configurationRevision(row) : null;
   }
   async countAdministratorsWithoutMfa() {
     const row = await this.db
@@ -207,7 +99,7 @@ export class KyselySecurityConfigurationAdapter implements ConfigurationStore {
       if (!(await hasAdministrativeAccess(trx, input.values))) {
         return "last_administrator" as const;
       }
-      const previous = this.revision(current);
+      const previous = configurationRevision(current);
       const changedKeys = changedPolicyKeys(previous.values, input.values);
       const changes = changedKeys.map((key) => ({
         key,
@@ -254,7 +146,7 @@ export class KyselySecurityConfigurationAdapter implements ConfigurationStore {
           justification: input.justification,
         }),
       ]);
-      return this.revision(row);
+      return configurationRevision(row);
     });
   }
 }

@@ -32,6 +32,19 @@ const [key, cert] = await Promise.all([
 const tls = { key, cert };
 configureFixture();
 await import("#app/scripts/migrate-up");
+for (const name of [
+  "PREPARATION_DATABASE_USER",
+  "PREPARATION_DATABASE_PASSWORD",
+  "API_DATABASE_USER",
+  "API_DATABASE_PASSWORD",
+  "WORKER_DATABASE_USER",
+  "WORKER_DATABASE_PASSWORD",
+]) {
+  Reflect.deleteProperty(process.env, name);
+}
+if (process.exitCode) {
+  throw new Error("Failed to prepare the manual OAuth database");
+}
 
 let oauth: OAuthProvider | undefined;
 const api = await buildServer(async () => {

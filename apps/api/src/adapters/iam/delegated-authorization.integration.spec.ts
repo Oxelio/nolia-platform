@@ -17,12 +17,11 @@ import {
   KyselyOutboxWriterAdapter,
   type MessagingDatabase,
 } from "@architecture/messaging-persistence-kysely";
+import { getAllMigrations } from "@architecture/postgres-runtime";
 import { Kysely, PostgresDialect, sql } from "kysely";
 import { Migrator } from "kysely/migration";
 import { Pool } from "pg";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
-
-import { getAllMigrations } from "#app/scripts/migrations.provider";
 
 const databaseUrl = process.env["IAM_INTEGRATION_DATABASE_URL"];
 const resource: ProtectedResource = {

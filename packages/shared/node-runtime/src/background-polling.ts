@@ -3,9 +3,10 @@ export function startBackgroundPolling(
   work: () => Promise<unknown>,
   onError: (error: unknown) => void,
   intervalMs = 1_000,
+  runImmediately = false,
 ): () => Promise<void> {
   let active: Promise<void> | undefined;
-  const timer = setInterval(() => {
+  function tick() {
     if (active) {
       return;
     }
@@ -16,8 +17,12 @@ export function startBackgroundPolling(
       .finally(() => {
         active = undefined;
       });
-  }, intervalMs);
+  }
+  const timer = setInterval(tick, intervalMs);
   timer.unref();
+  if (runImmediately) {
+    tick();
+  }
   return async () => {
     clearInterval(timer);
     await active;

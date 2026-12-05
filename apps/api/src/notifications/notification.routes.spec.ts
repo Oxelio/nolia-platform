@@ -1,4 +1,4 @@
-import type { NotificationsApplication } from "@architecture/notifications/application";
+import type { InteractiveNotificationsApplication } from "@architecture/notifications/application";
 import Fastify from "fastify";
 import { describe, expect, it, vi } from "vitest";
 
@@ -48,7 +48,7 @@ async function server({
     buildNotificationRoutes({
       listNotifications: { execute: list },
       updatePreference: { execute },
-    } as unknown as NotificationsApplication),
+    } as unknown as InteractiveNotificationsApplication),
   );
   return { app, execute, list };
 }

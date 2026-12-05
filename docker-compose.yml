@@ -1,5 +1,5 @@
 x-api-image: &api-image
-  image: architecture-web-api:latest
+  image: architecture-web-api:${NOLIA_IMAGE_TAG:-latest}
   build:
     context: .
     dockerfile: apps/api/Dockerfile
@@ -7,14 +7,13 @@ x-api-image: &api-image
 services:
   postgres:
     image: postgres:18.4-alpine3.24
-    container_name: architecture-web-postgres
     restart: unless-stopped
     environment:
       POSTGRES_DB: architecture
       POSTGRES_USER: architecture
-      POSTGRES_PASSWORD: architecture
+      POSTGRES_PASSWORD: ${NOLIA_PREPARATION_DATABASE_PASSWORD:-architecture}
     ports:
-      - "5432:5432"
+      - "${NOLIA_POSTGRES_PORT:-5432}:5432"
     volumes:
       - postgres-data:/var/lib/postgresql
     healthcheck:
@@ -25,10 +24,9 @@ services:
 
   redis:
     image: redis:8.8.1-alpine3.23
-    container_name: architecture-web-redis
     restart: unless-stopped
     ports:
-      - "6379:6379"
+      - "${NOLIA_REDIS_PORT:-6379}:6379"
     volumes:
       - redis-data:/data
     command: ["redis-server", "--appendonly", "yes"]
@@ -40,54 +38,87 @@ services:
 
   api:
     <<: *api-image
-    container_name: architecture-web-api
     restart: unless-stopped
     depends_on:
       migrate:
         condition: service_completed_successfully
       redis:
         condition: service_healthy
-    environment: &api-environment
+    environment:
       NODE_ENV: production
       # localhost is served over HTTP; set this to true behind HTTPS in production.
       COOKIE_SECURE: "false"
       DATABASE_HOST: postgres
       DATABASE_PORT: 5432
       DATABASE_NAME: architecture
-      DATABASE_USER: architecture
-      DATABASE_PASSWORD: architecture
+      DATABASE_USER: architecture_api
+      DATABASE_PASSWORD: ${NOLIA_API_DATABASE_PASSWORD:-architecture-local-api}
       REDIS_HOST: redis
       REDIS_PORT: 6379
-      WEB_ORIGIN: http://localhost:5173
+      WEB_ORIGIN: http://localhost:${NOLIA_WEB_PORT:-5173}
       SMTP_HOST: mailpit
       SMTP_PORT: 1025
       SMTP_USERNAME: user
       SMTP_PASSWORD: user
       SMTP_FROM_ADDRESS: no-reply@architecture.local
       # Complete web URL; the page forwards the token to the API.
-      SMTP_VERIFY_URL: http://localhost:5173/verify
-      SMTP_RECOVERY_URL: http://localhost:5173/recovery
-      SMTP_DELETION_CANCELLATION_URL: http://localhost:5173/cancel-deletion
+      SMTP_VERIFY_URL: http://localhost:${NOLIA_WEB_PORT:-5173}/verify
+      SMTP_RECOVERY_URL: http://localhost:${NOLIA_WEB_PORT:-5173}/recovery
+      SMTP_DELETION_CANCELLATION_URL: http://localhost:${NOLIA_WEB_PORT:-5173}/cancel-deletion
       # Replace in every non-local deployment; rotating this key requires a
       # controlled MFA secret migration.
-      SECURITY_ENCRYPTION_KEY: local-development-key-change-me-32chars
+      SECURITY_ENCRYPTION_KEY: ${NOLIA_API_ENCRYPTION_KEY:-local-development-key-change-me-32chars}
     ports:
-      - "3000:3000"
+      - "${NOLIA_API_PORT:-3000}:3000"
 
   migrate:
     <<: *api-image
     depends_on:
       postgres:
         condition: service_healthy
-    environment: *api-environment
+    environment:
+      DATABASE_HOST: postgres
+      DATABASE_PORT: 5432
+      DATABASE_NAME: architecture
+      PREPARATION_DATABASE_USER: architecture
+      PREPARATION_DATABASE_PASSWORD: ${NOLIA_PREPARATION_DATABASE_PASSWORD:-architecture}
+      API_DATABASE_USER: architecture_api
+      API_DATABASE_PASSWORD: ${NOLIA_API_DATABASE_PASSWORD:-architecture-local-api}
+      WORKER_DATABASE_USER: architecture_worker
+      WORKER_DATABASE_PASSWORD: ${NOLIA_WORKER_DATABASE_PASSWORD:-architecture-local-worker}
     command: ["dist/scripts/migrate-up.mjs"]
 
+  worker:
+    image: architecture-web-worker:${NOLIA_IMAGE_TAG:-latest}
+    build:
+      context: .
+      dockerfile: apps/worker/Dockerfile
+    restart: unless-stopped
+    stop_grace_period: 75s
+    depends_on:
+      migrate:
+        condition: service_completed_successfully
+    environment:
+      NODE_ENV: production
+      WORKER_DATABASE_HOST: postgres
+      WORKER_DATABASE_PORT: 5432
+      WORKER_DATABASE_NAME: architecture
+      WORKER_DATABASE_USER: architecture_worker
+      WORKER_DATABASE_PASSWORD: ${NOLIA_WORKER_DATABASE_PASSWORD:-architecture-local-worker}
+      WORKER_SMTP_HOST: ${NOLIA_WORKER_SMTP_HOST:-mailpit}
+      WORKER_SMTP_PORT: ${NOLIA_WORKER_SMTP_PORT:-1025}
+      WORKER_SMTP_USERNAME: ${NOLIA_WORKER_SMTP_USERNAME:-user}
+      WORKER_SMTP_PASSWORD: ${NOLIA_WORKER_SMTP_PASSWORD:-user}
+      WORKER_SMTP_FROM_ADDRESS: ${NOLIA_WORKER_SMTP_FROM_ADDRESS:-no-reply@architecture.local}
+      WORKER_NOTIFICATION_CHANNELS: ${NOLIA_WORKER_NOTIFICATION_CHANNELS:-email}
+      WORKER_SLACK_WEBHOOK_URL: ${NOLIA_WORKER_SLACK_WEBHOOK_URL:-}
+      WORKER_SMS_WEBHOOK_URL: ${NOLIA_WORKER_SMS_WEBHOOK_URL:-}
+
   web:
-    image: architecture-web-web:latest
+    image: architecture-web-web:${NOLIA_IMAGE_TAG:-latest}
     build:
       context: .
       dockerfile: apps/web/Dockerfile
-    container_name: architecture-web-web
     restart: unless-stopped
     depends_on:
       api:
@@ -95,14 +126,13 @@ services:
     environment:
       NODE_ENV: production
     ports:
-      - "5173:8080"
+      - "${NOLIA_WEB_PORT:-5173}:8080"
 
   mailpit:
     image: axllent/mailpit:v1.30.5
-    container_name: architecture-web-mailpit
     ports:
-      - "1025:1025" # SMTP
-      - "8025:8025" # UI web
+      - "${NOLIA_SMTP_PORT:-1025}:1025" # SMTP
+      - "${NOLIA_MAILPIT_PORT:-8025}:8025" # UI web
 
 volumes:
   postgres-data:

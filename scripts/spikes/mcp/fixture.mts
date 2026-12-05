@@ -52,8 +52,13 @@ function configure(issuer: string) {
     DATABASE_HOST: "127.0.0.1",
     DATABASE_PORT: port("MCP_SPIKE_PG_PORT"),
     DATABASE_NAME: "iam_mcp_spike",
-    DATABASE_USER: "mcp_spike",
-    DATABASE_PASSWORD: process.env["MCP_SPIKE_PG_PASSWORD"],
+    DATABASE_USER: "mcp_spike_api",
+    DATABASE_PASSWORD: key(),
+    PREPARATION_DATABASE_USER: "mcp_spike",
+    PREPARATION_DATABASE_PASSWORD: process.env["MCP_SPIKE_PG_PASSWORD"],
+    API_DATABASE_USER: "mcp_spike_api",
+    WORKER_DATABASE_USER: "mcp_spike_worker",
+    WORKER_DATABASE_PASSWORD: key(),
     REDIS_HOST: "127.0.0.1",
     REDIS_PORT: port("MCP_SPIKE_REDIS_PORT"),
     SMTP_HOST: "127.0.0.1",
@@ -85,8 +90,7 @@ function configure(issuer: string) {
       },
     }),
   });
-  delete process.env["NOTIFICATIONS_SLACK_WEBHOOK_URL"];
-  delete process.env["NOTIFICATIONS_SMS_WEBHOOK_URL"];
+  process.env["API_DATABASE_PASSWORD"] = process.env["DATABASE_PASSWORD"];
 }
 
 export type CloseHook = (callback: () => unknown) => void;
@@ -151,6 +155,19 @@ export async function startFixture(after: CloseHook, pilot?: PilotFixture) {
   const issuer = pilot?.issuer ?? "https://127.0.0.1:" + String(address.port);
   configure(issuer);
   await import("../../../apps/api/src/scripts/migrate-up.js");
+  for (const name of [
+    "PREPARATION_DATABASE_USER",
+    "PREPARATION_DATABASE_PASSWORD",
+    "API_DATABASE_USER",
+    "API_DATABASE_PASSWORD",
+    "WORKER_DATABASE_USER",
+    "WORKER_DATABASE_PASSWORD",
+    "MCP_SPIKE_PG_PASSWORD",
+  ]) {
+    Reflect.deleteProperty(process.env, name);
+  }
+  if (process.exitCode)
+    throw new Error("Failed to prepare the MCP fixture database");
   const config = loadConfig();
   const db = createDatabase(config.database);
   after(() => db.destroy());

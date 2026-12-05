@@ -30,10 +30,13 @@ export class DeliverPendingNotificationsUseCase implements DeliverPendingNotific
     if (!Number.isSafeInteger(limit) || limit < 1 || limit > 100) {
       return Result.failure(DeliverPendingNotificationsErrors.invalidLimit);
     }
+    if (input.signal?.aborted) {
+      return Result.success(0);
+    }
     await this.repository.recoverStaleDeliveries();
     let deliveryCount = 0;
     // Resolve eligibility and finalize each claim before acquiring the next one.
-    while (deliveryCount < limit) {
+    while (deliveryCount < limit && !input.signal?.aborted) {
       const reservation = await this.repository.claimDelivery();
       if (!reservation) {
         break;
@@ -43,8 +46,8 @@ export class DeliverPendingNotificationsUseCase implements DeliverPendingNotific
         "recipientId" in reservation
           ? await this.authorizeAffectedUserDelivery(reservation)
           : reservation;
-      if (claim) {
-        await this.deliver(claim);
+      if (claim && (await this.deliver(claim))) {
+        input.onFailedAttempt?.();
       }
     }
     return Result.success(deliveryCount);
@@ -63,20 +66,20 @@ export class DeliverPendingNotificationsUseCase implements DeliverPendingNotific
     );
   }
 
-  private async deliver(claim: ClaimedNotificationDelivery): Promise<void> {
+  private async deliver(claim: ClaimedNotificationDelivery): Promise<boolean> {
     const { notification, delivery } = claim;
     if (delivery.audience === "administrator") {
       await this.checkAdministrator(claim);
     } else {
       if (!(await this.repository.ownsAuthorizedDelivery(claim))) {
-        return;
+        return false;
       }
       if (
         this.dataUseDeadline &&
         Date.now() >= this.dataUseDeadline.getTime()
       ) {
         await this.repository.expireDeliveryAuthorization(claim);
-        return;
+        return false;
       }
     }
 
@@ -98,6 +101,7 @@ export class DeliverPendingNotificationsUseCase implements DeliverPendingNotific
     if (!(await this.repository.finalizeDelivery(claim))) {
       throw new Error("Notification delivery claim expired or replaced");
     }
+    return delivery.status === "failed" || delivery.status === "dead_letter";
   }
 
   private async checkAdministrator({

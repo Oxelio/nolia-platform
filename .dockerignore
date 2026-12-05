@@ -1,6 +1,7 @@
 # Ignore node_modules and files not needed for Docker builds
 node_modules
 **/node_modules
+**/dist
 coverage
 **/coverage
 .yarn

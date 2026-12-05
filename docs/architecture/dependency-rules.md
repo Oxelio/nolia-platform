@@ -31,6 +31,12 @@ flowchart TD
     Composition --> App
     Composition --> AuditInfra
     Composition --> AuditApp
+    Worker[apps/worker composition root] --> Infra
+    Worker --> MessagingInfra
+    Worker --> AuditInfra
+    Worker --> NotificationsInfra
+    Worker --> NotificationsApp
+    Worker --> AuditApp
 ```
 
 An arrow means “may depend on”; it does not require the dependency. Labels such
@@ -40,25 +46,25 @@ own `src/` directories.
 
 ## Matrix
 
-| From                                         | May import                                       | Must not import                             |
-| -------------------------------------------- | ------------------------------------------------ | ------------------------------------------- |
-| Foundation                                   | required generic libraries                       | IAM, apps, infrastructure                   |
-| IAM domain                                   | Foundation, IAM domain                           | application, infrastructure, Fastify, React |
-| IAM application                              | IAM domain, Foundation, Messaging, local ports   | adapters, database, cache, HTTP, UI         |
-| Messaging domain                             | Foundation, Messaging model                      | application, Kysely, HTTP, UI               |
-| Messaging application                        | Messaging domain, local ports                    | Kysely, HTTP, UI                            |
-| Audit domain                                 | Audit domain                                     | application, Messaging, Kysely, HTTP, UI    |
-| Audit application                            | Audit domain, Foundation, Messaging, local ports | adapters, Kysely, HTTP, UI                  |
-| Notifications domain                         | Foundation, Notifications domain                 | application, Messaging, Kysely, HTTP, UI    |
-| Notifications application                    | Notifications domain, Messaging, local ports     | adapters, Kysely, HTTP, UI                  |
-| IAM infrastructure                           | public IAM exports, targeted technology          | private core internals, apps                |
-| Messaging/Audit/Notifications infrastructure | public core exports, targeted technology         | private internals, apps                     |
-| Ordinary API transport                       | application contracts, Fastify, API helpers      | domain internals, concrete adapters         |
-| API-local IAM OAuth adapter                  | IAM exports and persistence, Fastify, provider   | private context internals                   |
-| API composition and route assembly           | application and concrete adapters                | —                                           |
-| Web                                          | UI code and HTTP contract                        | business and infrastructure packages        |
+| From                                         | May import                                         | Must not import                             |
+| -------------------------------------------- | -------------------------------------------------- | ------------------------------------------- |
+| Foundation                                   | required generic libraries                         | IAM, apps, infrastructure                   |
+| IAM domain                                   | Foundation, IAM domain                             | application, infrastructure, Fastify, React |
+| IAM application                              | IAM domain, Foundation, Messaging, local ports     | adapters, database, cache, HTTP, UI         |
+| Messaging domain                             | Foundation, Messaging model                        | application, Kysely, HTTP, UI               |
+| Messaging application                        | Messaging domain, local ports                      | Kysely, HTTP, UI                            |
+| Audit domain                                 | Audit domain                                       | application, Messaging, Kysely, HTTP, UI    |
+| Audit application                            | Audit domain, Foundation, Messaging, local ports   | adapters, Kysely, HTTP, UI                  |
+| Notifications domain                         | Foundation, Notifications domain                   | application, Messaging, Kysely, HTTP, UI    |
+| Notifications application                    | Notifications domain, Messaging, local ports       | adapters, Kysely, HTTP, UI                  |
+| IAM infrastructure                           | public IAM exports, targeted technology            | private core internals, apps                |
+| Messaging/Audit/Notifications infrastructure | public core exports, targeted technology           | private internals, apps                     |
+| Ordinary API transport                       | application contracts, Fastify, API helpers        | domain internals, concrete adapters         |
+| API-local IAM OAuth adapter                  | IAM exports and persistence, Fastify, provider     | private context internals                   |
+| API and Worker composition                   | public application contracts and concrete adapters | private source or output of another app     |
+| Web                                          | UI code and HTTP contract                          | business and infrastructure packages        |
 
-IAM security routes follow the same boundary as other IAM transport. Node cryptography, mail, archives and cross-context bridges live under `apps/api/src/adapters`; concrete composition lives under `composition-root`.
+IAM security routes follow the same boundary as other IAM transport. API-specific Node cryptography, mail, archive and Audit access adapters live under `apps/api/src/adapters`. The Notifications recipient bridge lives in the Worker and uses public IAM-owned reads. Shared PostgreSQL preparation, process polling and Audit pseudonymization are selected through package exports.
 
 The OAuth bridge lives in [API IAM adapters](../../apps/api/src/adapters/iam).
 For a mutating protocol request, provider persistence and IAM authority share

@@ -18,8 +18,12 @@ import type { NotificationPreferenceRepository } from "#repositories/notificatio
 
 import { readDelegatedNotification } from "./delegated-notification-event.js";
 
+export const NOTIFICATION_TOPICS: readonly string[] = Object.freeze(
+  Object.keys(notificationPolicies),
+);
+
 export class NotificationEventHandlerUseCase implements IntegrationEventHandler {
-  readonly topics = Object.keys(notificationPolicies);
+  readonly topics = NOTIFICATION_TOPICS;
 
   constructor(
     private readonly repository: NotificationRepository,

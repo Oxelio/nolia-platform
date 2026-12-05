@@ -39,6 +39,7 @@ function fixture({
     mailpit: "/tmp",
     postgres: "/var/lib/postgresql",
     redis: "/data",
+    worker: "/tmp",
   };
   const execute: DockerExecutor = async (command, args, { signal }) => {
     assert.equal(command, "docker");

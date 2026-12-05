@@ -7,17 +7,30 @@ This document describes the implemented architecture. See [Architecture principl
 Architecture Web is a modular identity-management reference application. Workspace discovery groups actual packages by responsibility:
 
 ```text
-apps/{api,web}/
+apps/{api,web,worker}/
 packages/
   contexts/{iam,audit,messaging,notifications}/
   adapters/<context>/<technology>/
-  shared/foundation/
+  shared/{foundation,node-runtime,postgres-runtime}/
   tooling/{eslint-config,delivery-automation}/
 ```
 
 Package manifests and public exports define boundaries; directory grouping does not grant access to another context's internals. Domain/application packages expose separate public subpaths and keep their layers under `src/`. [ADR-0009](decisions/0009-grouped-workspace-topology.md) accepts this grouping and supersedes the earlier flat-topology decision.
 
-The API composition root explicitly instantiates adapters, initializes configuration, and calls the single `createIam` application factory. No dependency-injection framework or service locator is involved. HTTP controllers call application contracts and map results to transport responses.
+The API composition root explicitly instantiates adapters and calls the single
+`createIam` application factory. It serves HTTP, OAuth and MCP, sends direct
+IAM security communications and hosts interactive Audit and Notifications
+operations. HTTP controllers map application results to transport responses.
+The Worker composition root hosts durable Outbox dispatch, Audit events and
+privacy cleanup, Notifications intake and delivery, and periodic Audit
+retention. The API retains manual Audit purge and OAuth protocol retention.
+
+Both processes run read-only PostgreSQL preflight against their own restricted
+login. A coordinated one-shot command performs migrations, establishes the
+published IAM configuration when history is empty and reconciles the grants.
+The Worker reads current IAM policy, recipient and eligibility state through
+IAM-owned persistence. See [ADR-0014](decisions/0014-modular-backend-runtime-composition.md)
+and [backend operations](../development/backend-runtime-operations.md).
 
 ```mermaid
 flowchart LR
@@ -29,8 +42,10 @@ flowchart LR
     Composition[API composition root] --> Application
     Composition --> Adapters
     Adapters --> Outbox[Transactional outbox]
-    Outbox --> Audit[Audit application]
-    Outbox --> Notifications[Notifications application]
+    Worker[Worker composition root] --> Outbox
+    Worker --> Audit[Audit application]
+    Worker --> Notifications[Notifications application]
+    Worker --> Readers[IAM PostgreSQL readers]
 ```
 
 ## IAM capabilities
@@ -77,8 +92,8 @@ expiry or reassignment. Affected-user deliveries reserve a check before a
 separate provider attempt is admitted. Abandoned checks count toward the
 eligibility budget and abandoned admissions count toward the provider budget.
 Delivery persistence cannot rewrite notification acknowledgement state. Process
-polling is non-overlapping and shutdown waits for active runs before closing
-connections. IAM application owns the current integration projections; consumers
+polling is non-overlapping. Worker shutdown stops admitting claims and waits
+for active work before closing connections within its operational deadline. IAM application owns the current integration projections; consumers
 reject unsupported subscribed versions. See the bounded
 [event reliability design](iam-events-reliability.md) for contracts and remaining
 consistency limits and the
@@ -108,7 +123,7 @@ ESLint applies the TypeScript baseline and targeted domain/application rules to 
 
 Unit and HTTP suites cover policies, expected failures, dependency failures and controller ownership. An opt-in PostgreSQL/Redis suite covers important transaction races; its presence does not establish successful execution in an environment where Docker is unavailable. See [Testing](../development/testing.md).
 
-Remote compromise checking, password history and exhaustive product notification scenarios remain outside this correction. Audit retention runs hourly while the API is running. [Cross-context compliance](cross-context-compliance.md) describes delivery authorization, minimal Audit projections, deferred acceptance, deletion privacy and the accepted loss policy.
+Remote compromise checking, password history and exhaustive product notification scenarios remain outside this correction. The Worker runs Audit retention at startup and hourly thereafter. [Cross-context compliance](cross-context-compliance.md) describes delivery authorization, minimal Audit projections, deferred acceptance, deletion privacy and the accepted loss policy.
 
 ## Source delivery
 

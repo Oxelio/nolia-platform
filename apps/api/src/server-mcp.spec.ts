@@ -1,5 +1,5 @@
 import type { GetCurrentAccount } from "@architecture/iam/application";
-import type { NotificationsApplication } from "@architecture/notifications/application";
+import type { InteractiveNotificationsApplication } from "@architecture/notifications/application";
 import { describe, expect, it, vi } from "vitest";
 
 import { mcpAppMimeType, mcpAppUri } from "#adapters/mcp/mcp-app-resource";
@@ -34,13 +34,13 @@ const container = () => ({
 async function toolsFixture() {
   const getCurrentAccount = vi.fn<GetCurrentAccount["execute"]>();
   const getPreferences = vi
-    .fn<NotificationsApplication["getPreferences"]["execute"]>()
+    .fn<InteractiveNotificationsApplication["getPreferences"]["execute"]>()
     .mockResolvedValue({
       success: true,
       value: [{ channel: "sms", enabled: false }],
     });
   const updatePreference = vi
-    .fn<NotificationsApplication["updatePreference"]["execute"]>()
+    .fn<InteractiveNotificationsApplication["updatePreference"]["execute"]>()
     .mockResolvedValue({
       success: true,
       value: undefined,

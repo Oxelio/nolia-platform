@@ -1,0 +1,48 @@
+{
+  "name": "@architecture/postgres-runtime",
+  "version": "0.1.0",
+  "type": "module",
+  "main": "./dist/index.js",
+  "types": "./dist/index.d.ts",
+  "exports": {
+    ".": {
+      "types": "./dist/index.d.ts",
+      "default": "./dist/index.js"
+    },
+    "./preparation": {
+      "types": "./dist/preparation.d.ts",
+      "default": "./dist/preparation.js"
+    }
+  },
+  "scripts": {
+    "build": "tsc -p tsconfig.json",
+    "typecheck": "tsc --noEmit -p tsconfig.json",
+    "typecheck:test": "tsc --noEmit -p tsconfig.test.json",
+    "test": "vitest run",
+    "test:coverage": "vitest run --coverage",
+    "lint": "eslint .",
+    "lint:fix": "eslint . --fix",
+    "format": "prettier . --write",
+    "format:check": "prettier . --check",
+    "prepublishOnly": "pnpm build"
+  },
+  "dependencies": {
+    "@architecture/audit-persistence-kysely": "workspace:*",
+    "@architecture/iam-persistence-kysely": "workspace:*",
+    "@architecture/messaging-persistence-kysely": "workspace:*",
+    "@architecture/notifications-persistence-kysely": "workspace:*",
+    "@mongodb-js/saslprep": "1.6.3",
+    "kysely": "^0.29.4",
+    "pg": "^8.22.0"
+  },
+  "devDependencies": {
+    "@architecture/eslint-config": "workspace:*",
+    "@types/node": "^25.9.5",
+    "@types/pg": "^8.20.0",
+    "@vitest/coverage-v8": "^4.1.10",
+    "eslint": "^9.39.5",
+    "prettier": "^3.9.6",
+    "typescript": "^5.9.3",
+    "vitest": "^4.1.10"
+  }
+}

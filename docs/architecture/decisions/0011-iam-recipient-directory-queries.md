@@ -5,6 +5,11 @@
 **Document type:** Architecture Decision Record
 **Domain:** IAM / Notifications
 
+> Subsequent applicability: [ADR-0014](0014-modular-backend-runtime-composition.md)
+> supersedes the original API-local adapter placement. The source change for
+> Work #255 places the adapter in the Worker and preserves IAM authority and
+> recipient-query semantics.
+
 ## Context
 
 The recipient directory used by Notifications currently queries IAM-owned

@@ -1,4 +1,4 @@
-import type { NotificationsApplication } from "@architecture/notifications/application";
+import type { InteractiveNotificationsApplication } from "@architecture/notifications/application";
 import { type Static, Type } from "@sinclair/typebox";
 import type { FastifyInstance, FastifyRequest } from "fastify";
 
@@ -43,7 +43,7 @@ const NotificationItem = Type.Object({
 });
 
 export function buildNotificationRoutes(
-  notifications: NotificationsApplication,
+  notifications: InteractiveNotificationsApplication,
 ) {
   return (app: FastifyInstance) => {
     try {
