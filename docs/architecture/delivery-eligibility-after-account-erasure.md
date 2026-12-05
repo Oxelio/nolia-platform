@@ -18,6 +18,11 @@ the scoped development/demo target.
 
 ## Authoritative eligibility
 
+> Subsequent applicability: [ADR-0014](decisions/0014-modular-backend-runtime-composition.md)
+> moves the recipient-directory bridge and its composition to the Worker.
+> The original Work #120 design below retains its historical placement rationale;
+> the IAM-owned eligibility contract and its guarantees remain applicable.
+
 IAM implements the witness and three-result query from ADR-0010. Export the
 query through IAM's application boundary. The API composition root supplies
 it to the existing Notifications recipient-directory bridge. Extend that
