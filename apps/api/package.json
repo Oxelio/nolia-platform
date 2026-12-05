@@ -54,6 +54,7 @@
     "@architecture/iam-password-argon2": "workspace:*",
     "@architecture/iam-persistence-kysely": "workspace:*",
     "@architecture/iam-session-redis": "workspace:*",
+    "@architecture/mcp-resource": "workspace:*",
     "@architecture/messaging": "workspace:*",
     "@architecture/messaging-persistence-kysely": "workspace:*",
     "@architecture/node-runtime": "workspace:*",

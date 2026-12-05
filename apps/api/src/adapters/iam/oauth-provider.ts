@@ -7,12 +7,12 @@ import {
 } from "@architecture/iam/application";
 import type { ProtectedResource } from "@architecture/iam/domain";
 import type { KyselyDelegatedAuthorizationAdapter } from "@architecture/iam-persistence-kysely";
+import { createOAuthResourceAdmission } from "@architecture/iam-persistence-kysely/oauth-credentials";
 import debug from "debug";
 import Provider, { errors, interactionPolicy } from "oidc-provider";
 
 import type { OAuthOptions } from "#config/oauth.config";
 
-import { createOAuthResourceAdmission } from "./oauth-admission.js";
 import { createOAuthArtifacts, oauthScope } from "./oauth-artifacts.js";
 import { OAuthSecrets } from "./oauth-secrets.js";
 import { createOAuthTransactions } from "./oauth-transaction.js";
@@ -295,8 +295,10 @@ export function createOAuthProvider(
   const callback = provider.callback();
 
   const admitResource = createOAuthResourceAdmission(
-    transactions,
-    { accessTokenAuthority },
+    (deadline, evaluate) =>
+      transactions.run("shared", deadline, ({ reader }) =>
+        evaluate({ reader, resolveAccessToken: accessTokenAuthority }),
+      ),
     authority,
     audit,
   );

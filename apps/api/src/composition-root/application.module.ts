@@ -24,6 +24,7 @@ import {
   type IamDatabase,
   KyselyUserAdapter,
 } from "@architecture/iam-persistence-kysely";
+import { createMcpResource } from "@architecture/mcp-resource";
 import {
   KyselyOutboxWriterAdapter,
   type MessagingDatabase,
@@ -42,7 +43,6 @@ import { verifyRuntimeDatabase } from "@architecture/postgres-runtime";
 
 import { IamAuditAccessAdapter } from "#adapters/audit/iam-audit-access.adapter";
 import type { OAuthProvider } from "#adapters/iam/oauth-provider";
-import { createMcpResource } from "#adapters/mcp/mcp-resource";
 import { loadConfig } from "#config/app.config";
 import { loadMcpOptions, type McpOptions } from "#config/mcp.config";
 import { loadOAuthOptions } from "#config/oauth.config";

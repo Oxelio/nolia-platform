@@ -1,10 +1,10 @@
 import { BlockList, isIP } from "node:net";
 
+import { mcpPath } from "@architecture/mcp-resource";
 import { z } from "zod";
 
 import type { OAuthOptions } from "./oauth.config.js";
 
-export const mcpPath = "/mcp";
 export const mcpMetadataPath = "/.well-known/oauth-protected-resource/mcp";
 
 const settings = z.discriminatedUnion("enabled", [

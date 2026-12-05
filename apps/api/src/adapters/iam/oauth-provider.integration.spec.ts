@@ -28,6 +28,7 @@ import {
   KyselyDeliveryEligibilityReader,
 } from "@architecture/iam-persistence-kysely";
 import { RedisSessionAdapter } from "@architecture/iam-session-redis";
+import { createMcpResource, mcpPath } from "@architecture/mcp-resource";
 import {
   KyselyOutboxWriterAdapter,
   type MessagingDatabase,
@@ -53,12 +54,11 @@ import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import { z } from "zod";
 
 import { buildMcpRoutes } from "#adapters/mcp/mcp.routes";
-import { createMcpResource } from "#adapters/mcp/mcp-resource";
 import { buildMcpTools } from "#adapters/mcp/mcp-tools";
 import { authPlugin } from "#app/auth";
 import type { AppDatabase } from "#composition-root/database.module";
 import { buildIamModule } from "#composition-root/iam.module";
-import { loadMcpOptions, mcpPath } from "#config/mcp.config";
+import { loadMcpOptions } from "#config/mcp.config";
 import type { OAuthOptions } from "#config/oauth.config";
 
 /* eslint-disable no-restricted-imports -- Share the test-only fixture without adding a runtime package import. */

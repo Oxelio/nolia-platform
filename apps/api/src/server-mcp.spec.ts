@@ -1,10 +1,11 @@
 import type { GetCurrentAccount } from "@architecture/iam/application";
+import { mcpPath } from "@architecture/mcp-resource";
 import type { InteractiveNotificationsApplication } from "@architecture/notifications/application";
 import { describe, expect, it, vi } from "vitest";
 
 import { mcpAppMimeType, mcpAppUri } from "#adapters/mcp/mcp-app-resource";
 import type { McpAdmit } from "#adapters/mcp/mcp-authorization";
-import { loadMcpOptions, mcpMetadataPath, mcpPath } from "#config/mcp.config";
+import { loadMcpOptions, mcpMetadataPath } from "#config/mcp.config";
 
 const state = vi.hoisted(() => ({ buildModule: vi.fn() }));
 vi.mock("./composition-root/application.module.js", () => ({
