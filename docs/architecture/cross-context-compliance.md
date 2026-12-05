@@ -122,12 +122,15 @@ The personal export's delegated authorization projection remains owned by IAM.
 
 ## Retention execution
 
-The existing non-overlapping process polling helper runs Audit purge hourly.
-Multiple API instances may purge safely: each deletion checks expiry and absence
-of legal hold in PostgreSQL. Errors reach the operational error logger; the next
-hour retries. Shutdown awaits active purge before closing the shared database.
-This guarantees scheduling while the API runs, not an external deployment or
-availability SLA. Account deletion/export scheduling remains separate.
+The Worker uses the non-overlapping process polling helper to run Audit purge
+at startup and hourly thereafter. Multiple Worker instances and manual API
+purges may run safely: each deletion checks expiry and absence of legal hold
+in PostgreSQL. Failures produce operational diagnostics; later polls retry.
+Worker shutdown awaits active purge within its bounded shutdown lifecycle
+before closing its database connection pool. This provides scheduling while
+the Worker runs, independently of API availability, not an external deployment
+or availability SLA. Account deletion/export scheduling remains separate.
+See [backend runtime operations](../development/backend-runtime-operations.md).
 
 ## Public contracts and workspace
 

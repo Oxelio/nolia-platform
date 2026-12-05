@@ -94,9 +94,10 @@ under `ports`, alongside the existing `repositories` persistence contracts.
 External callers use the existing `@architecture/notifications/application`
 and `@architecture/notifications/domain` entry points.
 
-API composition implements the Notifications recipient directory with
+The Worker composition implements the Notifications recipient directory with
 IAM's `AccountRecipientReader` and `AffectedUserDeliveryEligibilityReader`.
-IAM persistence owns the queries. See [ADR-0011](decisions/0011-iam-recipient-directory-queries.md).
+IAM persistence owns the queries. See [ADR-0011](decisions/0011-iam-recipient-directory-queries.md)
+and its placement update in [ADR-0014](decisions/0014-modular-backend-runtime-composition.md).
 
 The OAuth bridge is private to [the API](../../apps/api/src/adapters/iam).
 It embeds `oidc-provider` and uses the public IAM `DelegatedAuthorization`
@@ -158,10 +159,11 @@ to the IAM transaction. See [IAM security](iam-security.md#delegated-authorizati
 
 Application use cases own security orchestration; capability adapters own SQL and atomic operations. Audit owns its own persistence. See [IAM security](iam-security.md).
 
-The API composes Audit projection and erasure cleanup, account export,
-retention and consultation through separate contracts. Durable Audit
-acceptance uses `AuditAcceptance.accept`. Event handlers project accepted
-evidence through `AuditEventConsumer`.
+The API composes Audit acceptance, account export, consultation and manual
+retention through separate contracts. Durable Audit acceptance uses
+`AuditAcceptance.accept`. The Worker composes Audit projection and erasure
+cleanup through `AuditEventConsumer` and runs periodic retention through the
+same retention contract used by the API for manual purge.
 
 Schema, migrations, and mappers **MUST** evolve together. Rehydrated entities
 **MUST** still satisfy their value objects; invalid persisted data must not be
