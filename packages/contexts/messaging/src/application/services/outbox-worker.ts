@@ -23,6 +23,7 @@ export class OutboxWorker {
     }
     await this.repository.recoverStale();
     let processed = 0;
+    // Settle the current claim before acquiring the next one or stopping.
     while (processed < batchSize && !signal?.aborted) {
       const claim = await this.repository.claim();
       if (!claim) {

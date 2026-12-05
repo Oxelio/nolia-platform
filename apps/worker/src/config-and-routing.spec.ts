@@ -61,8 +61,12 @@ it.each([
   );
 });
 
-it("keeps the configured SMTP mailbox and display name", () => {
-  const address = '"Nolia, Account Services" <notification@example.test>';
+it.each([
+  '"Nolia, Account Services" <notification@example.test>',
+  '"Nolia, Account Services"<notification@example.test>',
+  "Nolia Account Services \t<notification@example.test>",
+  "Nolia Account Services<notification@example.test>",
+])("keeps the configured SMTP display name and mailbox %s", (address) => {
   expect(
     loadWorkerConfig({ ...env, WORKER_SMTP_FROM_ADDRESS: address }).smtp.from,
   ).toBe(address);

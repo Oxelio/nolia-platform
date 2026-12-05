@@ -27,8 +27,7 @@ export function createWorkerRouter(
     const handler = handlers[key];
     const expected = new Set<string>(subscriptions[key]);
     if (
-      !handler ||
-      handler.topics.length !== expected.size ||
+      handler?.topics.length !== expected.size ||
       new Set(handler.topics).size !== expected.size ||
       handler.topics.some((topic) => !expected.has(topic))
     ) {

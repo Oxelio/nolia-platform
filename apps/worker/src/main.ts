@@ -40,7 +40,9 @@ function stop(signal: NodeJS.Signals) {
 
 process.on("SIGTERM", stop);
 process.on("SIGINT", stop);
-void starting.catch((error: unknown) => {
+try {
+  await starting;
+} catch (error) {
   workerDiagnostic("worker.startup_failed", {
     prerequisite:
       error instanceof DatabasePrerequisiteError
@@ -49,4 +51,4 @@ void starting.catch((error: unknown) => {
   });
   process.exitCode = 1;
   clearInterval(keepAlive);
-});
+}

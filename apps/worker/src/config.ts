@@ -10,7 +10,7 @@ const mailbox = nonempty.refine((value) => {
     return false;
   }
   const address = value.trim();
-  const named = /^(?:"(?:[^"\\]|\\.)*"|[^<>,;:"]+)\s*<([^<>]+)>$/.exec(address);
+  const named = /^(?:"(?:[^"\\]|\\.)*"\s*|[^<>,;:"]+)<([^<>]+)>$/.exec(address);
   return email.safeParse(named?.[1]?.trim() ?? address).success;
 });
 const configSchema = z.object({

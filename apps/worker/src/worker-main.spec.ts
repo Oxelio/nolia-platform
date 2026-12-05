@@ -50,22 +50,35 @@ it("drains once after repeated termination signals and clears the watchdog", asy
 it.each(["startup", "cleanup"] as const)(
   "terminates at the total deadline when %s hangs",
   async (blocked) => {
-    const never = new Promise(() => undefined);
-    const close = vi.fn(() => never);
-    state.start.mockReturnValue(
-      blocked === "startup" ? never : Promise.resolve({ close }),
-    );
+    const enteredStartup = Promise.withResolvers<undefined>();
+    const startup = Promise.withResolvers<{ close: () => Promise<void> }>();
+    const cleanup = Promise.withResolvers<undefined>();
+    const close = vi.fn(() => cleanup.promise);
+    state.start.mockImplementation(() => {
+      enteredStartup.resolve(undefined);
+      return blocked === "startup"
+        ? startup.promise
+        : Promise.resolve({ close });
+    });
     const hardExit = new Error("forced exit");
     const exit = vi.spyOn(process, "exit").mockImplementation(() => {
       throw hardExit;
     });
-    await import("./main.js");
-    state.signals.get("SIGTERM")?.("SIGTERM");
-    await vi.advanceTimersByTimeAsync(59_999);
-    expect(exit).not.toHaveBeenCalled();
-    await expect(vi.advanceTimersByTimeAsync(1)).rejects.toBe(hardExit);
-    expect(exit).toHaveBeenCalledExactlyOnceWith(1);
-    expect(state.log).toHaveBeenCalledWith("worker.shutdown_timeout");
+    const entrypoint = import("./main.js");
+    try {
+      await Promise.race([enteredStartup.promise, entrypoint]);
+      state.signals.get("SIGTERM")?.("SIGTERM");
+      await vi.advanceTimersByTimeAsync(59_999);
+      expect(exit).not.toHaveBeenCalled();
+      await expect(vi.advanceTimersByTimeAsync(1)).rejects.toBe(hardExit);
+      expect(exit).toHaveBeenCalledExactlyOnceWith(1);
+      expect(state.log).toHaveBeenCalledWith("worker.shutdown_timeout");
+    } finally {
+      startup.resolve({ close });
+      cleanup.resolve(undefined);
+      await entrypoint;
+      await vi.advanceTimersByTimeAsync(0);
+    }
   },
 );
 

@@ -1,5 +1,6 @@
 import {
   createPostgresDatabase,
+  type RuntimeKind,
   verifyRuntimeDatabase,
 } from "@architecture/postgres-runtime";
 import {
@@ -44,7 +45,7 @@ export async function runDatabasePreparation(
     }
     if (logins) {
       phase = "runtime prerequisite validation";
-      for (const runtime of ["api", "worker"] as const) {
+      const verifyRuntime = async (runtime: RuntimeKind) => {
         const { user, password } = logins[runtime];
         const connection = createPostgresDatabase({
           ...config,
@@ -57,7 +58,9 @@ export async function runDatabasePreparation(
         } finally {
           await connection.destroy();
         }
-      }
+      };
+      await verifyRuntime("api");
+      await verifyRuntime("worker");
     }
     console.log("Database preparation operation succeeded");
   } catch {
