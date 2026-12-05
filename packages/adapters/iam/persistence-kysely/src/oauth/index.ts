@@ -13,6 +13,7 @@ export {
   createOAuthCredentialCodec,
   digestOAuthValue,
 } from "./credential-codec.js";
+export { KyselyAccessTokenStore } from "./kysely-access-token.store.js";
 export {
   createOAuthResourceAdmission,
   type ResourceAdmissionInput,

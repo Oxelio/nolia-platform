@@ -59,6 +59,8 @@ function configure(issuer: string) {
     API_DATABASE_USER: "mcp_spike_api",
     WORKER_DATABASE_USER: "mcp_spike_worker",
     WORKER_DATABASE_PASSWORD: key(),
+    OAUTH_DATABASE_USER: "mcp_spike_oauth",
+    OAUTH_DATABASE_PASSWORD: key(),
     REDIS_HOST: "127.0.0.1",
     REDIS_PORT: port("MCP_SPIKE_REDIS_PORT"),
     SMTP_HOST: "127.0.0.1",
@@ -162,6 +164,8 @@ export async function startFixture(after: CloseHook, pilot?: PilotFixture) {
     "API_DATABASE_PASSWORD",
     "WORKER_DATABASE_USER",
     "WORKER_DATABASE_PASSWORD",
+    "OAUTH_DATABASE_USER",
+    "OAUTH_DATABASE_PASSWORD",
     "MCP_SPIKE_PG_PASSWORD",
   ]) {
     Reflect.deleteProperty(process.env, name);

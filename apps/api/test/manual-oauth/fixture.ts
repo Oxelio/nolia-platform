@@ -21,6 +21,8 @@ export function fixtureEnvironment() {
     API_DATABASE_PASSWORD: apiPassword,
     WORKER_DATABASE_USER: "iam_manual_worker",
     WORKER_DATABASE_PASSWORD: key(),
+    OAUTH_DATABASE_USER: "iam_manual_oauth",
+    OAUTH_DATABASE_PASSWORD: key(),
     REDIS_HOST: "127.0.0.1",
     REDIS_PORT: "56380",
     SMTP_HOST: "127.0.0.1",

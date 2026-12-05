@@ -78,6 +78,7 @@ async function withPreparedDatabase(
   const database = `iam_refactor_test_exec_${suffix}`;
   const apiLogin = { user: `api_${suffix}`, password: randomUUID() };
   const workerLogin = { user: `worker_${suffix}`, password: randomUUID() };
+  const oauthLogin = { user: `oauth_${suffix}`, password: randomUUID() };
   const admin = createPostgresDatabase({ connectionString: url.href });
   const testUrl = new URL(url);
   testUrl.pathname = "/" + database;
@@ -109,13 +110,17 @@ async function withPreparedDatabase(
   };
   try {
     await sql`create database ${sql.id(database)}`.execute(admin);
-    await prepareDatabase(owner, { api: apiLogin, worker: workerLogin });
+    await prepareDatabase(owner, {
+      api: apiLogin,
+      worker: workerLogin,
+      oauth: oauthLogin,
+    });
     await run({ owner, api, worker, env });
   } finally {
     await Promise.all([api.destroy(), worker.destroy(), owner.destroy()]);
     try {
       await sql`drop database if exists ${sql.id(database)}`.execute(admin);
-      await sql`drop role if exists ${sql.id(workerLogin.user)}, ${sql.id(apiLogin.user)}`.execute(
+      await sql`drop role if exists ${sql.id(workerLogin.user)}, ${sql.id(apiLogin.user)}, ${sql.id(oauthLogin.user)}`.execute(
         admin,
       );
     } finally {

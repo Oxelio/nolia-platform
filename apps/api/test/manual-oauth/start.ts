@@ -39,6 +39,8 @@ for (const name of [
   "API_DATABASE_PASSWORD",
   "WORKER_DATABASE_USER",
   "WORKER_DATABASE_PASSWORD",
+  "OAUTH_DATABASE_USER",
+  "OAUTH_DATABASE_PASSWORD",
 ]) {
   Reflect.deleteProperty(process.env, name);
 }

@@ -106,6 +106,7 @@ describe.skipIf(!enabled)("IAM PostgreSQL/Redis security boundaries", () => {
   const testDatabase = `iam_refactor_test_security_${suffix}`;
   const apiLogin = { user: `api_${suffix}`, password: randomUUID() };
   const workerLogin = { user: `worker_${suffix}`, password: randomUUID() };
+  const oauthLogin = { user: `oauth_${suffix}`, password: randomUUID() };
   const usersCreated: string[] = [];
   const tokens = new NodeSecurityTokensAdapter(),
     hasher = new Argon2PasswordHasherAdapter();
@@ -309,7 +310,11 @@ describe.skipIf(!enabled)("IAM PostgreSQL/Redis security boundaries", () => {
       }),
     });
     iamDb = db.$pickTables<keyof IamDatabase>();
-    await prepareDatabase(db, { api: apiLogin, worker: workerLogin });
+    await prepareDatabase(db, {
+      api: apiLogin,
+      worker: workerLogin,
+      oauth: oauthLogin,
+    });
     url.username = apiLogin.user;
     url.password = apiLogin.password;
     apiConnectionString = url.href;
@@ -386,7 +391,7 @@ describe.skipIf(!enabled)("IAM PostgreSQL/Redis security boundaries", () => {
         await sql`drop database if exists ${sql.id(testDatabase)}`.execute(
           owner,
         );
-        await sql`drop role if exists ${sql.id(workerLogin.user)}, ${sql.id(apiLogin.user)}`.execute(
+        await sql`drop role if exists ${sql.id(workerLogin.user)}, ${sql.id(apiLogin.user)}, ${sql.id(oauthLogin.user)}`.execute(
           owner,
         );
       } finally {

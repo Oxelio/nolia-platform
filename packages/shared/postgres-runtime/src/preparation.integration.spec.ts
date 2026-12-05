@@ -51,6 +51,8 @@ it.skipIf(!integrationUrl)(
       user: `worker_${suffix}`,
       password: `a\u0301\u00a0'\\\u00ad\u200b${randomUUID()}`,
     };
+    const oauth = { user: `oauth_${suffix}`, password: randomUUID() };
+    const logins = { api, worker, oauth };
     const admin = createPostgresDatabase({
       connectionString: adminUrl.href,
       max: 1,
@@ -78,29 +80,32 @@ it.skipIf(!integrationUrl)(
     }
     const apiDb = runtime(api);
     const workerDb = runtime(worker);
+    const oauthDb = runtime(oauth);
     try {
       await sql`create database ${sql.id(database)}`.execute(admin);
       await expect(
         verifyRuntimeDatabase(owner, "api", api.user),
       ).rejects.toThrow("runtime_identity");
-      await prepareDatabase(owner, { api, worker });
+      await prepareDatabase(owner, logins);
       const passwordStatements = ownerStatements.filter((statement) =>
         /alter role .* password /i.test(statement),
       );
-      expect(passwordStatements).toHaveLength(2);
+      expect(passwordStatements).toHaveLength(3);
       expect(
         passwordStatements.every(
           (statement) =>
             statement.includes("SCRAM-SHA-256$") &&
             !statement.includes(api.password) &&
+            !statement.includes(oauth.password) &&
             !statement.includes(worker.password.slice(-36)),
         ),
       ).toBe(true);
       await verifyRuntimeDatabase(apiDb, "api", api.user);
       await verifyRuntimeDatabase(workerDb, "worker", worker.user);
+      await verifyRuntimeDatabase(oauthDb, "oauth", oauth.user);
       await sql`alter role ${sql.id(worker.user)} createrole`.execute(owner);
       await expect(
-        assertRuntimeRolesProvisionable(owner, { api, worker }),
+        assertRuntimeRolesProvisionable(owner, logins),
       ).rejects.toThrow("runtime_identity");
       await sql`alter role ${sql.id(worker.user)} nocreaterole`.execute(owner);
       await expect(
@@ -130,7 +135,7 @@ it.skipIf(!integrationUrl)(
       );
       const claim = await consumer.claim();
       expect(claim?.message.identifier.value).toBe(eventId);
-      await prepareDatabase(owner, { api, worker });
+      await prepareDatabase(owner, logins);
       expect(await published.readPublished()).toEqual(initial);
       const persisted = await owner
         .selectFrom("messaging_outbox")
@@ -223,7 +228,7 @@ it.skipIf(!integrationUrl)(
       await expect(
         verifyRuntimeDatabase(workerDb, "worker", worker.user),
       ).rejects.toThrow("runtime_privileges");
-      await prepareDatabase(owner, { api, worker });
+      await prepareDatabase(owner, logins);
       await sql`grant select (password_hash) on iam_password_authenticators to public`.execute(
         owner,
       );
@@ -277,8 +282,9 @@ it.skipIf(!integrationUrl)(
         owner,
       );
       await expect(
-        verifyRuntimeDatabase(apiDb, "api", api.user),
+        verifyRuntimeDatabase(oauthDb, "oauth", oauth.user),
       ).rejects.toThrow("schema_inventory");
+      await verifyRuntimeDatabase(apiDb, "api", api.user);
       await verifyRuntimeDatabase(workerDb, "worker", worker.user);
       await sql`alter table public.iam_oauth_pending rename column drifted_timestamp to expires_at`.execute(
         owner,
@@ -290,7 +296,7 @@ it.skipIf(!integrationUrl)(
       await expect(
         verifyRuntimeDatabase(apiDb, "api", api.user),
       ).rejects.toThrow("published_policy");
-      await expect(prepareDatabase(owner, { api, worker })).rejects.toThrow(
+      await expect(prepareDatabase(owner, logins)).rejects.toThrow(
         "Database IAM bootstrap failed",
       );
       expect(
@@ -319,10 +325,15 @@ it.skipIf(!integrationUrl)(
         verifyRuntimeDatabase(apiDb, "api", api.user),
       ).rejects.toThrow("schema_inventory");
     } finally {
-      await Promise.all([apiDb.destroy(), workerDb.destroy(), owner.destroy()]);
+      await Promise.all([
+        apiDb.destroy(),
+        workerDb.destroy(),
+        oauthDb.destroy(),
+        owner.destroy(),
+      ]);
       try {
         await sql`drop database if exists ${sql.id(database)}`.execute(admin);
-        await sql`drop role if exists ${sql.id(worker.user)}, ${sql.id(api.user)}`.execute(
+        await sql`drop role if exists ${sql.id(worker.user)}, ${sql.id(api.user)}, ${sql.id(oauth.user)}`.execute(
           admin,
         );
       } finally {

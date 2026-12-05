@@ -5,6 +5,10 @@
   "main": "./dist/index.js",
   "types": "./dist/index.d.ts",
   "imports": {
+    "#adapters/*": {
+      "types": "./src/adapters/*.ts",
+      "default": "./dist/adapters/*.js"
+    },
     "#persistence/*": {
       "types": "./src/persistence/*.ts",
       "default": "./dist/persistence/*.js"
