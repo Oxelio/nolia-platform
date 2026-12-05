@@ -31,19 +31,20 @@ export class DatabasePrerequisiteError extends Error {
 export async function assertRuntimeIdentity(
   db: Kysely<RuntimeDatabase>,
   name: string,
+  allowMissing = false,
 ) {
   const identity = await sql<{ valid: boolean }>`
-    select exists (
-      select 1 from pg_catalog.pg_roles r
-      where r.rolname = ${name}
-        and r.rolcanlogin
+    select coalesce((
+      select r.rolcanlogin and r.rolconnlimit <> 0
+        and (r.rolvaliduntil is null or r.rolvaliduntil > clock_timestamp())
         and not (r.rolsuper or r.rolcreatedb or r.rolcreaterole or r.rolreplication or r.rolbypassrls)
         and not exists (select 1 from pg_catalog.pg_auth_members where member = r.oid)
         and not exists (
           select 1 from pg_catalog.pg_shdepend as d
           where d.refclassid = 'pg_authid'::regclass and d.refobjid = r.oid and d.deptype = 'o'
         )
-    ) as valid
+      from pg_catalog.pg_roles r where r.rolname = ${name}
+    ), ${allowMissing}) as valid
   `.execute(db);
   if (!identity.rows[0]?.valid) {
     throw new DatabasePrerequisiteError("runtime_identity");

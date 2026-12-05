@@ -17,6 +17,7 @@ const state = vi.hoisted(() => {
     db,
     create: vi.fn((_options: unknown) => db),
     prepare: vi.fn(),
+    checkRuntimeRoles: vi.fn(),
     migrate: vi.fn(),
     verify: vi.fn(),
   };
@@ -29,6 +30,7 @@ vi.mock(
   import("@architecture/postgres-runtime/preparation"),
   async (original) => ({
     ...(await original()),
+    assertRuntimeRolesProvisionable: state.checkRuntimeRoles,
     prepareDatabase: state.prepare,
     migrateDatabase: state.migrate,
   }),
@@ -48,6 +50,7 @@ afterEach(() => {
   process.exitCode = 0;
   vi.restoreAllMocks();
   state.prepare.mockReset();
+  state.checkRuntimeRoles.mockReset();
   state.migrate.mockReset();
   vi.clearAllMocks();
 });
@@ -69,12 +72,32 @@ it.each(entrypoints)(
     expect(state.db.schema.dropSchema).toHaveBeenCalledTimes(
       name === "reset" ? 1 : 0,
     );
+    if (name === "reset") {
+      expect(state.checkRuntimeRoles).toHaveBeenCalledBefore(
+        state.db.schema.dropSchema,
+      );
+    }
     expect(state.migrate).toHaveBeenCalledTimes(name === "down" ? 1 : 0);
     expect(state.prepare).toHaveBeenCalledTimes(name === "down" ? 0 : 1);
     expect(state.verify).toHaveBeenCalledTimes(name === "down" ? 0 : 2);
     expect(state.db.destroy).toHaveBeenCalledTimes(name === "down" ? 1 : 3);
   },
 );
+
+it("keeps the existing schema when a configured role cannot be provisioned", async () => {
+  vi.resetModules();
+  state.checkRuntimeRoles.mockRejectedValueOnce(
+    new Error("synthetic role failure"),
+  );
+  const stderr = vi.spyOn(console, "error").mockImplementation(() => undefined);
+  await import("./migrate-reset.js");
+  expect(stderr).toHaveBeenCalledWith(
+    "Database preparation failed: runtime identity validation",
+  );
+  expect(state.db.schema.dropSchema).not.toHaveBeenCalled();
+  expect(state.prepare).not.toHaveBeenCalled();
+  expect(state.db.destroy).toHaveBeenCalledOnce();
+});
 
 it.each(entrypoints)(
   "%s minimizes failures and closes the owner before returning",

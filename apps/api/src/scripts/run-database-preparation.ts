@@ -3,6 +3,7 @@ import {
   verifyRuntimeDatabase,
 } from "@architecture/postgres-runtime";
 import {
+  assertRuntimeRolesProvisionable,
   migrateDatabase,
   prepareDatabase,
   validateRuntimeLogins,
@@ -25,7 +26,9 @@ export async function runDatabasePreparation(
     }
     const owner = createPostgresDatabase({ ...config, max: 1 });
     try {
-      if (operation === "reset") {
+      if (operation === "reset" && logins) {
+        phase = "runtime identity validation";
+        await assertRuntimeRolesProvisionable(owner, logins);
         phase = "reset";
         await owner.schema.dropSchema("public").ifExists().cascade().execute();
         await owner.schema.createSchema("public").execute();

@@ -18,6 +18,9 @@ only its own database credentials plus Redis, direct IAM mail, Web, MFA and
 any enabled OAuth/MCP settings. The Worker receives only its own database
 credentials and enabled provider settings. Supply secret values through the
 deployment environment and keep them out of terminal transcripts and logs.
+Runtime passwords must pass SASLprep and be distinct after normalization.
+Preparation sends salted SCRAM-SHA-256 verifiers to PostgreSQL. Protect any
+database logs that capture preparation statements as credential material.
 
 Implementation uses an API pool of up to ten connections, a Worker pool of up
 to four connections per replica and a preparation pool of one. Preparation

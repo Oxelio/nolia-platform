@@ -21,7 +21,11 @@ import { expect, it } from "vitest";
 
 import { createPostgresDatabase, type RuntimeDatabase } from "./database.js";
 import { getAllMigrations } from "./migration-inventory.js";
-import { prepareDatabase, type RuntimeLogin } from "./preparation.js";
+import {
+  assertRuntimeRolesProvisionable,
+  prepareDatabase,
+  type RuntimeLogin,
+} from "./preparation.js";
 import { verifyRuntimeDatabase } from "./runtime-preflight.js";
 
 const integrationUrl = process.env["IAM_INTEGRATION_DATABASE_URL"];
@@ -45,7 +49,7 @@ it.skipIf(!integrationUrl)(
     const api = { user: `api_${suffix}`, password: randomUUID() };
     const worker = {
       user: `worker_${suffix}`,
-      password: `a\u0301\u00a0'\\${randomUUID()}`,
+      password: `a\u0301\u00a0'\\\u00ad\u200b${randomUUID()}`,
     };
     const admin = createPostgresDatabase({
       connectionString: adminUrl.href,
@@ -94,6 +98,11 @@ it.skipIf(!integrationUrl)(
       ).toBe(true);
       await verifyRuntimeDatabase(apiDb, "api", api.user);
       await verifyRuntimeDatabase(workerDb, "worker", worker.user);
+      await sql`alter role ${sql.id(worker.user)} createrole`.execute(owner);
+      await expect(
+        assertRuntimeRolesProvisionable(owner, { api, worker }),
+      ).rejects.toThrow("runtime_identity");
+      await sql`alter role ${sql.id(worker.user)} nocreaterole`.execute(owner);
       await expect(
         verifyRuntimeDatabase(workerDb, "api", worker.user),
       ).rejects.toThrow("runtime_privileges");
@@ -262,6 +271,16 @@ it.skipIf(!integrationUrl)(
         verifyRuntimeDatabase(workerDb, "worker", worker.user),
       ).rejects.toThrow("schema_inventory");
       await sql`alter table public.messaging_outbox rename column drifted_timestamp to occurred_at`.execute(
+        owner,
+      );
+      await sql`alter table public.iam_oauth_pending rename column expires_at to drifted_timestamp`.execute(
+        owner,
+      );
+      await expect(
+        verifyRuntimeDatabase(apiDb, "api", api.user),
+      ).rejects.toThrow("schema_inventory");
+      await verifyRuntimeDatabase(workerDb, "worker", worker.user);
+      await sql`alter table public.iam_oauth_pending rename column drifted_timestamp to expires_at`.execute(
         owner,
       );
       await owner

@@ -25,53 +25,66 @@ export interface RuntimeLogin {
 
 export type RuntimeLogins = Readonly<Record<RuntimeKind, RuntimeLogin>>;
 
-function scramPassword(password: string): string {
+function scramPassword(password: string): string | null {
   try {
     return saslprep(password);
   } catch {
-    // PostgreSQL uses the original bytes when SASLprep cannot normalize them.
-    return password;
+    return null;
   }
 }
 
 export function validateRuntimeLogins(
   logins: RuntimeLogins,
   owner?: RuntimeLogin,
-): void {
+): Readonly<Record<RuntimeKind, string>> {
   const entries = Object.values(logins);
-  const passwords = entries.map(({ password }) => scramPassword(password));
+  const api = scramPassword(logins.api.password);
+  const worker = scramPassword(logins.worker.password);
+  const ownerPassword = owner ? scramPassword(owner.password) : null;
   if (
-    new Set(entries.map(({ user }) => user)).size !== entries.length ||
-    new Set(passwords).size !== entries.length ||
-    passwords.some((password) => !password) ||
+    !api ||
+    !worker ||
+    api === worker ||
+    logins.api.user === logins.worker.user ||
     entries.some(
-      ({ user, password }) =>
-        !/^[a-z_][a-z0-9_]{0,62}$/.test(user) || password.includes("\0"),
+      ({ user }) =>
+        !/^[a-z_][a-z0-9_]{0,62}$/.test(user) ||
+        user.startsWith("pg_") ||
+        user === "public" ||
+        user === "none",
     ) ||
     (owner &&
-      (entries.some(({ user }) => user === owner.user) ||
-        passwords.includes(scramPassword(owner.password))))
+      (entries.some(
+        ({ user, password }) =>
+          user === owner.user || password === owner.password,
+      ) ||
+        api === ownerPassword ||
+        worker === ownerPassword))
   ) {
     throw new Error("Invalid runtime login configuration");
   }
+  return { api, worker };
 }
 
 function scramVerifier(password: string): string {
   const salt = randomBytes(16);
   const iterations = 4_096;
-  const salted = pbkdf2Sync(
-    scramPassword(password),
-    salt,
-    iterations,
-    32,
-    "sha256",
-  );
+  const salted = pbkdf2Sync(password, salt, iterations, 32, "sha256");
   const client = createHmac("sha256", salted).update("Client Key").digest();
   const stored = createHash("sha256").update(client).digest("base64");
   const server = createHmac("sha256", salted)
     .update("Server Key")
     .digest("base64");
   return `SCRAM-SHA-256$${iterations}:${salt.toString("base64")}$${stored}:${server}`;
+}
+
+export async function assertRuntimeRolesProvisionable(
+  db: Kysely<RuntimeDatabase>,
+  logins: RuntimeLogins,
+): Promise<void> {
+  for (const { user } of Object.values(logins)) {
+    await assertRuntimeIdentity(db, user, true);
+  }
 }
 
 function migrator(db: Kysely<RuntimeDatabase>) {
@@ -100,7 +113,8 @@ export async function prepareDatabase(
   db: Kysely<RuntimeDatabase>,
   logins: RuntimeLogins,
 ) {
-  validateRuntimeLogins(logins);
+  const passwords = validateRuntimeLogins(logins);
+  await assertRuntimeRolesProvisionable(db, logins);
   await migrateDatabase(db, "up");
   try {
     await initializeIamConfiguration(db.$pickTables<keyof IamDatabase>());
@@ -122,7 +136,7 @@ export async function prepareDatabase(
         trx,
       );
       for (const runtime of ["api", "worker"] as const) {
-        const { user, password } = logins[runtime];
+        const { user } = logins[runtime];
         if (user === connection.owner) {
           throw new Error("Runtime login is the preparation identity");
         }
@@ -134,7 +148,7 @@ export async function prepareDatabase(
           await sql`create role ${role} login noinherit`.execute(trx);
         }
         await assertRuntimeIdentity(trx, user);
-        await sql`alter role ${role} password ${sql.raw(escapeLiteral(scramVerifier(password)))}`.execute(
+        await sql`alter role ${role} password ${sql.raw(escapeLiteral(scramVerifier(passwords[runtime])))}`.execute(
           trx,
         );
         await sql`revoke all privileges on database ${database} from ${role}`.execute(
