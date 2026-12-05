@@ -76,6 +76,11 @@ adapter from the original ADR-0011 location to the Worker. See the
 [backend operations](../../development/backend-runtime-operations.md) for
 deployment activation.
 
+[ADR-0015](0015-independent-oauth-runtime-and-credential-isolation.md) records
+the accepted target for Work #256: independent OAuth runtime, local admission
+and separate access-credential storage/key custody. It does not establish
+effective current architecture.
+
 ## Open decisions
 
 The following topics are not established decisions merely because they are
