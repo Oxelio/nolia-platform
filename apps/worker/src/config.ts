@@ -4,6 +4,15 @@ const port = z.coerce.number().int().min(1).max(65_535);
 const nonempty = z.string().min(1);
 const channelsSchema = z.array(z.enum(["email", "slack", "sms"]));
 const webhook = z.url({ protocol: /^https?$/ });
+const email = z.email();
+const mailbox = nonempty.refine((value) => {
+  if (/[\r\n]/.test(value)) {
+    return false;
+  }
+  const address = value.trim();
+  const named = /^(?:"(?:[^"\\]|\\.)*"|[^<>,;:"]+)\s*<([^<>]+)>$/.exec(address);
+  return email.safeParse(named?.[1]?.trim() ?? address).success;
+});
 const configSchema = z.object({
   database: z.object({
     host: nonempty,
@@ -17,7 +26,7 @@ const configSchema = z.object({
     port,
     user: nonempty,
     password: nonempty,
-    from: z.email(),
+    from: mailbox,
   }),
   channels: channelsSchema,
   slack: webhook.optional(),

@@ -50,10 +50,22 @@ it.each([
   { WORKER_SLACK_WEBHOOK_URL: "https://example.test/slack" },
   { WORKER_SMS_WEBHOOK_URL: "file:///synthetic-sentinel" },
   { WORKER_SMTP_PASSWORD: "" },
+  {
+    WORKER_SMTP_FROM_ADDRESS:
+      "other@example.test, Nolia <notification@example.test>",
+  },
+  { WORKER_SMTP_FROM_ADDRESS: "notification@example.test\r\n" },
 ])("rejects incomplete or inconsistent channel settings", (overrides) => {
   expect(() => loadWorkerConfig({ ...env, ...overrides })).toThrow(
     /^Invalid Worker/,
   );
+});
+
+it("keeps the configured SMTP mailbox and display name", () => {
+  const address = '"Nolia, Account Services" <notification@example.test>';
+  expect(
+    loadWorkerConfig({ ...env, WORKER_SMTP_FROM_ADDRESS: address }).smtp.from,
+  ).toBe(address);
 });
 
 function handlers() {
