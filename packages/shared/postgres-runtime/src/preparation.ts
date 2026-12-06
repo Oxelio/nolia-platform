@@ -89,9 +89,13 @@ export async function assertRuntimeRolesProvisionable(
   db: Kysely<RuntimeDatabase>,
   logins: RuntimeLogins,
 ): Promise<void> {
-  for (const runtime of runtimeKinds) {
-    await assertRuntimeIdentity(db, logins[runtime].user, true);
-  }
+  await runtimeKinds.reduce(
+    (previous, runtime) =>
+      previous.then(() =>
+        assertRuntimeIdentity(db, logins[runtime].user, true),
+      ),
+    Promise.resolve(),
+  );
 }
 
 function migrator(
@@ -212,15 +216,19 @@ export async function prepareDatabase(
       await sql`revoke temporary, create on database ${database} from public`.execute(
         trx,
       );
-      for (const runtime of runtimeKinds) {
-        await provisionRuntimeRole(
-          trx,
-          connection,
-          runtime,
-          logins[runtime].user,
-          passwords[runtime],
-        );
-      }
+      await runtimeKinds.reduce(
+        (previous, runtime) =>
+          previous.then(() =>
+            provisionRuntimeRole(
+              trx,
+              connection,
+              runtime,
+              logins[runtime].user,
+              passwords[runtime],
+            ),
+          ),
+        Promise.resolve(),
+      );
     });
   } catch {
     throw new Error("Database runtime role preparation failed");

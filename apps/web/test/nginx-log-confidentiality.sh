@@ -61,7 +61,8 @@ NGINX
 }
 
 start_oauth() {
-  start_mock "$1" oauth <<'NGINX'
+  local name="$1"
+  start_mock "$name" oauth <<'NGINX'
 pid /tmp/mock-nginx.pid;
 error_log /dev/null crit;
 events {}

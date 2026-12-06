@@ -64,13 +64,17 @@ export function createIamOAuthAccessTokenMigrations({
           .addColumn("expires_at", "timestamptz", (column) => column.notNull())
           .execute();
 
-        for (const column of ["account_id", "family_id", "expires_at"]) {
-          await db.schema
-            .createIndex(`iam_oauth_access_tokens_${column}`)
-            .on("iam_oauth_access_tokens")
-            .column(column)
-            .execute();
-        }
+        const indexes = ["account_id", "family_id", "expires_at"].map(
+          (column) =>
+            db.schema
+              .createIndex(`iam_oauth_access_tokens_${column}`)
+              .on("iam_oauth_access_tokens")
+              .column(column),
+        );
+        await indexes.reduce(
+          (previous, index) => previous.then(() => index.execute()),
+          Promise.resolve(),
+        );
       },
       down() {
         return Promise.reject(

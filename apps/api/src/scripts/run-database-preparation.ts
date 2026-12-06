@@ -63,9 +63,10 @@ export async function runDatabasePreparation(
           await connection.destroy();
         }
       };
-      for (const runtime of runtimeKinds) {
-        await verifyRuntime(runtime);
-      }
+      await runtimeKinds.reduce(
+        (previous, runtime) => previous.then(() => verifyRuntime(runtime)),
+        Promise.resolve(),
+      );
     }
     console.log("Database preparation operation succeeded");
   } catch {

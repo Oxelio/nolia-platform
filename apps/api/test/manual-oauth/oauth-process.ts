@@ -65,7 +65,7 @@ export async function startOAuthFixture(
   });
   let stopping: Promise<void> | undefined;
   function close() {
-    return (stopping ??= (async () => {
+    stopping ??= (async () => {
       const watchdog = setTimeout(() => child.kill(), 10_000);
       try {
         if (child.connected) {
@@ -75,7 +75,8 @@ export async function startOAuthFixture(
       } finally {
         clearTimeout(watchdog);
       }
-    })());
+    })();
+    return stopping;
   }
 
   let port: number;
