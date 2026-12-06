@@ -2,12 +2,14 @@ import { randomUUID } from "node:crypto";
 
 import {
   type IamDatabase,
+  initializeIamConfiguration,
   KyselyDelegatedAuthorizationAdapter,
 } from "@architecture/iam-persistence-kysely";
 import {
   type AccessTokenClaims,
   createAccessTokenCodec,
   createAccessTokenResolver,
+  createOAuthCredentialCodec,
   KyselyAccessTokenStore,
 } from "@architecture/iam-persistence-kysely/oauth-credentials";
 import {
@@ -30,6 +32,13 @@ import { verifyRuntimeDatabase } from "./runtime-preflight.js";
 const integrationUrl = process.env["IAM_INTEGRATION_DATABASE_URL"];
 const migration = "015_isolate_iam_oauth_access_tokens";
 const postgresDenied = { code: "42501" };
+const audience = "https://issuer.example.test/mcp";
+
+// Recreate the historical on-disk encoding only within the disposable fixture.
+const legacyCodec = createOAuthCredentialCodec(
+  [Buffer.alloc(32, 3)],
+  "oauth artifact encryption v1",
+);
 
 it.skipIf(!integrationUrl)(
   "guards populated OAuth cutover and isolates the restricted runtimes",
@@ -68,21 +77,38 @@ it.skipIf(!integrationUrl)(
         provider: { getMigrations: () => Promise.resolve(inventory) },
       }).migrateToLatest();
       expect(baseline.error).toBeUndefined();
+      await initializeIamConfiguration(owner.$pickTables<keyof IamDatabase>());
       const fixture = await seedLegacyState(owner);
+      const businessBefore = await businessState(owner);
+      await expectLegacyCredential(owner, fixture);
 
-      await expect(prepareDatabase(owner, logins)).rejects.toThrow();
+      await expect(prepareDatabase(owner, logins)).rejects.toThrow(
+        "Database migration failed",
+      );
+      await expectLegacyCredential(owner, fixture);
+      expect(await businessState(owner)).toEqual(businessBefore);
       expect(await protocolCounts(owner)).toEqual([1, 1, 1]);
       const accessTable = await sql<{ name: string | null }>`
         select to_regclass('public.iam_oauth_access_tokens')::text as name
       `.execute(owner);
       expect(accessTable.rows).toEqual([{ name: null }]);
 
-      const businessBefore = await businessState(owner);
+      // Force DDL to fail after the authorized deletes. The prior storage must
+      // remain usable after the migration transaction rolls back.
+      await owner.schema
+        .createTable("iam_oauth_access_tokens")
+        .addColumn("fixture", "integer")
+        .execute();
+      await expect(
+        prepareDatabase(owner, logins, { allowOAuthProtocolReset: true }),
+      ).rejects.toThrow("Database migration failed");
+      await expectLegacyCredential(owner, fixture);
+      expect(await protocolCounts(owner)).toEqual([1, 1, 1]);
+      expect(await businessState(owner)).toEqual(businessBefore);
+      await owner.schema.dropTable("iam_oauth_access_tokens").execute();
+
       await prepareDatabase(owner, logins, { allowOAuthProtocolReset: true });
       await prepareDatabase(owner, logins);
-      await expect(migrateDatabase(owner, "down")).rejects.toThrow(
-        "Database migration failed",
-      );
       expect(await businessState(owner)).toEqual(businessBefore);
       expect(await protocolCounts(owner)).toEqual([0, 0, 0]);
       await verifyRuntimeDatabase(api, "api", logins.api.user);
@@ -161,6 +187,23 @@ it.skipIf(!integrationUrl)(
         credential: fixture.authority,
         scope: ["read"],
       });
+      await expect(resolve(fixture.legacyToken)).resolves.toBeUndefined();
+      expect(
+        await owner.selectFrom("iam_oauth_families").select("id").execute(),
+      ).toEqual([{ id: fixture.familyId }]);
+
+      // A down migration must also fail once new credentials and facts exist.
+      const liveBusiness = await businessState(owner);
+      await expect(migrateDatabase(owner, "down")).rejects.toThrow(
+        "Database migration failed",
+      );
+      await verifyRuntimeDatabase(api, "api", logins.api.user);
+      expect(await businessState(owner)).toEqual(liveBusiness);
+      await expect(resolve(token)).resolves.toEqual({
+        credential: fixture.authority,
+        scope: ["read"],
+      });
+      await expect(resolve(fixture.legacyToken)).resolves.toBeUndefined();
       await expect(
         oauth
           .insertInto("iam_oauth_artifacts")
@@ -238,6 +281,8 @@ async function seedLegacyState(owner: TestDatabase) {
   const clientId = randomUUID();
   const grantId = randomUUID();
   const familyId = randomUUID();
+  const legacyFamilyId = randomUUID();
+  const legacyToken = "synthetic-legacy-opaque-token";
   const resourceId = "test-resource";
   const publicClientId = "synthetic-client";
   const entitlements = [{ code: "read", generation: randomUUID() }];
@@ -264,19 +309,34 @@ async function seedLegacyState(owner: TestDatabase) {
       redirect_uris: ["https://client.example.test/callback"],
       enabled: true,
       revision: 1,
-      policies: JSON.stringify([]),
+      policies: JSON.stringify([
+        { resourceId, required: ["read"], optional: ["write"] },
+      ]),
     })
     .execute();
   await owner
     .insertInto("iam_delegated_grants")
-    .values({
-      id: grantId,
-      account_id: accountId,
-      client_id: clientId,
-      resource_id: resourceId,
-      permissions: JSON.stringify(entitlements),
-      authorized_at: at,
-    })
+    .values([
+      {
+        id: grantId,
+        account_id: accountId,
+        client_id: clientId,
+        resource_id: resourceId,
+        permissions: JSON.stringify(entitlements),
+        authorized_at: at,
+      },
+      {
+        id: randomUUID(),
+        account_id: accountId,
+        client_id: clientId,
+        resource_id: resourceId,
+        permissions: JSON.stringify([
+          { code: "read", generation: randomUUID() },
+        ]),
+        authorized_at: new Date(at.getTime() - 1000),
+        revoked_at: at,
+      },
+    ])
     .execute();
   await owner
     .insertInto("iam_delegated_account_epochs")
@@ -302,15 +362,29 @@ async function seedLegacyState(owner: TestDatabase) {
     authority: JSON.stringify(authority),
     expires_at: expiry,
   };
-  await owner.insertInto("iam_oauth_families").values(family).execute();
+  await owner
+    .insertInto("iam_oauth_families")
+    .values({ ...family, id: legacyFamilyId })
+    .execute();
+  const legacyIndex = legacyCodec.index("AccessToken", legacyToken);
+  const legacyPayload = {
+    kind: "AccessToken",
+    accountId,
+    grantId: legacyFamilyId,
+    clientId: publicClientId,
+    aud: audience,
+    scope: "read",
+    iat: Math.floor(at.getTime() / 1000),
+    exp: Math.floor(expiry.getTime() / 1000),
+  };
   await owner
     .insertInto("iam_oauth_artifacts")
     .values({
-      id: "synthetic-old-data",
+      id: legacyIndex,
       model: "AccessToken",
       account_id: accountId,
-      family_id: familyId,
-      payload: Buffer.from("synthetic old bytes"),
+      family_id: legacyFamilyId,
+      payload: legacyCodec.seal(legacyPayload, legacyIndex),
       expires_at: expiry,
     })
     .execute();
@@ -324,11 +398,12 @@ async function seedLegacyState(owner: TestDatabase) {
       expires_at: expiry,
     })
     .execute();
+  const eventId = randomUUID();
   await new KyselyOutboxWriterAdapter(
     owner.$pickTables<keyof MessagingDatabase>(),
   ).append([
     {
-      eventId: randomUUID(),
+      eventId,
       topic: "fixture",
       version: 1,
       aggregateId: accountId,
@@ -337,6 +412,38 @@ async function seedLegacyState(owner: TestDatabase) {
       context: {},
     },
   ]);
+  await owner
+    .updateTable("messaging_outbox")
+    .set({
+      status: "processing",
+      attempts: 1,
+      claimed_at: at,
+      claim_token: randomUUID(),
+    })
+    .where("id", "=", eventId)
+    .execute();
+  await owner
+    .insertInto("audit_events")
+    .values({
+      id: randomUUID(),
+      type: "fixture.unrelated",
+      occurred_at: at,
+      result: "success",
+      actor_type: "system",
+      metadata: "{}",
+      expires_at: expiry,
+      legal_hold: false,
+    })
+    .execute();
+  await owner
+    .insertInto("notification_preferences")
+    .values({
+      user_id: accountId,
+      channel: "email",
+      enabled: false,
+      updated_at: at,
+    })
+    .execute();
   return {
     accountId,
     clientId,
@@ -346,7 +453,54 @@ async function seedLegacyState(owner: TestDatabase) {
     publicClientId,
     familyId,
     family,
+    legacyToken,
+    legacyPayload,
   };
+}
+
+async function expectLegacyCredential(
+  owner: TestDatabase,
+  fixture: Awaited<ReturnType<typeof seedLegacyState>>,
+) {
+  const now = new Date();
+  const row = await owner
+    .selectFrom("iam_oauth_artifacts as token")
+    .innerJoin("iam_oauth_families as family", "family.id", "token.family_id")
+    .select([
+      "token.id",
+      "token.account_id",
+      "token.payload",
+      "family.authority",
+    ])
+    .where("token.model", "=", "AccessToken")
+    .where(
+      "token.id",
+      "in",
+      legacyCodec.lookup("AccessToken", fixture.legacyToken),
+    )
+    .where("token.expires_at", ">", now)
+    .where("family.expires_at", ">", now)
+    .where("family.revoked", "=", false)
+    .executeTakeFirstOrThrow();
+  const payload = legacyCodec.open<typeof fixture.legacyPayload>(
+    row.payload,
+    row.id,
+  );
+  expect(payload).toEqual(fixture.legacyPayload);
+  expect(payload.exp * 1000).toBeGreaterThan(now.getTime());
+  expect(row.account_id).toBe(fixture.accountId);
+  expect(row.authority).toEqual(fixture.authority);
+  expect(row.payload.includes(Buffer.from(fixture.legacyToken))).toBe(false);
+  const authority = new KyselyDelegatedAuthorizationAdapter(
+    owner.$pickTables<keyof IamDatabase>(),
+  );
+  const grant = await authority.read((reader) =>
+    reader.grant(fixture.accountId, fixture.grantId),
+  );
+  expect(grant?.state).toMatchObject({
+    revokedAt: null,
+    permissions: fixture.authority.entitlements,
+  });
 }
 
 function businessState(owner: TestDatabase) {
@@ -356,10 +510,16 @@ function businessState(owner: TestDatabase) {
     "iam_delegated_grants",
     "iam_delegated_account_epochs",
     "iam_delegated_tuple_epochs",
+    "iam_security_config_revisions",
     "messaging_outbox",
+    "audit_events",
+    "notification_preferences",
   ] satisfies (keyof RuntimeDatabase)[];
   return Promise.all(
-    tables.map((table) => owner.selectFrom(table).selectAll().execute()),
+    tables.map(async (table) => {
+      const rows = await owner.selectFrom(table).selectAll().execute();
+      return rows.map((row) => JSON.stringify(row)).sort();
+    }),
   );
 }
 
@@ -388,7 +548,7 @@ async function exerciseAccessTokens(
     familyId: fixture.familyId,
     accountId: fixture.accountId,
     publicClientId: fixture.publicClientId,
-    audience: "https://issuer.example.test/mcp",
+    audience,
     scope: "read",
     issuedAt: now,
     expiresAt: now + 60,

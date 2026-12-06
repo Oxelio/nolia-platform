@@ -1166,6 +1166,67 @@ describe.skipIf(!databaseUrl || !redisUrl)(
       );
     });
 
+    it("rotates the access-token and private-artifact rings independently", async () => {
+      const { client, sid } = await fixture();
+      const clientId = client.state.publicId;
+      const user = browser(sid.value);
+      const code = await approve(user, await prompt(clientId, user), ["read"]);
+      const original = await tokens(await exchange(clientId, code));
+      const refresh = (refreshToken: string, address: string) =>
+        token(
+          {
+            client_id: clientId,
+            grant_type: "refresh_token",
+            refresh_token: refreshToken,
+          },
+          address,
+        );
+
+      const accessRotatedKeys: OAuthOptions = {
+        ...keys,
+        accessTokenKeys: [randomBytes(32), keys.accessTokenKeys[0]],
+      };
+      const accessRotated = await start(accessRotatedKeys);
+      expect(
+        await admit(accessRotated, original.access_token, "read"),
+      ).toBeDefined();
+      const accessRotatedTokens = await tokens(
+        await refresh(original.refresh_token, accessRotated.address),
+      );
+      expect(
+        await admit(accessRotated, accessRotatedTokens.access_token, "read"),
+      ).toBeDefined();
+      expect(
+        await admit(runtime, accessRotatedTokens.access_token, "read"),
+      ).toBeUndefined();
+
+      const privateRotated = await start({
+        ...accessRotatedKeys,
+        artifactKeys: [randomBytes(32), keys.artifactKeys[0]],
+      });
+      expect(
+        await admit(privateRotated, accessRotatedTokens.access_token, "read"),
+      ).toBeDefined();
+      const privateRotatedTokens = await tokens(
+        await refresh(
+          accessRotatedTokens.refresh_token,
+          privateRotated.address,
+        ),
+      );
+      expect(
+        await admit(accessRotated, privateRotatedTokens.access_token, "read"),
+      ).toBeDefined();
+      const next = await tokens(
+        await refresh(
+          privateRotatedTokens.refresh_token,
+          privateRotated.address,
+        ),
+      );
+      expect(
+        await admit(privateRotated, next.access_token, "read"),
+      ).toBeDefined();
+    });
+
     it("serializes concurrent redemption and commits replay invalidation of only the credential family", async () => {
       const { accountId, sid, client } = await fixture();
       const user = browser(sid.value);
@@ -1263,6 +1324,36 @@ describe.skipIf(!databaseUrl || !redisUrl)(
       expect(
         (await user.request(interaction, { selected: ["read"] })).status,
       ).toBe(403);
+    });
+
+    it("purges expired private artifacts by their complete model and record identity", async () => {
+      const id = randomUUID();
+      const now = Date.now();
+      await db
+        .insertInto("iam_oauth_artifacts")
+        .values([
+          {
+            model: "Session",
+            id,
+            payload: Buffer.from("synthetic private data"),
+            expires_at: new Date(now - 1_000),
+          },
+          {
+            model: "Interaction",
+            id,
+            payload: Buffer.from("synthetic private data"),
+            expires_at: new Date(now + 60_000),
+          },
+        ])
+        .execute();
+      await runtime.oauth.purgeExpired();
+      expect(
+        await db
+          .selectFrom("iam_oauth_artifacts")
+          .select("model")
+          .where("id", "=", id)
+          .execute(),
+      ).toEqual([{ model: "Interaction" }]);
     });
 
     it("preserves existing access on denial and cancellation, and holds the prompt to its original account", async () => {

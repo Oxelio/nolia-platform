@@ -281,8 +281,11 @@ Run `pnpm ci:test:oauth-runtime` with Docker Compose that supports `!reset`
 and `!override`, and with OpenSSL on `PATH`. Set `OAUTH_SMOKE_OPENSSL` to use
 a specific executable. The suite builds the API, OAuth, Worker and Web images,
 generates disposable TLS and OAuth material, binds fixture ports to loopback
-and removes its Compose project and volumes on exit. Use it for the HTTPS
-ingress and coordinated lifecycle checks with the actual images.
+and removes its Compose project and volumes on exit. Through Web HTTPS, it
+checks sign-in and consent, token exchange and refresh while API is stopped,
+and MCP tool admission while OAuth is stopped. It also checks bounded failures
+and recovery during Redis and PostgreSQL outages, and verifies that Worker
+publishes a committed IAM fact.
 
 ## Automatic release verification
 
