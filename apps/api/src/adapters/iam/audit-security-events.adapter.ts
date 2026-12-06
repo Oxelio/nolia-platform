@@ -1,5 +1,3 @@
-import { randomUUID } from "node:crypto";
-
 import type {
   AuditAcceptance,
   AuditAccountExporter,
@@ -8,44 +6,32 @@ import type {
   AccountAuditData,
   PublishedConfigurationReader,
   RecoveryOriginLimiter,
-  SecurityContext,
   SecurityEventRecorder,
 } from "@architecture/iam/application";
+import { IamAuditSecurityEventRecorder } from "@architecture/iam-audit-bridge";
+
 export class AuditSecurityEventsAdapter
   implements SecurityEventRecorder, RecoveryOriginLimiter, AccountAuditData
 {
+  private readonly recorder: IamAuditSecurityEventRecorder;
+
   constructor(
     private readonly accountExporter: AuditAccountExporter,
-    private readonly policies: PublishedConfigurationReader,
-    private readonly acceptance: AuditAcceptance,
+    policies: PublishedConfigurationReader,
+    acceptance: AuditAcceptance,
     private readonly origins: RecoveryOriginLimiter,
-  ) {}
-  async record(
-    type: string,
-    result: "success" | "denied" | "technical_failure",
-    context: SecurityContext,
-    metadata: Record<string, unknown> = {},
   ) {
-    const id = randomUUID();
-    try {
-      const policy = await this.policies.readPublished(),
-        occurredAt = new Date();
-      await this.acceptance.accept({
-        id,
-        type,
-        occurredAt,
-        result,
-        context,
-        metadata,
-        retentionDays: policy.values.audit.retentionDays,
-      });
-    } catch {
-      console.error("Audit preparation failed; event lost", { eventId: id });
-    }
+    this.recorder = new IamAuditSecurityEventRecorder(policies, acceptance);
   }
+
+  record(...args: Parameters<SecurityEventRecorder["record"]>) {
+    return this.recorder.record(...args);
+  }
+
   countRecent(fingerprint: string, since: Date) {
     return this.origins.countRecent(fingerprint, since);
   }
+
   async exportFor(userId: string) {
     return (await this.accountExporter.exportFor(userId)).map((entry) => ({
       id: entry.id,

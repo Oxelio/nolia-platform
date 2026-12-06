@@ -1,3 +1,4 @@
+export { parseMcpConfig } from "./mcp-config.js";
 export {
   createMcpResource,
   mcpBootstrapPermission,

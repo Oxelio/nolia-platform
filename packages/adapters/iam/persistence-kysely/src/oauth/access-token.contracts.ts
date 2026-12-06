@@ -17,6 +17,7 @@ export interface AccessTokenClaims {
   readonly publicClientId: string;
   readonly audience: string;
   readonly scope: string;
+  readonly senderConstrained?: true;
   /** Epoch seconds, as used in the OAuth provider's opaque-token profile. */
   readonly issuedAt: number;
   readonly expiresAt: number;

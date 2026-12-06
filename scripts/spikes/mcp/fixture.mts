@@ -12,7 +12,7 @@ import { createRequire } from "node:module";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { getCACertificates, setDefaultCACertificates } from "node:tls";
-import { pathToFileURL } from "node:url";
+import { fileURLToPath, pathToFileURL } from "node:url";
 import { promisify } from "node:util";
 
 import { buildApplicationModule } from "../../../apps/api/src/composition-root/application.module.js";
@@ -20,6 +20,10 @@ import { createDatabase } from "../../../apps/api/src/composition-root/database.
 import { createRedis } from "../../../apps/api/src/composition-root/redis.module.js";
 import { loadConfig } from "../../../apps/api/src/config/app.config.js";
 import { buildServer } from "../../../apps/api/src/server.js";
+import {
+  routeFixtureBackends,
+  startOAuthFixture,
+} from "../../../apps/api/test/manual-oauth/oauth-process.js";
 
 export const permissions = {
   account: "account.read",
@@ -48,35 +52,42 @@ function port(name: string) {
 function configure(issuer: string) {
   const key = () => randomBytes(32).toString("base64url");
   const signing = generateKeyPairSync("ec", { namedCurve: "P-256" }).privateKey;
-  Object.assign(process.env, {
+  const database = {
     DATABASE_HOST: "127.0.0.1",
     DATABASE_PORT: port("MCP_SPIKE_PG_PORT"),
     DATABASE_NAME: "iam_mcp_spike",
-    DATABASE_USER: "mcp_spike_api",
-    DATABASE_PASSWORD: key(),
+  };
+  const publicOAuth = {
+    DELEGATED_OAUTH_ISSUER: issuer,
+    DELEGATED_OAUTH_ACCESS_TOKEN_KEYS: JSON.stringify([key()]),
+  };
+  const apiLogin = { user: "mcp_spike_api", password: key() };
+  const oauthLogin = { user: "mcp_spike_oauth", password: key() };
+  const oauthDatabase = {
+    OAUTH_DATABASE_USER: oauthLogin.user,
+    OAUTH_DATABASE_PASSWORD: oauthLogin.password,
+  };
+  const preparation = {
+    ...database,
     PREPARATION_DATABASE_USER: "mcp_spike",
     PREPARATION_DATABASE_PASSWORD: process.env["MCP_SPIKE_PG_PASSWORD"],
-    API_DATABASE_USER: "mcp_spike_api",
+    API_DATABASE_USER: apiLogin.user,
+    API_DATABASE_PASSWORD: apiLogin.password,
     WORKER_DATABASE_USER: "mcp_spike_worker",
     WORKER_DATABASE_PASSWORD: key(),
-    OAUTH_DATABASE_USER: "mcp_spike_oauth",
-    OAUTH_DATABASE_PASSWORD: key(),
+    ...oauthDatabase,
+    OAUTH_ALLOW_PROTOCOL_RESET: "false",
+  };
+  const redis = {
     REDIS_HOST: "127.0.0.1",
     REDIS_PORT: port("MCP_SPIKE_REDIS_PORT"),
-    SMTP_HOST: "127.0.0.1",
-    SMTP_PORT: "9",
-    SMTP_USERNAME: "mcp_spike",
-    SMTP_PASSWORD: key(),
-    SMTP_FROM_ADDRESS: "spike@example.test",
-    SMTP_VERIFY_URL: issuer + "/verify",
-    SMTP_RECOVERY_URL: issuer + "/recovery",
-    SMTP_DELETION_CANCELLATION_URL: issuer + "/cancel-deletion",
-    SECURITY_ENCRYPTION_KEY: key(),
-    WEB_ORIGIN: issuer,
-    COOKIE_SECURE: "true",
-    TRUST_PROXY: "false",
+  };
+  const oauth = {
+    ...database,
+    ...redis,
+    ...publicOAuth,
+    ...oauthDatabase,
     DELEGATED_OAUTH_CONFIG: JSON.stringify({
-      issuer,
       cookieKeys: [key()],
       artifactKeys: [key()],
       bindingKeys: [key()],
@@ -91,8 +102,28 @@ function configure(issuer: string) {
         ],
       },
     }),
+  };
+  Object.assign(process.env, {
+    ...database,
+    ...redis,
+    ...publicOAuth,
+    DATABASE_USER: apiLogin.user,
+    DATABASE_PASSWORD: apiLogin.password,
+    SMTP_HOST: "127.0.0.1",
+    SMTP_PORT: "9",
+    SMTP_USERNAME: "mcp_spike",
+    SMTP_PASSWORD: key(),
+    SMTP_FROM_ADDRESS: "spike@example.test",
+    SMTP_VERIFY_URL: issuer + "/verify",
+    SMTP_RECOVERY_URL: issuer + "/recovery",
+    SMTP_DELETION_CANCELLATION_URL: issuer + "/cancel-deletion",
+    SECURITY_ENCRYPTION_KEY: key(),
+    WEB_ORIGIN: issuer,
+    COOKIE_SECURE: "true",
+    TRUST_PROXY: "false",
+    MCP_CONFIG: JSON.stringify({ enabled: false }),
   });
-  process.env["API_DATABASE_PASSWORD"] = process.env["DATABASE_PASSWORD"];
+  return { preparation, oauth, oauthLogin };
 }
 
 export type CloseHook = (callback: () => unknown) => void;
@@ -155,26 +186,33 @@ export async function startFixture(after: CloseHook, pilot?: PilotFixture) {
   if (!address || typeof address === "string")
     throw new Error("Expected a loopback listener");
   const issuer = pilot?.issuer ?? "https://127.0.0.1:" + String(address.port);
-  configure(issuer);
-  await import("../../../apps/api/src/scripts/migrate-up.js");
-  for (const name of [
-    "PREPARATION_DATABASE_USER",
-    "PREPARATION_DATABASE_PASSWORD",
-    "API_DATABASE_USER",
-    "API_DATABASE_PASSWORD",
-    "WORKER_DATABASE_USER",
-    "WORKER_DATABASE_PASSWORD",
-    "OAUTH_DATABASE_USER",
-    "OAUTH_DATABASE_PASSWORD",
-    "MCP_SPIKE_PG_PASSWORD",
-  ]) {
-    Reflect.deleteProperty(process.env, name);
-  }
-  if (process.exitCode)
+  const { preparation, oauth, oauthLogin } = configure(issuer);
+  Reflect.deleteProperty(process.env, "MCP_SPIKE_PG_PASSWORD");
+  try {
+    await promisify(execFile)(
+      process.execPath,
+      ["--import", "tsx", "src/scripts/migrate-up.ts"],
+      {
+        cwd: fileURLToPath(new URL("../../../apps/api/", import.meta.url)),
+        env: { ...process.env, ...preparation },
+        timeout: 20_000,
+      },
+    );
+  } catch {
     throw new Error("Failed to prepare the MCP fixture database");
+  }
   const config = loadConfig();
   const db = createDatabase(config.database);
   after(() => db.destroy());
+  const oauthDb = createDatabase({ ...config.database, ...oauthLogin });
+  after(() => oauthDb.destroy());
+  async function expireAccessTokens(accountId: string) {
+    await oauthDb
+      .updateTable("iam_oauth_access_tokens")
+      .set({ expires_at: new Date(0) })
+      .where("account_id", "=", accountId)
+      .execute();
+  }
   const redis = createRedis(config.redis);
   after(() => redis.quit());
   const resource = {
@@ -304,16 +342,20 @@ export async function startFixture(after: CloseHook, pilot?: PilotFixture) {
     };
   }
 
-  const module = await buildApplicationModule([resource, other]);
+  const resources = [resource, other];
+  const issuerProcess = await startOAuthFixture(resources, oauth);
+  after(() => issuerProcess.close());
+  const module = await buildApplicationModule(resources);
   const api = await buildServer(() => Promise.resolve(module));
   after(() => api.close());
-  if (!module?.oauth)
-    throw new Error("Expected the real OAuth composition in the spike");
+  if (!module.admitResource)
+    throw new Error("Expected the API admission capability in the spike");
   return {
     account,
     api,
-    db,
-    module: { ...module, oauth: module.oauth },
+    expireAccessTokens,
+    module: { ...module, admitResource: module.admitResource },
+    routing: routeFixtureBackends(api.routing, issuerProcess.routing),
     server,
     temporary,
     resource,

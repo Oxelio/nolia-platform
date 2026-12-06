@@ -3,6 +3,12 @@ import type {
   ClientApplication,
   ProtectedResource,
 } from "@architecture/iam/domain";
+import {
+  type AccessTokenClaims,
+  type AccessTokenCodec,
+  KyselyAccessTokenStore,
+  readAccessTokenClaims,
+} from "@architecture/iam-persistence-kysely/oauth-credentials";
 import Provider, {
   type Adapter,
   type AdapterConstructor,
@@ -13,17 +19,16 @@ import Provider, {
 import type { OAuthSecrets } from "./oauth-secrets.js";
 import type { OAuthTransactions } from "./oauth-transaction.js";
 
-const bearerModels = new Set([
-  "AccessToken",
-  "AuthorizationCode",
-  "RefreshToken",
-]);
-const writableModels = new Set([
-  ...bearerModels,
+const grantSourceModels = new Set(["AuthorizationCode", "RefreshToken"]);
+const privateModels = new Set([
+  ...grantSourceModels,
   "Grant",
   "Interaction",
   "Session",
 ]);
+
+type AccessTokenPayload = AccessTokenClaims &
+  Pick<AdapterPayload, "gty" | "jkt" | "x5t#S256">;
 
 export const oauthScope = (scope: string | undefined) =>
   typeof scope === "string" ? scope.split(/\s+/u).filter(Boolean) : [];
@@ -31,6 +36,7 @@ export const oauthScope = (scope: string | undefined) =>
 export function createOAuthArtifacts(
   transactions: OAuthTransactions,
   secrets: OAuthSecrets,
+  accessCodec: AccessTokenCodec,
   authority: DelegatedAuthorization,
   resources: readonly ProtectedResource[],
 ) {
@@ -170,16 +176,20 @@ export function createOAuthArtifacts(
     constructor(private readonly model: string) {}
 
     async upsert(id: string, value: AdapterPayload, expiresIn?: number) {
+      if (!expiresIn || !Number.isSafeInteger(expiresIn) || expiresIn <= 0) {
+        throw new Error("Invalid OAuth artifact lifetime");
+      }
+      if (this.model === "AccessToken") {
+        return this.saveAccessToken(id, value, expiresIn);
+      }
+      this.assertPrivateModel();
       const { db, actor } = transactions.current();
       const model = this.model;
-      if (!writableModels.has(model) || !expiresIn || expiresIn <= 0) {
-        throw new Error("Unsupported OAuth artifact");
-      }
       let expiry = Date.now() + expiresIn * 1000;
       const body = { ...value };
       let familyId: string | null = null;
       let accountId = body.accountId ?? null;
-      if (bearerModels.has(model)) {
+      if (grantSourceModels.has(model)) {
         const lineage = await this.authorizeIssuance(body, accountId);
         expiry = Math.min(expiry, lineage.expires_at.getTime());
         familyId = lineage.id;
@@ -222,6 +232,106 @@ export function createOAuthArtifacts(
         .execute();
     }
 
+    private async saveAccessToken(
+      id: string,
+      value: AdapterPayload,
+      expiresIn: number,
+    ) {
+      const { iat, exp, clientId, scope, gty, jkt } = value;
+      const lineage = await this.authorizeIssuance(
+        value,
+        value.accountId ?? null,
+      );
+      if (
+        value.kind !== "AccessToken" ||
+        value.jti !== id ||
+        value.expiresWithSession ||
+        !clientId ||
+        !scope ||
+        typeof iat !== "number" ||
+        !Number.isSafeInteger(iat) ||
+        typeof exp !== "number" ||
+        !Number.isSafeInteger(exp)
+      ) {
+        throw new Error("Invalid OAuth access-token payload");
+      }
+      const now = new Date();
+      const expiresAt = Math.min(
+        Math.floor(lineage.expires_at.getTime() / 1000),
+        Math.floor(now.getTime() / 1000) + expiresIn,
+        exp,
+      );
+      if (expiresAt <= iat || expiresAt * 1000 <= now.getTime()) {
+        throw new errors.InvalidGrant();
+      }
+      const store = new KyselyAccessTokenStore(transactions.current().db);
+      const existing = await store.findAccessToken(accessCodec.lookup(id), now);
+      const index = existing?.index ?? accessCodec.index(id);
+      const payload: AccessTokenPayload = {
+        accountId: lineage.account_id,
+        familyId: lineage.id,
+        publicClientId: clientId,
+        audience: lineage.resource.uri,
+        scope,
+        ...((jkt || value["x5t#S256"]) && { senderConstrained: true }),
+        issuedAt: iat,
+        expiresAt,
+        gty,
+        jkt,
+        "x5t#S256": value["x5t#S256"],
+      };
+      await store.saveAccessToken({
+        index,
+        accountId: payload.accountId,
+        familyId: payload.familyId,
+        payload: accessCodec.seal(payload, index),
+        expiresAt: new Date(payload.expiresAt * 1000),
+      });
+    }
+
+    private async findAccessToken(
+      id: string,
+    ): Promise<AdapterPayload | undefined> {
+      const now = new Date();
+      const store = new KyselyAccessTokenStore(transactions.current().db);
+      const record = await store.findAccessToken(accessCodec.lookup(id), now);
+      if (!record) {
+        return;
+      }
+      const payload = accessCodec.open<AccessTokenPayload>(
+        record.payload,
+        record.index,
+      );
+      const claims = readAccessTokenClaims(record, payload);
+      const lineage = await family(record.familyId);
+      const application = await client(claims.publicClientId);
+      if (
+        claims.expiresAt * 1000 <= now.getTime() ||
+        !lineage ||
+        !application ||
+        lineage.account_id !== claims.accountId ||
+        lineage.client_id !== application.state.id ||
+        lineage.resource.uri !== claims.audience
+      ) {
+        return;
+      }
+      return {
+        kind: "AccessToken",
+        jti: id,
+        iat: claims.issuedAt,
+        exp: claims.expiresAt,
+        accountId: claims.accountId,
+        clientId: claims.publicClientId,
+        grantId: claims.familyId,
+        aud: claims.audience,
+        scope: claims.scope,
+        gty: payload.gty,
+        jkt: payload.jkt,
+        "x5t#S256": payload["x5t#S256"],
+        expiresWithSession: false,
+      };
+    }
+
     private async authorizeIssuance(
       body: AdapterPayload,
       accountId: string | null,
@@ -256,6 +366,9 @@ export function createOAuthArtifacts(
     }
 
     async find(id: string): Promise<AdapterPayload | undefined> {
+      if (this.model === "AccessToken") {
+        return this.findAccessToken(id);
+      }
       if (this.model === "Client") {
         const registered = await client(id);
         if (!registered) {
@@ -275,13 +388,11 @@ export function createOAuthArtifacts(
         return;
       }
       const payload = secrets.open<AdapterPayload>(row.payload, row.id);
-      if (this.model === "AuthorizationCode" || this.model === "RefreshToken") {
+      if (grantSourceModels.has(this.model)) {
         await this.validateExchange(payload);
         if (row.account_id) {
           await transactions.current().lock(row.account_id);
         }
-      }
-      if (bearerModels.has(this.model)) {
         payload.jti = id;
       }
       if (row.consumed !== null) {
@@ -323,6 +434,9 @@ export function createOAuthArtifacts(
     }
 
     async findByUid(uid: string) {
+      if (this.model !== "Session") {
+        throw new Error("Unsupported OAuth artifact UID lookup");
+      }
       const row = await transactions
         .current()
         .db.selectFrom("iam_oauth_artifacts")
@@ -337,10 +451,13 @@ export function createOAuthArtifacts(
     }
 
     async findByUserCode() {
-      return undefined;
+      throw new Error("Unsupported OAuth artifact user-code lookup");
     }
 
     async consume(id: string) {
+      if (!grantSourceModels.has(this.model)) {
+        throw new Error("Unsupported OAuth artifact consume operation");
+      }
       const context = transactions.current();
       const row = await this.row(id);
       if (!row?.account_id || !row.family_id) {
@@ -362,6 +479,12 @@ export function createOAuthArtifacts(
 
     async destroy(id: string) {
       const { db } = transactions.current();
+      if (this.model === "AccessToken") {
+        return new KyselyAccessTokenStore(db).destroyAccessToken(
+          accessCodec.lookup(id),
+        );
+      }
+      this.assertPrivateModel();
       await db
         .deleteFrom("iam_oauth_artifacts")
         .where("model", "=", this.model)
@@ -371,6 +494,9 @@ export function createOAuthArtifacts(
 
     async revokeByGrantId(id: string) {
       // In the enabled endpoint profile only a verified spent code/refresh can invoke this hook.
+      if (this.model !== "AccessToken" && !grantSourceModels.has(this.model)) {
+        throw new Error("Unsupported OAuth artifact family revocation");
+      }
       const context = transactions.current();
       const lineage = await family(id);
       if (!lineage) {
@@ -385,6 +511,7 @@ export function createOAuthArtifacts(
     }
 
     private async row(id: string) {
+      this.assertPrivateModel();
       return transactions
         .current()
         .db.selectFrom("iam_oauth_artifacts")
@@ -394,30 +521,15 @@ export function createOAuthArtifacts(
         .where("expires_at", ">", new Date())
         .executeTakeFirst();
     }
+
+    private assertPrivateModel() {
+      if (!privateModels.has(this.model)) {
+        throw new Error("Unsupported private OAuth artifact model");
+      }
+    }
   }
 
   const adapter: AdapterConstructor = PostgresOAuthAdapter;
 
-  async function accessTokenAuthority(id: string) {
-    const token = await new PostgresOAuthAdapter("AccessToken").find(id);
-    if (!token?.grantId) {
-      return;
-    }
-    const lineage = await activeFamily(token.grantId);
-    const resource = lineage && byId.get(lineage.authority.resourceId);
-    if (
-      !lineage ||
-      !resource ||
-      token.aud !== resource.uri ||
-      token.accountId !== lineage.account_id ||
-      lineage.authority.accountId !== lineage.account_id ||
-      lineage.authority.clientId !== lineage.client_id ||
-      lineage.authority.grantId !== lineage.grant_id
-    ) {
-      return;
-    }
-    return { credential: lineage.authority, scope: oauthScope(token.scope) };
-  }
-
-  return { adapter, client, pending, capture, family, accessTokenAuthority };
+  return { adapter, client, pending, capture, family };
 }

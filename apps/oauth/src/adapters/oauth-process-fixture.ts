@@ -5,17 +5,17 @@ import {
   type IamDatabase,
   KyselyDelegatedAuthorizationAdapter,
 } from "@architecture/iam-persistence-kysely";
-import { RedisSessionAdapter } from "@architecture/iam-session-redis";
+import { RedisSessionReader } from "@architecture/iam-session-redis";
 import {
   KyselyOutboxWriterAdapter,
   type MessagingDatabase,
 } from "@architecture/messaging-persistence-kysely";
+import fastifyCookie from "@fastify/cookie";
 import Fastify from "fastify";
 import { Redis } from "ioredis";
 import { Kysely, PostgresDialect } from "kysely";
 import { Pool } from "pg";
 
-import { authPlugin } from "#app/auth";
 import type { OAuthOptions } from "#config/oauth.config";
 
 import { buildOAuthRoutes } from "./oauth.routes.js";
@@ -55,22 +55,13 @@ const store = new KyselyDelegatedAuthorizationAdapter(
     ),
 );
 const app = Fastify({ logger: false });
-await app.register(authPlugin, {
-  sessionCookieName: "sid",
-  resolveSession: {
-    execute: () =>
-      Promise.resolve({
-        success: false,
-        error: { code: "session.unauthorized" },
-      }),
-  },
-});
+await app.register(fastifyCookie);
 await app.register(
   buildOAuthRoutes(
     createOAuthProvider(
       fixture.options,
       store,
-      new RedisSessionAdapter(redis),
+      new RedisSessionReader(redis),
       fixture.resources,
     ),
   ),

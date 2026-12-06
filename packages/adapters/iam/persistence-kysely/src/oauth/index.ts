@@ -1,3 +1,7 @@
+export {
+  parseAccessTokenKeys,
+  parseOAuthIssuer,
+} from "./access-token.config.js";
 export type {
   AccessTokenAdmissionTransaction,
   AccessTokenClaims,
@@ -6,7 +10,11 @@ export type {
   AccessTokenRecord,
   ResolveAccessToken,
 } from "./access-token.contracts.js";
-export { createAccessTokenResolver, openAccessToken } from "./access-token.js";
+export {
+  createAccessTokenResolver,
+  openAccessToken,
+  readAccessTokenClaims,
+} from "./access-token.js";
 export {
   type AccessTokenCodec,
   createAccessTokenCodec,

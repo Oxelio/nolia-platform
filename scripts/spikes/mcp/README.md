@@ -1,9 +1,10 @@
 # Work #214 MCP feasibility probe
 
 This standalone probe mounts an experimental MCP route on the real API
-composition. It uses a temporary TLS identity, loopback PostgreSQL and Redis,
-and synthetic accounts and client registrations. The repo's normal API startup
-and production resource catalog remain independent of this directory.
+composition and runs the OAuth issuer in a separate process. It uses a temporary
+TLS identity, loopback PostgreSQL and Redis, and synthetic accounts and client
+registrations. The repo's normal API startup and production resource catalog
+remain independent of this directory.
 
 ## Reproduce
 

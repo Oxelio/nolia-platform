@@ -164,6 +164,8 @@ const oauth: AccessInventory = {
     // PostgreSQL SELECT FOR UPDATE requires UPDATE on at least one column.
     UPDATE: ["updated_at"],
   },
+  // The consent route labels the account after binding the first-party session.
+  iam_login_identities: { SELECT: ["user_id", "kind", "normalized_value"] },
   iam_security_config_revisions: { SELECT: configurationColumns },
   iam_delegated_clients: { SELECT: clientColumns },
   iam_delegated_grants: {

@@ -172,3 +172,16 @@ it("raises a technical error for an encrypted payload inconsistent with its row"
   await expect(f.resolve(token)).rejects.toThrow("record is inconsistent");
   expect(f.findActiveFamily).not.toHaveBeenCalled();
 });
+
+it("does not resolve a sender-constrained credential for Bearer admission", async () => {
+  const f = fixture();
+  f.findAccessToken.mockResolvedValueOnce({
+    ...f.record,
+    payload: f.codec.seal(
+      { ...f.claims, senderConstrained: true },
+      f.record.index,
+    ),
+  });
+  await expect(f.resolve(token)).resolves.toBeUndefined();
+  expect(f.findActiveFamily).not.toHaveBeenCalled();
+});

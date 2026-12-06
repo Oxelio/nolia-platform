@@ -23,7 +23,8 @@
     "prepublishOnly": "pnpm build"
   },
   "dependencies": {
-    "@architecture/iam": "workspace:*"
+    "@architecture/iam": "workspace:*",
+    "zod": "^4.4.3"
   },
   "devDependencies": {
     "@architecture/eslint-config": "workspace:*",

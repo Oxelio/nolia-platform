@@ -12,10 +12,16 @@ export function openAccessToken(
   codec: AccessTokenCodec,
   record: AccessTokenRecord,
 ): AccessTokenClaims {
-  const claims = codec.open<Partial<AccessTokenClaims> | null>(
-    record.payload,
-    record.index,
+  return readAccessTokenClaims(
+    record,
+    codec.open<Partial<AccessTokenClaims> | null>(record.payload, record.index),
   );
+}
+
+export function readAccessTokenClaims(
+  record: AccessTokenRecord,
+  claims: Partial<AccessTokenClaims> | null,
+): AccessTokenClaims {
   if (
     !claims ||
     typeof claims.accountId !== "string" ||
@@ -28,6 +34,8 @@ export function openAccessToken(
     !claims.audience ||
     typeof claims.scope !== "string" ||
     !claims.scope ||
+    (claims.senderConstrained !== undefined &&
+      claims.senderConstrained !== true) ||
     typeof claims.issuedAt !== "number" ||
     !Number.isSafeInteger(claims.issuedAt) ||
     typeof claims.expiresAt !== "number" ||
@@ -42,6 +50,7 @@ export function openAccessToken(
     publicClientId: claims.publicClientId,
     audience: claims.audience,
     scope: claims.scope,
+    ...(claims.senderConstrained && { senderConstrained: true }),
     issuedAt: claims.issuedAt,
     expiresAt: claims.expiresAt,
   };
@@ -61,7 +70,7 @@ export function createAccessTokenResolver(
     }
 
     const claims = openAccessToken(codec, record);
-    if (claims.expiresAt * 1000 <= now.getTime()) {
+    if (claims.senderConstrained || claims.expiresAt * 1000 <= now.getTime()) {
       return;
     }
     const family = await reader.findActiveFamily(record.familyId, now);
