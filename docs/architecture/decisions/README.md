@@ -62,9 +62,8 @@ IAM-owned erasure evidence for delivery eligibility.
 recipient directory queries and the original API adapter placement.
 
 [ADR-0012](0012-oauth-authorization-server-integration-and-grant-authority.md)
-records the accepted decision for an embedded OAuth protocol adapter with IAM
-as the grant authority. See the [current OAuth boundary](../overview.md#delegated-oauth-boundary)
-for the integrated implementation and activation distinction.
+records the original provider integration and IAM grant-authority decision.
+ADR-0015 updates issuer placement and credential isolation.
 
 [ADR-0013](0013-mcp-inbound-adapter-and-runtime-composition.md) records the
 accepted target for MCP adapter placement in the existing Fastify runtime.
@@ -77,9 +76,11 @@ adapter from the original ADR-0011 location to the Worker. See the
 deployment activation.
 
 [ADR-0015](0015-independent-oauth-runtime-and-credential-isolation.md) records
-the accepted target for Work #256: independent OAuth runtime, local admission
-and separate access-credential storage/key custody. It does not establish
-effective current architecture.
+the accepted structural decision for Work #256, including the independent OAuth
+runtime, local admission and separate access-credential storage and key custody.
+The [architecture overview](../overview.md#delegated-oauth-boundary) describes
+source composition. [Backend operations](../../development/backend-runtime-operations.md)
+describes deployment activation.
 
 ## Open decisions
 

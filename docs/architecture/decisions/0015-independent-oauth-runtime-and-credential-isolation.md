@@ -37,14 +37,14 @@ database privileges and cryptographic exposure in the resource host.
 
 ## Alternatives
 
-| Alternative | Benefit | Trade-off |
-| --- | --- | --- |
-| Keep the embedded issuer | No new deployment | API lifecycle and credential exposure remain coupled |
-| Extract issuer and use HTTP introspection | Private credential lookup in issuer | Network dependency for every admission; new consistency and availability boundary |
-| Extract issuer with local admission and one key ring, filtered storage | Reuses existing credential representation | Shared keys can decrypt unrelated artifacts if data isolation fails |
-| Extract issuer with local admission, separate keys and storage | Independent admission and layered isolation | New credential persistence mapping, key rotation and controlled cutover |
-| Switch to self-contained JWT access tokens | Public-key verification | Changes credential representation; current IAM and family authority still required |
-| Replace OAuth provider or adopt an identity platform | May offer different operational features | Broader integration and authority risk; outside this Work |
+| Alternative                                                            | Benefit                                     | Trade-off                                                                          |
+| ---------------------------------------------------------------------- | ------------------------------------------- | ---------------------------------------------------------------------------------- |
+| Keep the embedded issuer                                               | No new deployment                           | API lifecycle and credential exposure remain coupled                               |
+| Extract issuer and use HTTP introspection                              | Private credential lookup in issuer         | Network dependency for every admission; new consistency and availability boundary  |
+| Extract issuer with local admission and one key ring, filtered storage | Reuses existing credential representation   | Shared keys can decrypt unrelated artifacts if data isolation fails                |
+| Extract issuer with local admission, separate keys and storage         | Independent admission and layered isolation | New credential persistence mapping, key rotation and controlled cutover            |
+| Switch to self-contained JWT access tokens                             | Public-key verification                     | Changes credential representation; current IAM and family authority still required |
+| Replace OAuth provider or adopt an identity platform                   | May offer different operational features    | Broader integration and authority risk; outside this Work                          |
 
 ## Decision
 

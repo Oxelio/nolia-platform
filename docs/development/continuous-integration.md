@@ -174,6 +174,12 @@ four spike source files before exporting the combined LCOV artifact. For a local
 reproduction, follow the [spike instructions](../../scripts/spikes/delegated-authorization/README.md)
 and place its report at `coverage/delegated-authorization/lcov.info`.
 
+Primary validation builds and checks the images for API, OAuth, Worker and
+Web. The API image contents and dependency closure exclude `oidc-provider`.
+The OAuth image contains the pinned provider and the focused issuer runtime.
+It also runs the [coordinated OAuth runtime suite](testing.md#coordinated-oauth-runtime)
+against HTTPS ingress and the services using disposable configuration.
+
 Use this order for local coverage validation:
 
 ```bash

@@ -108,6 +108,37 @@ jobs:
             }
           '
 
+      - name: Verify API and OAuth production image isolation
+        shell: bash
+        run: |
+          docker build --file apps/api/Dockerfile --tag architecture-web-api:validation .
+          docker build --file apps/oauth/Dockerfile --tag architecture-web-oauth:validation .
+          docker run --rm --network none architecture-web-api:validation --eval '
+            const assert = require("node:assert/strict");
+            const fs = require("node:fs");
+            assert.notEqual(process.getuid(), 0);
+            assert.ok(fs.existsSync("dist/main.mjs"));
+            assert.ok(fs.existsSync("dist/scripts/migrate-up.mjs"));
+            const packages = fs.readdirSync("node_modules/.pnpm");
+            assert.ok(!packages.some(name => name.startsWith("oidc-provider@")));
+          '
+          docker run --rm --network none architecture-web-oauth:validation --eval '
+            const assert = require("node:assert/strict");
+            const fs = require("node:fs");
+            assert.notEqual(process.getuid(), 0);
+            assert.ok(fs.existsSync("dist/main.mjs"));
+            for (const name of ["oidc-provider", "ioredis", "pg", "fastify"]) {
+              assert.doesNotThrow(() => require.resolve(name), name);
+            }
+            const packages = fs.readdirSync("node_modules/.pnpm");
+            for (const prefix of ["@modelcontextprotocol+", "@architecture+iam-email-", "@architecture+iam-password-"]) {
+              assert.ok(!packages.some(name => name.startsWith(prefix)), prefix);
+            }
+          '
+
+      - name: Verify coordinated OAuth runtime and HTTPS ingress recovery
+        run: pnpm ci:test:oauth-runtime
+
       - name: Preview release version without publishing
         run: pnpm release:plan
 

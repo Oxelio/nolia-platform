@@ -52,13 +52,13 @@ legacy artifact key readers, alternative storage, or compatibility aliases.
 
 ## 2. Responsibilities and dependency boundaries
 
-| Responsibility | API | OAuth | Worker |
-| --- | --- | --- | --- |
-| First-party auth, sessions, IAM administration and connected apps | Host | — | — |
-| OAuth protocol, consent bridge, issuance/refresh, purge | — | Host | — |
-| MCP routes, metadata, tool mapping and final local admission | Host | — | — |
-| Direct security audit acceptance and transactional facts | Producer | Producer | — |
-| Outbox consumption and existing background processing | — | — | Host |
+| Responsibility                                                    | API      | OAuth    | Worker |
+| ----------------------------------------------------------------- | -------- | -------- | ------ |
+| First-party auth, sessions, IAM administration and connected apps | Host     | —        | —      |
+| OAuth protocol, consent bridge, issuance/refresh, purge           | —        | Host     | —      |
+| MCP routes, metadata, tool mapping and final local admission      | Host     | —        | —      |
+| Direct security audit acceptance and transactional facts          | Producer | Producer | —      |
+| Outbox consumption and existing background processing             | —        | —        | Host   |
 
 IAM owns grants and current authority; protocol records are subordinate.
 No aggregate, domain model, event topic or new bounded context is needed.
@@ -88,9 +88,9 @@ first-party HTTP auth middleware merely to get the cookie name.
 ## 3. Application and transaction contracts
 
 Reuse IAM `DelegatedAuthorization`, existing reader/writer,
-`DelegatedCredentialAuthority` and `DelegatedAdmissionOutput`. The current
-[admission adapter](../../apps/api/src/adapters/iam/oauth-admission.ts)
-already distinguishes expected denial from exceptions; preserve that.
+`DelegatedCredentialAuthority` and `DelegatedAdmissionOutput`. Preserve the
+distinction between expected denial and exceptions in the
+[admission adapter](../../packages/adapters/iam/persistence-kysely/src/oauth/resource-admission.ts).
 Split the issuer's request-local context from admission. The latter uses
 explicit transaction-bound reader and access-token lookup, with no
 session repository, provider object, or writable protocol context.
@@ -206,15 +206,15 @@ command. OAuth runtime never applies DDL, prepares IAM or uses owner
 credentials. The API preparation image may remain the orchestrator
 of this separate command.
 
-| Data/capability | API after extraction | OAuth |
-| --- | --- | --- |
-| Access-token table | Necessary SELECT only | Necessary lifecycle |
-| Private artifacts and pending interactions | None | Necessary lifecycle |
-| Family lineage | Necessary SELECT only | Necessary lifecycle |
-| Account state | Existing API access | Necessary read and lock only |
-| Client policy / grants / epochs | Existing API access | Read policy/epochs and grant finalization writes only |
-| Published security policy / Outbox | Existing API access | Required policy read and bounded fact append |
-| MFA, password, recovery, exports, notifications | Existing API access | None |
+| Data/capability                                 | API after extraction  | OAuth                                                 |
+| ----------------------------------------------- | --------------------- | ----------------------------------------------------- |
+| Access-token table                              | Necessary SELECT only | Necessary lifecycle                                   |
+| Private artifacts and pending interactions      | None                  | Necessary lifecycle                                   |
+| Family lineage                                  | Necessary SELECT only | Necessary lifecycle                                   |
+| Account state                                   | Existing API access   | Necessary read and lock only                          |
+| Client policy / grants / epochs                 | Existing API access   | Read policy/epochs and grant finalization writes only |
+| Published security policy / Outbox              | Existing API access   | Required policy read and bounded fact append          |
+| MFA, password, recovery, exports, notifications | Existing API access   | None                                                  |
 
 Worker permissions remain unchanged. Actual SQL-derived column and
 operation inventory is part of implementation: use the existing
@@ -273,13 +273,13 @@ Do not add a generic scheduler or new business health API.
 Account for aggregate PostgreSQL connection budgets across preparation,
 API, Worker and OAuth; verify resource use under representative load.
 
-| Condition | Required result |
-| --- | --- |
-| API stopped, OAuth and required services healthy | Exchange and refresh succeed; new sign-in unavailable |
-| OAuth stopped, API and PostgreSQL healthy | Existing-token MCP admission remains correct |
-| Session store unavailable | Interactive authorization fails closed; no session reads for token exchange or existing-token admission |
-| PostgreSQL unavailable | Issuance/admission fail closed, no false business denial or successful credentials |
-| Worker stopped | Committed durable facts retained for later consumption |
+| Condition                                        | Required result                                                                                         |
+| ------------------------------------------------ | ------------------------------------------------------------------------------------------------------- |
+| API stopped, OAuth and required services healthy | Exchange and refresh succeed; new sign-in unavailable                                                   |
+| OAuth stopped, API and PostgreSQL healthy        | Existing-token MCP admission remains correct                                                            |
+| Session store unavailable                        | Interactive authorization fails closed; no session reads for token exchange or existing-token admission |
+| PostgreSQL unavailable                           | Issuance/admission fail closed, no false business denial or successful credentials                      |
+| Worker stopped                                   | Committed durable facts retained for later consumption                                                  |
 
 Cold startup without Redis is not a newly approved service guarantee;
 avoid gratuitous session-store coupling and report actual startup
@@ -334,16 +334,16 @@ Docker/Compose, validation/release tooling, harnesses and stale
 callers. Bind evidence to exact candidate SHA and run IDs.
 Required real DB cases must not be skipped.
 
-| Boundary | Required evidence |
-| --- | --- |
-| Codec and persistence | Distinct rings, independent rotation, wrong-key rejection, no cross-model lookup, expiry, tamper, lineage and real provider callback mapping |
-| IAM authority | Existing partial consent, permission withdrawal/regrant, disablement, account security transitions, revocation ordering and no scope revival |
-| Protocol transaction | Real code exchange and refresh; atomic successors, concurrent redeem/replay across issuer processes, commit failure/socket loss, no success before commit |
-| Admission | Local resolution without provider, wrong audience/account/family/grant, stale permission, technical failure classification, final operation admission and advisory permission |
-| Privileges and privacy | Real restricted logins, negative reads/writes/private keys, no DDL, cascade erasure, safe audit, redacted sentinel/logs and no secrets in API image/config |
-| Lifecycle and ingress | Fresh and existing preparation, independent cold start/stop/restart, API-stop token paths, OAuth-stop MCP, Redis and DB failure, bounded cleanup/shutdown, stable HTTPS/discovery/consent |
-| Cutover | Populated synthetic baseline, reject unapproved reset, preserve unrelated rows, old credentials fail, new consent/exchange, rehearsal of recovery boundary |
-| Public compatibility | Existing Web consent/session continuation, MCP text/interactive behavior, browser regression, API contract and OAuth client interoperability within current profile |
+| Boundary               | Required evidence                                                                                                                                                                         |
+| ---------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Codec and persistence  | Distinct rings, independent rotation, wrong-key rejection, no cross-model lookup, expiry, tamper, lineage and real provider callback mapping                                              |
+| IAM authority          | Existing partial consent, permission withdrawal/regrant, disablement, account security transitions, revocation ordering and no scope revival                                              |
+| Protocol transaction   | Real code exchange and refresh; atomic successors, concurrent redeem/replay across issuer processes, commit failure/socket loss, no success before commit                                 |
+| Admission              | Local resolution without provider, wrong audience/account/family/grant, stale permission, technical failure classification, final operation admission and advisory permission             |
+| Privileges and privacy | Real restricted logins, negative reads/writes/private keys, no DDL, cascade erasure, safe audit, redacted sentinel/logs and no secrets in API image/config                                |
+| Lifecycle and ingress  | Fresh and existing preparation, independent cold start/stop/restart, API-stop token paths, OAuth-stop MCP, Redis and DB failure, bounded cleanup/shutdown, stable HTTPS/discovery/consent |
+| Cutover                | Populated synthetic baseline, reject unapproved reset, preserve unrelated rows, old credentials fail, new consent/exchange, rehearsal of recovery boundary                                |
+| Public compatibility   | Existing Web consent/session continuation, MCP text/interactive behavior, browser regression, API contract and OAuth client interoperability within current profile                       |
 
 Reuse existing tests at their owning boundaries and extend cross-process
 cases rather than duplicating entire suites. Run root build, typechecks,

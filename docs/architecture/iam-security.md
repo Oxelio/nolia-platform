@@ -57,13 +57,17 @@ administrator and session. The connected-application read joins the account's
 current grants with client identity in one bounded read. Its projection uses
 the public application ID, the display name and explicit active status.
 
-The embedded [OAuth adapter](../../apps/api/src/adapters/iam/oauth-provider.ts)
+The [OAuth adapter](../../apps/oauth/src/adapters/oauth-provider.ts)
 supports public clients with exact registered redirect URIs, Authorization Code
 with PKCE S256 and rotating refresh credentials. Consent binds a one-use
 interaction to the account, exact current first-party session, client revision
 and IAM freshness state. The credential family records the grant, resource and
-approved permission generations. Provider credentials are opaque. The adapter
-uses keyed lookup digests and encrypts persisted provider payloads.
+approved permission generations. Provider credentials are opaque. Access-token
+payloads have a dedicated table, HMAC indices and authenticated encryption.
+Issuer-private artifacts use an independent key ring and separate persistence.
+The API holds the access-token ring and reads the access-token records and
+family lineage needed for local MCP admission. Only the issuer holds the
+private artifact, binding, cookie and signing keys.
 
 The authorization endpoint ignores unsupported query parameters, including
 repetitions, and treats a single empty value as omitted. Recognized parameters
@@ -78,8 +82,10 @@ fence. The protocol adapter passes transaction-bound IAM readers and writers
 to the authority. Consent finalization, provider artifact writes, code
 consumption and refresh rotation release their successful responses after
 commit. A timeout or unavailable dependency fails closed. Final operation
-admission checks the audience, token scope and current IAM entitlement for
-the requested resource and permission.
+admission uses a transaction-bound access-token lookup in the API and checks
+active family lineage, audience, token scope and current IAM entitlement for
+the requested resource and permission. Credentials carrying a sender constraint
+are ineligible for the MCP Bearer admission path.
 
 Account and client invalidation take effect when their authoritative
 transaction commits. Permission generations let unaffected permissions remain
@@ -107,8 +113,10 @@ archive.
 Deletion requests serialize the last-administrator check, enter the domain's pending-deletion state, invalidate tokens and increment the session version. Cancellation rechecks expiry and consumption inside its transaction and restores the previous status without restoring sessions. Final deletion rechecks due state and legal hold under lock. The same transaction appends the final deletion fact and records IAM's pseudonymous [erasure witness](decisions/0010-iam-erasure-evidence.md). Audit cleanup happens asynchronously and idempotently after commit, preserving unrelated evidence and protecting against delayed facts. Notifications consults IAM's committed eligibility decision for each new affected-user attempt. IAM deletion progresses independently of Notifications and providers.
 
 Final account erasure also removes account-linked grants, freshness state,
-pending OAuth interactions, credential families, provider artifacts, client
-confirmation attempts and exports in the account deletion transaction.
+pending OAuth interactions, credential families, access tokens, private
+artifacts, client confirmation attempts and exports in the account deletion
+transaction. Foreign-key cascades enforce credential erasure while API
+has no direct access to private artifacts or pending interactions.
 
 ## Events and partial failures
 

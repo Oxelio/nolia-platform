@@ -16,35 +16,42 @@ From the repository root, install the locked dependencies with
 docker compose up --build
 ```
 
-Compose runs the PostgreSQL preparation service before starting either
-backend process. The API and Worker use separate restricted database
-logins. Both check schema, published policy and privileges before starting.
+Compose runs the PostgreSQL preparation service before starting the API,
+OAuth and Worker. Each backend uses a separate restricted database login
+and checks schema, published policy and privileges before starting.
 See the [backend operations guide](backend-runtime-operations.md) when
 upgrading a database that contains existing data.
 
 The Web runs on `http://localhost:5173`, the API on `http://localhost:3000`,
 Swagger UI on `http://localhost:3000/docs` and Mailpit on
-`http://localhost:8025`. The Worker runs without a published port.
+`http://localhost:8025`. The Worker has no HTTP listener. The OAuth service
+listens on the Compose network, where Web ingress can reach it. The default
+stack starts with delegated authorization disabled. See the
+[backend operations guide](backend-runtime-operations.md#oauth-configuration-and-rotation)
+for the HTTPS configuration.
 
 ## Run the application processes locally
 
-1. Copy the API, preparation and Worker examples to
-   `apps/api/.env`, `apps/api/.env.preparation` and `apps/worker/.env`,
-   respectively. The database and login values in these examples match the
-   local Compose fixture. Use deployment-managed values outside local
-   development.
+1. Copy each example to `.env` in the same directory for the
+   [API](../../apps/api/.env.example), [OAuth](../../apps/oauth/.env.example)
+   and [Worker](../../apps/worker/.env.example). Copy the
+   [preparation example](../../apps/api/.env.preparation.example) to
+   `.env.preparation` in the API directory. The database and login values
+   match the local Compose fixture. Use deployment-managed values outside
+   local development.
 2. Run `docker compose up -d --wait postgres redis mailpit`.
 3. Run `pnpm build`, then `pnpm migrate:up` from the repository root.
-4. Run `pnpm dev:api`, `pnpm dev:worker` and `pnpm dev:web` in separate
-   terminals. Restart the affected process after rebuilding a workspace
-   library consumed from its compiled exports.
+4. Run `pnpm dev:api`, `pnpm dev:oauth`, `pnpm dev:worker` and `pnpm dev:web`
+   in separate terminals. Restart the affected process after rebuilding a
+   workspace library consumed from its compiled exports.
 
 Stop the corresponding Compose application services before running their
 local equivalents. Keep the PostgreSQL, Redis and Mailpit services
 available to the processes that use them.
 
-The API owns the Web origin, cookie/proxy settings, direct IAM mail URLs
-and its OAuth/MCP configuration. Supply a random `SECURITY_ENCRYPTION_KEY`
+The API owns the Web origin, cookie/proxy settings and direct IAM mail URLs.
+API and OAuth share issuer, access-token and MCP configuration where enabled.
+Keep issuer-private configuration in OAuth. Supply a random `SECURITY_ENCRYPTION_KEY`
 of at least 32 characters. Rotating that key requires a controlled migration
 of existing MFA secrets. The web client defaults to
 `http://localhost:3000/v1`. Set `VITE_API_BASE_URL` to override it.
@@ -69,8 +76,8 @@ and preserves existing policy, queue and account state. See
 
 ## Entry points
 
-- API and Worker processes start at
-  [API main](../../apps/api/src/main.ts) and
+- Backend processes start at
+  [API main](../../apps/api/src/main.ts), [OAuth main](../../apps/oauth/src/main.ts) and
   [Worker main](../../apps/worker/src/main.ts).
 - Database preparation starts at
   [migrate-up](../../apps/api/src/scripts/migrate-up.ts).

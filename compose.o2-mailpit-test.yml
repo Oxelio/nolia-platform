@@ -72,6 +72,8 @@ services:
       API_DATABASE_PASSWORD: synthetic-api-password
       WORKER_DATABASE_USER: iam_test_worker
       WORKER_DATABASE_PASSWORD: synthetic-worker-password
+      OAUTH_DATABASE_USER: iam_test_oauth
+      OAUTH_DATABASE_PASSWORD: synthetic-oauth-password
 
   api:
     <<: *api-fixture
