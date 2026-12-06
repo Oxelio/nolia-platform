@@ -8,6 +8,10 @@
 
 **Domain:** API composition and delegated account access
 
+For source trees containing Work #256, [ADR-0015](0015-independent-oauth-runtime-and-credential-isolation.md)
+owns the issuer placement and provider-independent admission path. MCP
+continues to use the API placement established here.
+
 ## Context
 
 [Work #214](https://github.com/Oxelio/architecture-web/issues/214) has an

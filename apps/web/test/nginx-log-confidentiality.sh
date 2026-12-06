@@ -5,11 +5,13 @@ set -Eeuo pipefail
 image="$1"
 network="http-log-canary-network-$$"
 api="http-log-canary-api-$$"
+oauth="http-log-canary-oauth-$$"
+replacement="http-log-canary-oauth-replacement-$$"
 web="http-log-canary-web-$$"
 scratch="$(mktemp -d)"
 
 cleanup() {
-  docker rm -f "$web" "$api" >/dev/null 2>&1 || true
+  docker rm -f "$web" "$api" "$oauth" "$replacement" >/dev/null 2>&1 || true
   docker network rm "$network" >/dev/null 2>&1 || true
   rm -rf "$scratch"
 }
@@ -17,19 +19,72 @@ trap cleanup EXIT
 diagnose_failure() {
   local exit_code="$?"
   printf 'Nginx smoke aborted at line %s, exit code %s\n' "${BASH_LINENO[0]}" "$exit_code" >&2
-  docker inspect --format '{{.Name}} running={{.State.Running}} exit={{.State.ExitCode}} oom={{.State.OOMKilled}}' "$api" "$web" >&2 || true
+  docker inspect --format '{{.Name}} running={{.State.Running}} exit={{.State.ExitCode}} oom={{.State.OOMKilled}}' "$api" "$oauth" "$replacement" "$web" >&2 || true
 }
 trap diagnose_failure ERR
 
-echo "Nginx smoke: create isolated network and upstream"
+echo "Nginx smoke: start Web on an isolated network with both upstreams absent"
 docker network create "$network" >/dev/null
-
-# Use the built image to host a deliberately minimal, non-logging mock upstream.
-docker run --detach --name "$api" --network "$network" --network-alias api --entrypoint sh "$image" \
-  -c 'printf "pid /tmp/mock-nginx.pid;\nerror_log /dev/null crit;\nevents {}\nhttp { access_log off; server { listen 3000; location = /api/health { return 204; } location = /v1/iam/me { return 401; } location ~ ^/oauth/consent/[a-zA-Z0-9_-]+/decision$ { return 204; } location = /mcp { return 204; } location = /.well-known/oauth-protected-resource/mcp { return 204; } location /api/ { return 404; } } }\n" >/tmp/mock-nginx.conf; nginx -c /tmp/mock-nginx.conf; while :; do sleep 3600; done' \
-  >/dev/null
 docker run --detach --name "$web" --network "$network" \
   --publish 127.0.0.1::8080 "$image" >/dev/null
+
+start_mock() {
+  local name="$1" alias="$2" config
+  config="$(cat)"
+  docker run --detach --name "$name" --network "$network" \
+    --network-alias "$alias" --entrypoint sh "$image" \
+    -c 'printf "%s\n" "$1" > /tmp/mock-nginx.conf; nginx -c /tmp/mock-nginx.conf && exec sleep 3600' \
+    sh "$config" >/dev/null
+}
+
+start_api() {
+  start_mock "$api" api <<'NGINX'
+pid /tmp/mock-nginx.pid;
+error_log /dev/null crit;
+events {}
+http {
+    access_log off;
+    server {
+        listen 3000;
+        location = /api/health { return 204; }
+        location = /v1/iam/me { return 401; }
+        location = /mcp {
+            if ($http_host != "issuer.example.test:8443") { return 412; }
+            if ($http_x_forwarded_proto != "http") { return 412; }
+            return 204;
+        }
+        location = /.well-known/oauth-protected-resource/mcp { return 204; }
+        location / { return 404; }
+    }
+}
+NGINX
+}
+
+start_oauth() {
+  local name="$1"
+  start_mock "$name" oauth <<'NGINX'
+pid /tmp/mock-nginx.pid;
+error_log /dev/null crit;
+events {}
+http {
+    access_log off;
+    server {
+        listen 3001;
+        if ($http_host != "issuer.example.test:8443") { return 412; }
+        if ($http_x_forwarded_proto != "http") { return 412; }
+        location = /.well-known/oauth-authorization-server { return 204; }
+        location = /auth { return 204; }
+        location ~ ^/auth/[a-zA-Z0-9_-]+$ { return 204; }
+        location = /token {
+            if ($request_method != POST) { return 405; }
+            return 204;
+        }
+        location ~ ^/oauth/consent/[a-zA-Z0-9_-]+/decision$ { return 204; }
+        location / { return 404; }
+    }
+}
+NGINX
+}
 
 echo "Nginx smoke: validate config and output sinks"
 docker exec "$web" nginx -t >"$scratch/config-test.stdout" 2>"$scratch/config-test.stderr"
@@ -39,24 +94,37 @@ docker exec "$web" sh -c \
 port="$(docker port "$web" 8080/tcp | head -n1 | awk -F: '{print $NF}')"
 base="http://127.0.0.1:$port"
 canary="SYNTHETIC_NGINX_CANARY_145"
-for _ in $(seq 1 50); do
-  if curl --silent --max-time 2 --connect-timeout 1 --output /dev/null "$base/"; then
-    break
-  fi
-  sleep 0.2
-done
+
+request_status() {
+  local path="$1"
+  shift
+  curl --silent --path-as-is --max-time 5 --connect-timeout 2 \
+    --output /dev/null --write-out '%{http_code}' \
+    --header "Host: issuer.example.test:8443" \
+    --header "X-Forwarded-Proto: https" \
+    --header "Authorization: Bearer $canary" \
+    --header "Cookie: session=$canary" "$@" "$base$path" 2>"$scratch/curl.stderr"
+}
+
+wait_for_status() {
+  local expected="$1" path="$2" deadline=$((SECONDS + 12))
+  while (( SECONDS < deadline )); do
+    if [[ "$(request_status "$path")" == "$expected" ]]; then
+      return 0
+    fi
+    sleep 0.2
+  done
+  printf 'Nginx smoke: backend failed to reach HTTP %s\n' "$expected" >&2
+  return 1
+}
 
 probe_index=0
 check() {
   probe_index=$((probe_index + 1))
   printf 'Nginx smoke: probe %s\n' "$probe_index"
-  local expected="$1"
-  local path="$2"
-  local status
-  if ! status="$(curl --silent --path-as-is --max-time 5 --connect-timeout 2 \
-    --output /dev/null --write-out '%{http_code}' \
-    --header "Authorization: Bearer $canary" \
-    --header "Cookie: session=$canary" "$base$path" 2>"$scratch/curl.stderr")"; then
+  local expected="$1" path="$2" status
+  shift 2
+  if ! status="$(request_status "$path" "$@")"; then
     printf "Nginx smoke: probe %s connection failed or timed out\n" "$probe_index" >&2
     return 1
   fi
@@ -65,6 +133,16 @@ check() {
     exit 1
   fi
 }
+
+discovery="/.well-known/oauth-authorization-server"
+wait_for_status 200 "/"
+check 502 "/api/health?token=$canary"
+check 502 "$discovery"
+start_api
+wait_for_status 204 "/api/health"
+check 502 "$discovery"
+start_oauth "$oauth"
+wait_for_status 204 "$discovery"
 
 echo "Nginx smoke: exercise ordinary and upstream HTTP requests"
 check 200 "/verify?token=$canary"
@@ -76,26 +154,37 @@ check 200 "/assets/missing-$canary.js?token=$canary"
 check 204 "/api/health?token=$canary"
 # The API status distinguishes this path from the SPA fallback.
 check 401 "/v1/iam/me?token=$canary"
-check 200 "/oauth/consent/$canary"
+check 200 "/oauth/consent/$canary" --dump-header "$scratch/consent.headers"
+grep --ignore-case --quiet '^Cache-Control: no-store' "$scratch/consent.headers"
+grep --ignore-case --quiet '^Referrer-Policy: no-referrer' "$scratch/consent.headers"
+check 204 "$discovery"
+check 204 "/auth?state=$canary"
+check 204 "/auth/$canary"
 check 204 "/oauth/consent/$canary/decision"
+check 204 "/oauth/consent/$canary/decision" --data "consent=$canary"
+check 204 "/token" --data "code=$canary"
+check 200 "/token/$canary"
 check 204 "/mcp?token=$canary"
 check 204 "/.well-known/oauth-protected-resource/mcp"
 check 200 "/mcp/$canary"
 # POST payloads are visible to the proxy but must not enter its access/error logs.
-post_status="$(curl --silent --max-time 5 --connect-timeout 2 \
-  --output /dev/null --write-out '%{http_code}' \
-  --header "Content-Type: application/x-www-form-urlencoded" \
-  --data "password=$canary" "$base/api/health?token=$canary")"
-if [[ "$post_status" != "204" ]]; then
-  echo "Nginx smoke: POST body proxy probe did not return 204" >&2
-  exit 1
-fi
+check 204 "/api/health?token=$canary" --data "password=$canary"
 check 404 "/api/missing/$canary?token=$canary"
-# Keep Docker DNS/IP live while terminating the upstream listener, to obtain
-# deterministic ECONNREFUSED instead of waiting for dropped SYN packets.
+
+echo "Nginx smoke: isolate upstream outages and recover after DNS replacement"
+docker exec "$oauth" sh -c 'kill -TERM "$(cat /tmp/mock-nginx.pid)"'
+wait_for_status 502 "$discovery"
+check 204 "/mcp"
+check 200 "/"
+# Create the replacement before removing the old container so it gets a different IP.
+start_oauth "$replacement"
+docker rm -f "$oauth" >/dev/null
+wait_for_status 204 "$discovery"
+check 204 "/auth"
 docker exec "$api" sh -c 'kill -TERM "$(cat /tmp/mock-nginx.pid)"'
-sleep 0.2
-check 502 "/api/health?token=$canary"
+wait_for_status 502 "/api/health?token=$canary"
+check 204 "$discovery"
+check 200 "/"
 
 echo "Nginx smoke: exercise malformed early-parser requests"
 # Raw TCP deliberately reaches Nginx's early HTTP parser rather than curl's parser.

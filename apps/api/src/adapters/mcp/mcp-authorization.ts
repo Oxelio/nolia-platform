@@ -2,10 +2,9 @@ import {
   DelegatedAdmissionErrors,
   type DelegatedAdmissionOutput,
 } from "@architecture/iam/application";
+import { mcpBootstrapPermission } from "@architecture/mcp-resource";
 
 import { mcpMetadataPath, type McpOptions } from "#config/mcp.config";
-
-import { mcpBootstrapPermission } from "./mcp-resource.js";
 
 export type McpAdmit = (input: {
   readonly token: string | undefined;

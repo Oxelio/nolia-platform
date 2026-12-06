@@ -193,12 +193,15 @@ describe("release source pipeline", () => {
     const manifests = workspaceManifests(
       resolve(import.meta.dirname, "../../../../.."),
     );
-    expect(manifests).toHaveLength(27);
+    expect(manifests).toHaveLength(30);
     expect(manifests).toEqual(
       expect.arrayContaining([
         "packages/adapters/audit/sha256/package.json",
         "packages/shared/node-runtime/package.json",
         "packages/shared/postgres-runtime/package.json",
+        "packages/adapters/iam/audit-bridge/package.json",
+        "packages/adapters/mcp/resource/package.json",
+        "apps/oauth/package.json",
         "apps/worker/package.json",
       ]),
     );

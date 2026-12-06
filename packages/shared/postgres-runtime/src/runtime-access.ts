@@ -1,6 +1,7 @@
 import type { RuntimeDatabase } from "./database.js";
 
-export type RuntimeKind = "api" | "worker";
+export const runtimeKinds = ["api", "worker", "oauth"] as const;
+export type RuntimeKind = (typeof runtimeKinds)[number];
 
 export const tablePrivileges = [
   "SELECT",
@@ -48,6 +49,80 @@ const outboxColumns = [
   "last_error",
 ] as const;
 
+const configurationColumns = [
+  "representation_version",
+  "comparison_data",
+  "justification",
+  "origin",
+  "restored_from_revision_id",
+  "id",
+  "version",
+  "status",
+  "values",
+  "created_by",
+  "created_at",
+  "published_at",
+  "previous_revision_id",
+] as const;
+
+const clientColumns = [
+  "id",
+  "public_id",
+  "display_name",
+  "redirect_uris",
+  "enabled",
+  "revision",
+  "policies",
+] as const;
+
+const grantCreationColumns = [
+  "id",
+  "account_id",
+  "client_id",
+  "resource_id",
+  "authorized_at",
+  "permissions",
+] as const;
+
+const familyCreationColumns = [
+  "id",
+  "account_id",
+  "client_id",
+  "grant_id",
+  "authority",
+  "expires_at",
+] as const;
+const familyColumns = [...familyCreationColumns, "revoked"] as const;
+
+const pendingCreationColumns = [
+  "id",
+  "client_id",
+  "client_revision",
+  "account_id",
+  "binding",
+  "consent",
+  "expires_at",
+] as const;
+
+const artifactColumns = [
+  "model",
+  "id",
+  "uid",
+  "account_id",
+  "family_id",
+  "payload",
+  "consumed",
+  "expires_at",
+] as const;
+
+const accessTokenColumns = [
+  "id",
+  "account_id",
+  "family_id",
+  "payload",
+  "expires_at",
+] as const;
+
 const api: AccessInventory = {
   iam_users: lifecycle,
   iam_login_identities: writes,
@@ -70,9 +145,8 @@ const api: AccessInventory = {
   iam_delegated_grants: writes,
   iam_delegated_account_epochs: writes,
   iam_delegated_tuple_epochs: writes,
-  iam_oauth_families: lifecycle,
-  iam_oauth_artifacts: lifecycle,
-  iam_oauth_pending: lifecycle,
+  iam_oauth_families: { SELECT: familyColumns },
+  iam_oauth_access_tokens: { SELECT: accessTokenColumns },
   messaging_outbox: {
     SELECT: ["id"],
     INSERT: outboxColumns,
@@ -81,6 +155,56 @@ const api: AccessInventory = {
   audit_deleted_subjects: { SELECT: ["expires_at"], DELETE: true },
   notifications: { SELECT: true, UPDATE: ["read_at"] },
   notification_preferences: writes,
+  [migrationTable]: { SELECT: ["name"] },
+};
+
+const oauth: AccessInventory = {
+  iam_users: {
+    SELECT: ["id", "status", "session_version"],
+    // PostgreSQL SELECT FOR UPDATE requires UPDATE on at least one column.
+    UPDATE: ["updated_at"],
+  },
+  // The consent route labels the account after binding the first-party session.
+  iam_login_identities: { SELECT: ["user_id", "kind", "normalized_value"] },
+  iam_security_config_revisions: { SELECT: configurationColumns },
+  iam_delegated_clients: { SELECT: clientColumns },
+  iam_delegated_grants: {
+    SELECT: [...grantCreationColumns, "revoked_at"],
+    INSERT: grantCreationColumns,
+    UPDATE: ["permissions"],
+  },
+  iam_delegated_account_epochs: { SELECT: ["account_id", "epoch"] },
+  iam_delegated_tuple_epochs: {
+    SELECT: ["account_id", "client_id", "resource_id", "epoch"],
+  },
+  iam_oauth_families: {
+    SELECT: familyColumns,
+    INSERT: familyCreationColumns,
+    UPDATE: ["revoked"],
+    DELETE: true,
+  },
+  iam_oauth_artifacts: {
+    SELECT: artifactColumns,
+    INSERT: artifactColumns,
+    UPDATE: ["uid", "account_id", "payload", "consumed", "expires_at"],
+    DELETE: true,
+  },
+  iam_oauth_pending: {
+    SELECT: [...pendingCreationColumns, "decided"],
+    INSERT: pendingCreationColumns,
+    UPDATE: ["account_id", "binding", "consent", "decided"],
+    DELETE: true,
+  },
+  iam_oauth_access_tokens: {
+    SELECT: accessTokenColumns,
+    INSERT: accessTokenColumns,
+    UPDATE: ["payload", "expires_at"],
+    DELETE: true,
+  },
+  messaging_outbox: {
+    SELECT: ["id"],
+    INSERT: outboxColumns,
+  },
   [migrationTable]: { SELECT: ["name"] },
 };
 
@@ -209,21 +333,7 @@ export const requiredRuntimeColumns: Readonly<
     "consumed_at",
     "created_at",
   ],
-  iam_security_config_revisions: [
-    "representation_version",
-    "comparison_data",
-    "justification",
-    "origin",
-    "restored_from_revision_id",
-    "id",
-    "version",
-    "status",
-    "values",
-    "created_by",
-    "created_at",
-    "published_at",
-    "previous_revision_id",
-  ],
+  iam_security_config_revisions: configurationColumns,
   iam_critical_configuration_attempts: ["user_id", "timestamps"],
   iam_critical_client_attempts: ["user_id", "timestamps"],
   iam_account_exports: [
@@ -248,24 +358,8 @@ export const requiredRuntimeColumns: Readonly<
     "executed_at",
     "legal_hold_reason",
   ],
-  iam_delegated_clients: [
-    "id",
-    "public_id",
-    "display_name",
-    "redirect_uris",
-    "enabled",
-    "revision",
-    "policies",
-  ],
-  iam_delegated_grants: [
-    "id",
-    "account_id",
-    "client_id",
-    "resource_id",
-    "authorized_at",
-    "revoked_at",
-    "permissions",
-  ],
+  iam_delegated_clients: clientColumns,
+  iam_delegated_grants: [...grantCreationColumns, "revoked_at"],
   iam_delegated_account_epochs: ["account_id", "epoch"],
   iam_delegated_tuple_epochs: [
     "account_id",
@@ -273,35 +367,10 @@ export const requiredRuntimeColumns: Readonly<
     "resource_id",
     "epoch",
   ],
-  iam_oauth_families: [
-    "id",
-    "account_id",
-    "client_id",
-    "grant_id",
-    "authority",
-    "expires_at",
-    "revoked",
-  ],
-  iam_oauth_artifacts: [
-    "model",
-    "id",
-    "uid",
-    "account_id",
-    "family_id",
-    "payload",
-    "consumed",
-    "expires_at",
-  ],
-  iam_oauth_pending: [
-    "id",
-    "client_id",
-    "client_revision",
-    "account_id",
-    "binding",
-    "consent",
-    "expires_at",
-    "decided",
-  ],
+  iam_oauth_families: familyColumns,
+  iam_oauth_artifacts: artifactColumns,
+  iam_oauth_pending: [...pendingCreationColumns, "decided"],
+  iam_oauth_access_tokens: accessTokenColumns,
   messaging_outbox: outboxColumns,
   notification_preferences: ["user_id", "channel", "enabled", "updated_at"],
   notifications: notificationColumns,
@@ -374,4 +443,5 @@ const worker: AccessInventory = {
 export const runtimeAccess: Record<RuntimeKind, AccessInventory> = {
   api,
   worker,
+  oauth,
 };

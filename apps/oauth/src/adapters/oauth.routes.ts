@@ -5,20 +5,13 @@ import type {
   PreparedConsent,
   SecurityEventRecorder,
 } from "@architecture/iam/application";
+import { SESSION_COOKIE_NAME } from "@architecture/iam-session-redis";
 import type { FastifyPluginAsync, FastifyRequest } from "fastify";
 import { errors } from "oidc-provider";
 import { z } from "zod";
 
-import { SESSION_COOKIE_NAME } from "#app/auth";
-
 import { type OAuthProvider, oauthRequestBudget } from "./oauth-provider.js";
 import type { OAuthTransaction } from "./oauth-transaction.js";
-
-declare module "fastify" {
-  interface FastifyContextConfig {
-    cors?: boolean;
-  }
-}
 
 const identifier = /^[A-Za-z0-9_-]{16,128}$/u;
 const codeChallenge = /^[A-Za-z0-9_-]{43}$/u;
@@ -332,7 +325,6 @@ export function buildOAuthRoutes(
     });
 
     const options = {
-      config: { cors: false },
       exposeHeadRoute: false,
     } as const;
     app.get("/.well-known/oauth-authorization-server", options, () => ({
@@ -351,14 +343,13 @@ export function buildOAuthRoutes(
     };
     app.get("/auth", options, unavailable);
     app.get("/auth/:uid", options, unavailable);
-    app.post("/token", { config: options.config }, unavailable);
+    app.post("/token", unavailable);
 
     app.route<{ Params: { uid: string } }>({
       url: "/oauth/consent/:uid/decision",
       method: ["GET", "POST"],
       exposeHeadRoute: false,
       bodyLimit: 2048,
-      config: options.config,
       async handler(request, reply) {
         const { uid } = request.params;
         if (!identifier.test(uid)) {

@@ -232,7 +232,9 @@ docker compose -p iam-refactor-tests -f compose.iam-test.yml up -d --wait
 $env:IAM_INTEGRATION_DATABASE_URL = 'postgresql://iam_test:iam_test@127.0.0.1:55432/iam_refactor_test'
 $env:IAM_INTEGRATION_REDIS_URL = 'redis://127.0.0.1:56379/15'
 pnpm --filter api test src/adapters/iam/iam-security.integration.spec.ts src/adapters/iam/delegated-authorization.integration.spec.ts
+pnpm --filter oauth test src/adapters/oauth-provider.integration.spec.ts
 pnpm --filter worker test src/iam-events.integration.spec.ts src/worker-process.integration.spec.ts
+pnpm --filter @architecture/postgres-runtime test src/preparation.integration.spec.ts
 docker compose -p iam-refactor-tests -f compose.iam-test.yml down
 ```
 
@@ -250,6 +252,15 @@ across schemas in one database, so this isolates bulk revocation from the other
 suites' timed lock probes while exercising the production lock key. The Compose
 test role can create this database.
 
+The OAuth suite exercises the pinned provider against real PostgreSQL and
+Redis, including consent, access-token issuance, refresh rotation, replay
+containment and rollback on commit failure. It can start a peer issuer process
+against the same isolated database. The shared preparation suite verifies
+restricted API, OAuth and Worker logins and the guarded migration with
+disposable database state. Run both through `pnpm ci:test:integration` for
+the candidate-bound suite. Follow the [manual OAuth guide](../guides/manual-oauth-validation.md)
+for the real Web sign-in and consent walkthrough.
+
 The IAM correction extends the isolated suite with stale credential saves (including MFA), identity-bound recovery issuance in both orderings, stale MFA generations, unsafe publication/restoration, mixed administrator mutations, a real pre-refactor database upgrade, and publication inside actual registration/sign-in workflows. Fixtures use only their generated schemas and owned Redis keys. These scenarios must execute with both integration URLs; ordinary skipped runs provide no database evidence.
 
 The event suite uses a disposable PostgreSQL database so its IAM advisory locks
@@ -263,6 +274,18 @@ application schema. The Worker suite uses PostgreSQL alone. Its process fixtures
 compiled Worker, restricted roles, independent liveness, concurrent claims
 and crash recovery through a loopback provider. The API security suite
 supplies Redis-boundary evidence.
+
+## Coordinated OAuth runtime
+
+Run `pnpm ci:test:oauth-runtime` with Docker Compose that supports `!reset`
+and `!override`, and with OpenSSL on `PATH`. Set `OAUTH_SMOKE_OPENSSL` to use
+a specific executable. The suite builds the API, OAuth, Worker and Web images,
+generates disposable TLS and OAuth material, binds fixture ports to loopback
+and removes its Compose project and volumes on exit. Through Web HTTPS, it
+checks sign-in and consent, token exchange and refresh while API is stopped,
+and MCP tool admission while OAuth is stopped. It also checks bounded failures
+and recovery during Redis and PostgreSQL outages, and verifies that Worker
+publishes a committed IAM fact.
 
 ## Automatic release verification
 

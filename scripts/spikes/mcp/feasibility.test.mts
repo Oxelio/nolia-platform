@@ -104,14 +104,14 @@ await test(
   { timeout: 120_000 },
   async (t) => {
     const fixture = await startFixture((close) => t.after(close));
-    const { api, server, issuer, resource, other, module, db } = fixture;
+    const { api, server, issuer, resource, other, module, routing } = fixture;
     const html = await buildView(browserPlugins);
     await mountProbe(fixture, html, {
       challengeProfile: "http",
       toolResultDiagnostic: true,
     });
     await api.ready();
-    server.on("request", api.routing);
+    server.on("request", routing);
     const direct = createMcpFastifyApp();
     assert.notEqual(
       direct,
@@ -814,12 +814,7 @@ await test(
     );
     assert.equal(stillAllowed.status, 200);
     assert.equal(stillAllowed.headers.get("mcp-session-id"), null);
-    await db
-      .updateTable("iam_oauth_artifacts")
-      .set({ expires_at: new Date(0) })
-      .where("account_id", "=", bob.id)
-      .where("model", "=", "AccessToken")
-      .execute();
+    await fixture.expireAccessTokens(bob.id);
     assert.equal(
       (await raw("get_notification_preferences", foreignAccount.access_token))
         .status,
@@ -856,7 +851,7 @@ await test(
           !pilotConfig.safeParse({ ...config, challengeProfile: "auto" })
             .success,
         );
-        server.off("request", api.routing);
+        server.off("request", routing);
         await servePilotWeb(
           fixture,
           new URL("../../../.env.mcp-pilot/web/", import.meta.url),

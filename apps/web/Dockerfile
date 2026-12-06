@@ -7,6 +7,7 @@ RUN npm install -g --ignore-scripts corepack@0.35.0 && corepack enable
 COPY package.json pnpm-lock.yaml pnpm-workspace.yaml ./
 COPY apps/web/package.json apps/web/package.json
 COPY apps/api/package.json apps/api/package.json
+COPY apps/oauth/package.json apps/oauth/package.json
 COPY apps/worker/package.json apps/worker/package.json
 COPY packages/ packages/
 
@@ -30,7 +31,7 @@ COPY --from=build /app/apps/web/dist /usr/share/nginx/html
 
 COPY apps/web/nginx.conf /etc/nginx/nginx.conf
 
-RUN mkdir -p /var/cache/nginx /tmp \
+RUN mkdir -p /var/cache/nginx /tmp /etc/nginx/tls.d \
     && chown -R nginx-user:nginx-user \
     /usr/share/nginx/html \
     /var/cache/nginx \
@@ -39,6 +40,7 @@ RUN mkdir -p /var/cache/nginx /tmp \
 
 USER nginx-user
 
-EXPOSE 8080
+# Mount an optional TLS listener configuration in /etc/nginx/tls.d/ read-only.
+EXPOSE 8080 8443
 
 CMD ["nginx", "-g", "daemon off;"]

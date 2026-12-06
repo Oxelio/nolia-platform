@@ -13,9 +13,11 @@ flowchart LR
     notifications["@architecture/notifications"]
     notificationsInfra["Notifications infrastructure"]
     adapters["IAM adapters"]
+    mcpResource["@architecture/mcp-resource"]
     delivery["@architecture/delivery-automation (private)"]
     postgres["@architecture/postgres-runtime"]
     api["api (private)"]
+    oauth["oauth (private)"]
     worker["worker (private)"]
     web["web (private)"]
     lint["@architecture/eslint-config"]
@@ -35,12 +37,20 @@ flowchart LR
     api --> messagingKysely
     api --> notificationsInfra
     api --> postgres
+    api --> mcpResource
+    oauth --> iam
+    oauth --> adapters
+    oauth --> audit
+    oauth --> messagingKysely
+    oauth --> postgres
+    oauth --> mcpResource
     worker --> postgres
     worker --> adapters
     worker --> messagingKysely
     worker --> auditKysely
     worker --> notificationsInfra
     web -. HTTP .-> api
+    web -. HTTP .-> oauth
     api -. tooling .-> lint
     web -. tooling .-> lint
     iam -. tooling .-> lint
@@ -51,34 +61,37 @@ Workspace packages are grouped under `packages/contexts/*`, `packages/adapters/*
 
 ## Catalog
 
-| Package                                              | Responsibility                                             | Public API                                                                 |
-| ---------------------------------------------------- | ---------------------------------------------------------- | -------------------------------------------------------------------------- |
-| `@architecture/foundation`                           | generic domain primitives                                  | root export                                                                |
-| `@architecture/iam`                                  | IAM domain and application                                 | `./domain`, `./application`                                                |
-| `@architecture/messaging`                            | Messaging domain and application                           | `./domain`, `./application`                                                |
-| `@architecture/messaging-persistence-kysely`         | PostgreSQL outbox and migration                            | root export                                                                |
-| `@architecture/audit`                                | Audit domain and application                               | `./domain`, `./application`                                                |
-| `@architecture/audit-persistence-kysely`             | Audit PostgreSQL persistence                               | root export                                                                |
-| `@architecture/notifications`                        | Notifications domain and application                       | `./domain`, `./application`                                                |
-| `@architecture/notifications-persistence-kysely`     | Notifications PostgreSQL persistence                       | root export                                                                |
-| `@architecture/notifications-delivery-nodemailer`    | SMTP notification delivery                                 | root export                                                                |
-| `@architecture/notifications-delivery-slack-webhook` | Slack webhook delivery                                     | root export                                                                |
-| `@architecture/notifications-delivery-sms-webhook`   | SMS webhook delivery                                       | root export                                                                |
-| `@architecture/iam-persistence-kysely`               | IAM PostgreSQL schema and persistence                      | root export                                                                |
-| `@architecture/iam-session-redis`                    | sessions and rate limiting                                 | root export                                                                |
-| `@architecture/iam-password-argon2`                  | selected password hashing                                  | root export                                                                |
-| `@architecture/iam-password-bcrypt`                  | alternative implementation                                 | root export                                                                |
-| `@architecture/iam-email-verification-sha256`        | token hashing                                              | root export with JavaScript and declarations                               |
-| `@architecture/iam-email-nodemailer`                 | selected SMTP delivery                                     | root export                                                                |
-| `@architecture/iam-email-postmark`                   | alternative provider                                       | root export                                                                |
-| `@architecture/eslint-config`                        | shared ESLint configurations                               | `.`, `node`, `react-vite`, `architecture`, `iam`, `api-boundaries`, `full` |
-| `@architecture/delivery-automation`                  | source releases and CI workflow tests                      | private                                                                    |
-| `@architecture/audit-sha256`                         | Node Audit pseudonymization                                | root export                                                                |
-| `@architecture/node-runtime`                         | process-local polling                                      | root export                                                                |
-| `@architecture/postgres-runtime`                     | PostgreSQL pool, migration inventory, grants and preflight | root export, `./preparation`                                               |
-| `worker`                                             | durable background runtime and composition                 | private                                                                    |
-| `api`                                                | server and composition                                     | private                                                                    |
-| `web`                                                | React client                                               | private                                                                    |
+| Package                                              | Responsibility                                              | Public API                                                                 |
+| ---------------------------------------------------- | ----------------------------------------------------------- | -------------------------------------------------------------------------- |
+| `@architecture/foundation`                           | generic domain primitives                                   | root export                                                                |
+| `@architecture/iam`                                  | IAM domain and application                                  | `./domain`, `./application`                                                |
+| `@architecture/messaging`                            | Messaging domain and application                            | `./domain`, `./application`                                                |
+| `@architecture/messaging-persistence-kysely`         | PostgreSQL outbox and migration                             | root export                                                                |
+| `@architecture/audit`                                | Audit domain and application                                | `./domain`, `./application`                                                |
+| `@architecture/audit-persistence-kysely`             | Audit PostgreSQL persistence                                | root export                                                                |
+| `@architecture/notifications`                        | Notifications domain and application                        | `./domain`, `./application`                                                |
+| `@architecture/notifications-persistence-kysely`     | Notifications PostgreSQL persistence                        | root export                                                                |
+| `@architecture/notifications-delivery-nodemailer`    | SMTP notification delivery                                  | root export                                                                |
+| `@architecture/notifications-delivery-slack-webhook` | Slack webhook delivery                                      | root export                                                                |
+| `@architecture/notifications-delivery-sms-webhook`   | SMS webhook delivery                                        | root export                                                                |
+| `@architecture/iam-persistence-kysely`               | IAM PostgreSQL schema, persistence and OAuth credentials    | root export, `./oauth-credentials`                                         |
+| `@architecture/iam-session-redis`                    | sessions, focused session reads and rate limiting           | root export                                                                |
+| `@architecture/iam-audit-bridge`                     | shared IAM security event recorder through Audit acceptance | root export                                                                |
+| `@architecture/mcp-resource`                         | stable MCP resource descriptor and shared configuration     | root export                                                                |
+| `@architecture/iam-password-argon2`                  | selected password hashing                                   | root export                                                                |
+| `@architecture/iam-password-bcrypt`                  | alternative implementation                                  | root export                                                                |
+| `@architecture/iam-email-verification-sha256`        | token hashing                                               | root export with JavaScript and declarations                               |
+| `@architecture/iam-email-nodemailer`                 | selected SMTP delivery                                      | root export                                                                |
+| `@architecture/iam-email-postmark`                   | alternative provider                                        | root export                                                                |
+| `@architecture/eslint-config`                        | shared ESLint configurations                                | `.`, `node`, `react-vite`, `architecture`, `iam`, `api-boundaries`, `full` |
+| `@architecture/delivery-automation`                  | source releases and CI workflow tests                       | private                                                                    |
+| `@architecture/audit-sha256`                         | Node Audit pseudonymization                                 | root export                                                                |
+| `@architecture/node-runtime`                         | process-local polling                                       | root export                                                                |
+| `@architecture/postgres-runtime`                     | PostgreSQL pool, migration inventory, grants and preflight  | root export, `./preparation`                                               |
+| `worker`                                             | durable background runtime and composition                  | private                                                                    |
+| `api`                                                | server and composition                                      | private                                                                    |
+| `oauth`                                              | public issuer, protocol state and maintenance               | private                                                                    |
+| `web`                                                | React client                                                | private                                                                    |
 
 Each package manifest remains the source of truth. Bcrypt and Postmark adapters
 are tested alternatives, but the current composition selects Argon2 and
@@ -99,11 +112,15 @@ IAM's `AccountRecipientReader` and `AffectedUserDeliveryEligibilityReader`.
 IAM persistence owns the queries. See [ADR-0011](decisions/0011-iam-recipient-directory-queries.md)
 and its placement update in [ADR-0014](decisions/0014-modular-backend-runtime-composition.md).
 
-The OAuth bridge is private to [the API](../../apps/api/src/adapters/iam).
+The protocol bridge is private to [the issuer](../../apps/oauth/src/adapters).
 It embeds `oidc-provider` and uses the public IAM `DelegatedAuthorization`
-authority with transaction-bound reader and writer contracts. Provider models,
-storage hooks and Fastify routing stay within that adapter. The two public
-IAM subpaths carry the delegated authorization contracts and domain types.
+authority with transaction-bound reader and consent-writer contracts. Provider
+models, storage hooks and Fastify routing stay in the issuer. Its Redis
+adapter exposes an existing-session read and does not issue or renew sessions.
+API and OAuth share the IAM access-token codec and persistence types through
+`./oauth-credentials`. This subpath also exposes provider-independent resource
+admission for the API. MCP tools stay in the API and use permissions from the
+public resource descriptor.
 
 | Application port                 | Composed implementation                               |
 | -------------------------------- | ----------------------------------------------------- |
@@ -153,15 +170,17 @@ Redis stores expiring sessions, a per-user sorted set, resend rate limits and bo
 
 IAM PostgreSQL also stores approved clients, grants, consent freshness state,
 client confirmation attempts and the provider's pending interactions,
-credential families and artifacts. Migrations 012–014 add these representations
-to the IAM persistence schema. The OAuth adapter binds provider artifact writes
-to the IAM transaction. See [IAM security](iam-security.md#delegated-authorization).
+credential families, private artifacts and access tokens. Migration 015 adds
+the dedicated access-token table and enforces the private artifact boundary.
+The OAuth adapter binds protocol and access-token writes to the IAM transaction.
+See [IAM security](iam-security.md#delegated-authorization).
 
 Application use cases own security orchestration; capability adapters own SQL and atomic operations. Audit owns its own persistence. See [IAM security](iam-security.md).
 
 The API composes Audit acceptance, account export, consultation and manual
-retention through separate contracts. Durable Audit acceptance uses
-`AuditAcceptance.accept`. The Worker composes Audit projection and erasure
+retention through separate contracts. The API and OAuth use
+`AuditAcceptance.accept` to record direct IAM security events. The Worker
+composes Audit projection and erasure
 cleanup through `AuditEventConsumer` and runs periodic retention through the
 same retention contract used by the API for manual purge.
 
@@ -205,8 +224,8 @@ Notifications exports `createInteractiveNotifications` for inbox and
 preferences and `createAsynchronousNotifications` for event intake and
 delivery. The Worker supplies one validated provider set to its asynchronous
 composition. IAM persistence exports focused readers for published policy,
-current recipient contact and eligibility. Audit SHA-256 pseudonymization and
-process-local polling are shared by the API and Worker.
+current recipient contact and eligibility. API, OAuth and Worker share Audit
+SHA-256 pseudonymization. OAuth and Worker share process-local polling.
 
 `OutboxRepository.claim()` returns one `OutboxClaim` or null. Its immutable
 `claimToken` accompanies the message through `finalize(claim)`, which returns

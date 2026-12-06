@@ -25,10 +25,14 @@ import {
   KyselyUserAdapter,
 } from "@architecture/iam-persistence-kysely";
 import {
+  parseAccessTokenKeys,
+  parseOAuthIssuer,
+} from "@architecture/iam-persistence-kysely/oauth-credentials";
+import { createMcpResource } from "@architecture/mcp-resource";
+import {
   KyselyOutboxWriterAdapter,
   type MessagingDatabase,
 } from "@architecture/messaging-persistence-kysely";
-import { startBackgroundPolling } from "@architecture/node-runtime";
 import {
   createInteractiveNotifications,
   type InteractiveNotificationsApplication,
@@ -41,11 +45,9 @@ import {
 import { verifyRuntimeDatabase } from "@architecture/postgres-runtime";
 
 import { IamAuditAccessAdapter } from "#adapters/audit/iam-audit-access.adapter";
-import type { OAuthProvider } from "#adapters/iam/oauth-provider";
-import { createMcpResource } from "#adapters/mcp/mcp-resource";
+import type { McpAdmit } from "#adapters/mcp/mcp-authorization";
 import { loadConfig } from "#config/app.config";
 import { loadMcpOptions, type McpOptions } from "#config/mcp.config";
-import { loadOAuthOptions } from "#config/oauth.config";
 
 import { createDatabase } from "./database.module.js";
 import { buildIamModule } from "./iam.module.js";
@@ -58,8 +60,8 @@ export interface ApplicationModule {
   readonly audit: AuditRetention;
   readonly auditQueries: AuditQueriesApplication;
   readonly notifications: InteractiveNotificationsApplication;
-  readonly oauth?: OAuthProvider | undefined;
   readonly mcp?: McpOptions | undefined;
+  readonly admitResource?: McpAdmit | undefined;
   readonly webOrigin: string;
 
   dispose(): Promise<void>;
@@ -71,11 +73,17 @@ export async function buildApplicationModule(
   const config = loadConfig();
   const webOrigin = new URL(process.env["WEB_ORIGIN"] ?? config.smtp.verifyUrl)
     .origin;
-  const oauth = loadOAuthOptions(
-    process.env["DELEGATED_OAUTH_CONFIG"],
-    process.env["TRUST_PROXY"] === "true",
+  const issuer = parseOAuthIssuer(process.env["DELEGATED_OAUTH_ISSUER"]);
+  const mcp = loadMcpOptions(
+    process.env["MCP_CONFIG"],
+    issuer
+      ? { issuer, trustProxy: process.env["TRUST_PROXY"] === "true" }
+      : undefined,
   );
-  const mcp = loadMcpOptions(process.env["MCP_CONFIG"], oauth);
+  const accessTokenKeys =
+    mcp || delegatedResources.length
+      ? parseAccessTokenKeys(process.env["DELEGATED_OAUTH_ACCESS_TOKEN_KEYS"])
+      : undefined;
   const mcpResource = mcp && createMcpResource(mcp.resourceUri);
   if (
     mcpResource &&
@@ -109,7 +117,7 @@ export async function buildApplicationModule(
     const acceptance = new AcceptAuditEntryUseCase(outbox, pseudonymizer);
     const auditRepository = new KyselyAuditRepositoryAdapter(auditDb);
     const audit = createAuditRetention(auditRepository);
-    const iamModule = await buildIamModule(
+    const iamModule = buildIamModule(
       db,
       redis,
       email,
@@ -120,7 +128,7 @@ export async function buildApplicationModule(
         encryptionKey: config.security.encryptionKey,
         recoveryUrl: config.smtp.recoveryUrl,
         deletionCancellationUrl: config.smtp.deletionCancellationUrl,
-        oauth,
+        accessTokenKeys,
         delegatedResources: mcpResource
           ? [...delegatedResources, mcpResource]
           : delegatedResources,
@@ -143,16 +151,6 @@ export async function buildApplicationModule(
         iamModule.configuration,
       ),
     });
-    const stopOAuthRetention =
-      iamModule.oauth &&
-      startBackgroundPolling(
-        iamModule.oauth.purgeExpired,
-        () => {
-          console.error("OAuth protocol retention poll failed");
-        },
-        60_000,
-      );
-
     return {
       iam: iamModule.iam,
       configuration: iamModule.configuration,
@@ -160,14 +158,13 @@ export async function buildApplicationModule(
       audit,
       auditQueries,
       notifications,
-      oauth: iamModule.oauth,
+      admitResource: iamModule.admitResource,
       mcp,
       webOrigin,
 
       async dispose() {
-        const stopped = await Promise.allSettled([stopOAuthRetention?.()]);
         const closed = await Promise.allSettled([redis.quit(), db.destroy()]);
-        const failures = [...stopped, ...closed]
+        const failures = closed
           .filter((result) => result.status === "rejected")
           .map((result) => result.reason as unknown);
         if (failures.length) {

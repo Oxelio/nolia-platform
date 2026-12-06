@@ -14,7 +14,7 @@ import type { Transaction } from "kysely";
 
 export function createOAuthTransactions(
   store: KyselyDelegatedAuthorizationAdapter,
-  sessions: SessionRepository,
+  sessions: Pick<SessionRepository, "findById">,
 ) {
   const scope = new AsyncLocalStorage<OAuthTransaction>();
   return {
@@ -62,7 +62,7 @@ export class OAuthTransaction {
     readonly db: Transaction<IamDatabase>,
     readonly reader: DelegatedAuthorizationReader,
     private readonly store: KyselyDelegatedAuthorizationAdapter,
-    private readonly sessions: SessionRepository,
+    private readonly sessions: Pick<SessionRepository, "findById">,
     private readonly deadline: number,
   ) {}
 

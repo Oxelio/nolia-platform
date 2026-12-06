@@ -29,4 +29,5 @@ export { iamCriticalConfigurationAttemptMigrations } from "./persistence/migrati
 export { iamDelegatedAuthorizationMigrations } from "./persistence/migrations/012_add_iam_delegated_authorization.js";
 export { iamOAuthProtocolMigrations } from "./persistence/migrations/013_add_iam_oauth_protocol.js";
 export { iamCriticalClientAttemptMigrations } from "./persistence/migrations/014_add_iam_critical_client_attempts.js";
+export { createIamOAuthAccessTokenMigrations } from "./persistence/migrations/015_isolate_iam_oauth_access_tokens.js";
 export type { IamDatabase } from "./persistence/schema.js";

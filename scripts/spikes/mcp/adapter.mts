@@ -5,7 +5,11 @@ import {
 } from "@modelcontextprotocol/ext-apps/server";
 import { NodeStreamableHTTPServerTransport } from "@modelcontextprotocol/node";
 import { McpServer } from "@modelcontextprotocol/server";
-import type { FastifyReply, FastifyRequest } from "fastify";
+import type {
+  FastifyReply,
+  FastifyRequest,
+  RouteGenericInterface,
+} from "fastify";
 import { z } from "zod";
 
 import type { ApplicationModule } from "../../../apps/api/src/composition-root/application.module.js";
@@ -23,7 +27,11 @@ type Denial =
   | "insufficient_scope"
   | "permission_unavailable"
   | "temporarily_unavailable";
-type Admission = { accountId: string } | Denial;
+type AdmittedActor = {
+  accountId: string;
+  advisoryPermissionGranted?: boolean;
+};
+type Admission = AdmittedActor | Denial;
 type AdmissionChallenge = (
   permission: Permission,
   reason: Denial,
@@ -48,66 +56,33 @@ const preferenceInput = z.strictObject(
   { error: "Supply only the channel and desired enabled state." },
 );
 
-// Feasibility seam only. A production classification belongs inside the OAuth adapter.
 async function classify(
   { module, resource }: Fixture,
   bearer: string | undefined,
   permission: Permission,
-  audit = true,
 ): Promise<Admission> {
   if (!bearer) return "invalid_token";
-  const oauth = module.oauth;
   try {
-    let subjectId: string | undefined;
-    const outcome = await oauth.transactions.run(
-      "shared",
-      performance.now() + 4_000,
-      async (tx) => {
-        const token = await new oauth.artifacts.adapter("AccessToken").find(
-          bearer,
-        );
-        if (!token?.grantId || token.aud !== resource.uri)
-          return "invalid_token";
-        const family = await oauth.artifacts.family(token.grantId);
-        if (
-          !family ||
-          token.accountId !== family.account_id ||
-          family.resource.id !== resource.id ||
-          family.resource.uri !== resource.uri
-        ) {
-          return "invalid_token";
-        }
-        subjectId = family.account_id;
-        const scope =
-          typeof token.scope === "string" ? token.scope.split(/\s+/u) : [];
-        // The IAM authority evaluates current generations once under its shared fence.
-        const current = await oauth.authority.currentEntitlements(
-          tx.reader,
-          family.authority,
-        );
-        const effective = current.filter(({ code }) => scope.includes(code));
-        if (effective.length === 0) return "invalid_token";
-        if (effective.some(({ code }) => code === permission)) {
-          return { accountId: family.authority.accountId };
-        }
-        const client = await tx.reader.client(family.authority.clientId);
-        return client?.policyFor(resource)?.optional.includes(permission)
-          ? "insufficient_scope"
-          : "permission_unavailable";
-      },
-    );
-    if (audit && typeof outcome === "string") {
-      await module.securityEvents.record(
-        "iam.delegated-authorization-denied",
-        "denied",
-        {
-          actorType: subjectId ? "user" : "anonymous",
-          ...(subjectId && { actorId: subjectId, subjectId }),
-        },
-        { reason: "resource_admission_denied" },
-      );
+    const outcome = await module.admitResource({
+      token: bearer,
+      resourceId: resource.id,
+      permission,
+      ...(permission === permissions.read && {
+        advisoryPermission: permissions.write,
+      }),
+      deadline: performance.now() + 4_000,
+    });
+    if (outcome.success) {
+      return outcome.value;
     }
-    return outcome;
+    if (
+      outcome.error.code !== "delegated_authorization.insufficient_permission"
+    ) {
+      return "invalid_token";
+    }
+    return outcome.error.recoveryPermission === permission
+      ? "insufficient_scope"
+      : "permission_unavailable";
   } catch {
     return "temporarily_unavailable";
   }
@@ -163,7 +138,6 @@ function buildMcpServer(
   module: ApplicationModule,
   html: string,
   authorize: (permission: Permission) => Promise<Admission>,
-  canChangePreferences: () => Promise<boolean>,
   authorizationChallenge: AdmissionChallenge,
 ) {
   const mcp = new McpServer({
@@ -173,7 +147,7 @@ function buildMcpServer(
   function guarded<Input>(
     permission: Permission,
     execute: (
-      accountId: string,
+      actor: AdmittedActor,
       input: Input,
     ) => Promise<Record<string, unknown>>,
   ) {
@@ -182,7 +156,7 @@ function buildMcpServer(
         const result = await authorize(permission);
         if (typeof result === "string")
           return denied(result, authorizationChallenge(permission, result));
-        return success(await execute(result.accountId, input));
+        return success(await execute(result, input));
       } catch {
         return denied("temporarily_unavailable");
       }
@@ -209,7 +183,7 @@ function buildMcpServer(
       annotations: { readOnlyHint: true },
       _meta: { securitySchemes: declaredScope(permissions.account) },
     },
-    guarded(permissions.account, async (accountId) => {
+    guarded(permissions.account, async ({ accountId }) => {
       const result = await module.iam.accounts.getCurrentAccount.execute({
         actorUserId: accountId,
       });
@@ -240,21 +214,24 @@ function buildMcpServer(
         ui: { resourceUri: viewUri },
       },
     },
-    guarded(permissions.read, async (accountId) => {
-      const result = await module.notifications.getPreferences.execute({
-        actorUserId: accountId,
-      });
-      if (!result.success) throw new Error("Preferences unavailable");
-      return {
-        canChange: await canChangePreferences(),
-        preferences: channels.map((channel) => ({
-          channel,
-          enabled:
-            result.value.find((item) => item.channel === channel)?.enabled ??
-            true,
-        })),
-      };
-    }),
+    guarded(
+      permissions.read,
+      async ({ accountId, advisoryPermissionGranted }) => {
+        const result = await module.notifications.getPreferences.execute({
+          actorUserId: accountId,
+        });
+        if (!result.success) throw new Error("Preferences unavailable");
+        return {
+          canChange: advisoryPermissionGranted === true,
+          preferences: channels.map((channel) => ({
+            channel,
+            enabled:
+              result.value.find((item) => item.channel === channel)?.enabled ??
+              true,
+          })),
+        };
+      },
+    ),
   );
 
   mcp.registerTool(
@@ -272,7 +249,7 @@ function buildMcpServer(
     },
     guarded(
       permissions.write,
-      async (accountId, input: z.infer<typeof preferenceInput>) => {
+      async ({ accountId }, input: z.infer<typeof preferenceInput>) => {
         const result = await module.notifications.updatePreference.execute({
           actorUserId: accountId,
           ...input,
@@ -336,9 +313,6 @@ function createEndpointHandler(
         requested === permission && admission !== undefined
           ? Promise.resolve(admission)
           : classify(fixture, bearer, permission),
-      async () =>
-        typeof (await classify(fixture, bearer, permissions.write, false)) !==
-        "string",
       authorizationChallenge,
     );
     const transport = new NodeStreamableHTTPServerTransport({
@@ -397,8 +371,8 @@ export async function mountProbe(
       handler: (_request, reply) =>
         reply.header("Allow", "POST").code(405).send(),
     });
-    const routeOptions = { bodyLimit: 8192, config: { cors: false } };
-    app.post(
+    const routeOptions = { bodyLimit: 8192, config: { cors: false } as const };
+    app.post<RouteGenericInterface, { cors: false }>(
       "/mcp",
       routeOptions,
       createEndpointHandler(
@@ -410,7 +384,7 @@ export async function mountProbe(
     );
     // The local test compares the tool-result envelope on a fixed diagnostic route.
     if (toolResultDiagnostic) {
-      app.post(
+      app.post<RouteGenericInterface, { cors: false }>(
         "/spike-tool-result",
         routeOptions,
         createEndpointHandler(fixture, metadata, html, false),

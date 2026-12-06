@@ -37,6 +37,11 @@ Work #215 includes the OAuth authorization server integration. The accepted
 structural rationale is in
 [ADR-0012](../architecture/decisions/0012-oauth-authorization-server-integration-and-grant-authority.md).
 
+This document records the #215 design and evidence. For source trees
+containing Work #256, [TD-OAUTH-001](TD-OAUTH-001.md) owns the later issuer
+placement, admission composition, storage and configuration. The approved
+functional contract and provider transaction semantics still apply.
+
 ## 1. Authorized behavior / constraints to preserve
 
 Use the approved SF, not protocol defaults, to decide grants, permissions,

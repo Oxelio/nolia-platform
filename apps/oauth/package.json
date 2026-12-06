@@ -1,0 +1,60 @@
+{
+  "name": "oauth",
+  "private": true,
+  "version": "0.1.0",
+  "type": "module",
+  "files": [
+    "dist"
+  ],
+  "imports": {
+    "#app/*": "./src/*.ts",
+    "#config/*": "./src/config/*.ts"
+  },
+  "scripts": {
+    "build": "tsdown",
+    "typecheck": "tsc --noEmit -p tsconfig.json",
+    "typecheck:test": "tsc --noEmit -p tsconfig.test.json",
+    "test": "vitest run",
+    "test:coverage": "vitest run --coverage",
+    "lint": "eslint .",
+    "lint:fix": "eslint . --fix",
+    "format": "prettier . --write",
+    "format:check": "prettier . --check",
+    "start": "node dist/main.mjs",
+    "dev": "node --env-file-if-exists=.env --import tsx --watch src/main.ts"
+  },
+  "dependencies": {
+    "@architecture/audit": "workspace:*",
+    "@architecture/audit-sha256": "workspace:*",
+    "@architecture/iam": "workspace:*",
+    "@architecture/iam-audit-bridge": "workspace:*",
+    "@architecture/iam-persistence-kysely": "workspace:*",
+    "@architecture/iam-session-redis": "workspace:*",
+    "@architecture/mcp-resource": "workspace:*",
+    "@architecture/messaging-persistence-kysely": "workspace:*",
+    "@architecture/node-runtime": "workspace:*",
+    "@architecture/postgres-runtime": "workspace:*",
+    "@fastify/cookie": "^11.1.2",
+    "debug": "4.4.3",
+    "fastify": "5.12.8",
+    "ioredis": "^5.11.1",
+    "kysely": "^0.29.4",
+    "oidc-provider": "9.15.1",
+    "pg": "^8.22.0",
+    "zod": "^4.4.3"
+  },
+  "devDependencies": {
+    "@architecture/eslint-config": "workspace:*",
+    "@types/debug": "4.1.13",
+    "@types/node": "^25.9.5",
+    "@types/oidc-provider": "9.15.0",
+    "@types/pg": "^8.20.0",
+    "@vitest/coverage-v8": "^4.1.10",
+    "eslint": "^9.39.5",
+    "prettier": "^3.9.6",
+    "tsdown": "^0.22.14",
+    "tsx": "^4.23.1",
+    "typescript": "^5.9.3",
+    "vitest": "^4.1.10"
+  }
+}

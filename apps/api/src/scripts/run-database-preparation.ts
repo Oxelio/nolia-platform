@@ -1,6 +1,7 @@
 import {
   createPostgresDatabase,
   type RuntimeKind,
+  runtimeKinds,
   verifyRuntimeDatabase,
 } from "@architecture/postgres-runtime";
 import {
@@ -12,6 +13,7 @@ import {
 
 import {
   loadDatabasePreparationConfig,
+  loadOAuthProtocolReset,
   loadRuntimeLogins,
 } from "./preparation-config.js";
 
@@ -22,6 +24,8 @@ export async function runDatabasePreparation(
   try {
     const config = loadDatabasePreparationConfig();
     const logins = operation === "down" ? undefined : loadRuntimeLogins();
+    const allowOAuthProtocolReset =
+      operation === "up" && loadOAuthProtocolReset();
     if (logins) {
       validateRuntimeLogins(logins, config);
     }
@@ -36,7 +40,7 @@ export async function runDatabasePreparation(
       }
       phase = "migration and bootstrap";
       if (logins) {
-        await prepareDatabase(owner, logins);
+        await prepareDatabase(owner, logins, { allowOAuthProtocolReset });
       } else {
         await migrateDatabase(owner, "down");
       }
@@ -59,8 +63,10 @@ export async function runDatabasePreparation(
           await connection.destroy();
         }
       };
-      await verifyRuntime("api");
-      await verifyRuntime("worker");
+      await runtimeKinds.reduce(
+        (previous, runtime) => previous.then(() => verifyRuntime(runtime)),
+        Promise.resolve(),
+      );
     }
     console.log("Database preparation operation succeeded");
   } catch {

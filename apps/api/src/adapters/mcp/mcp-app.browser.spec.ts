@@ -1,4 +1,5 @@
 import { DelegatedAdmissionErrors } from "@architecture/iam/application";
+import { mcpPath } from "@architecture/mcp-resource";
 import {
   type CallToolResult,
   isCallToolResult,
@@ -8,8 +9,6 @@ import Fastify from "fastify";
 import { chromium } from "playwright-core";
 import { expect, it, vi } from "vitest";
 import { z } from "zod";
-
-import { mcpPath } from "#config/mcp.config";
 
 import { buildMcpRoutes } from "./mcp.routes.js";
 import { loadMcpApp, mcpAppUri } from "./mcp-app-resource.js";
