@@ -46,8 +46,9 @@ services:
         condition: service_healthy
     environment:
       NODE_ENV: production
-      # localhost is served over HTTP; set this to true behind HTTPS in production.
-      COOKIE_SECURE: "false"
+      # Set secure cookies and proxy trust when using a trusted HTTPS ingress.
+      COOKIE_SECURE: ${NOLIA_COOKIE_SECURE:-false}
+      TRUST_PROXY: ${NOLIA_TRUST_PROXY:-false}
       DATABASE_HOST: postgres
       DATABASE_PORT: 5432
       DATABASE_NAME: architecture
@@ -55,19 +56,22 @@ services:
       DATABASE_PASSWORD: ${NOLIA_API_DATABASE_PASSWORD:-architecture-local-api}
       REDIS_HOST: redis
       REDIS_PORT: 6379
-      WEB_ORIGIN: http://localhost:${NOLIA_WEB_PORT:-5173}
+      WEB_ORIGIN: ${NOLIA_WEB_ORIGIN:-http://localhost:${NOLIA_WEB_PORT:-5173}}
       SMTP_HOST: mailpit
       SMTP_PORT: 1025
       SMTP_USERNAME: user
       SMTP_PASSWORD: user
       SMTP_FROM_ADDRESS: no-reply@architecture.local
       # Complete web URL; the page forwards the token to the API.
-      SMTP_VERIFY_URL: http://localhost:${NOLIA_WEB_PORT:-5173}/verify
-      SMTP_RECOVERY_URL: http://localhost:${NOLIA_WEB_PORT:-5173}/recovery
-      SMTP_DELETION_CANCELLATION_URL: http://localhost:${NOLIA_WEB_PORT:-5173}/cancel-deletion
+      SMTP_VERIFY_URL: ${NOLIA_WEB_ORIGIN:-http://localhost:${NOLIA_WEB_PORT:-5173}}/verify
+      SMTP_RECOVERY_URL: ${NOLIA_WEB_ORIGIN:-http://localhost:${NOLIA_WEB_PORT:-5173}}/recovery
+      SMTP_DELETION_CANCELLATION_URL: ${NOLIA_WEB_ORIGIN:-http://localhost:${NOLIA_WEB_PORT:-5173}}/cancel-deletion
       # Replace in every non-local deployment; rotating this key requires a
       # controlled MFA secret migration.
       SECURITY_ENCRYPTION_KEY: ${NOLIA_API_ENCRYPTION_KEY:-local-development-key-change-me-32chars}
+      DELEGATED_OAUTH_ISSUER:
+      DELEGATED_OAUTH_ACCESS_TOKEN_KEYS:
+      MCP_CONFIG:
     ports:
       - "${NOLIA_API_PORT:-3000}:3000"
 
@@ -86,7 +90,34 @@ services:
       API_DATABASE_PASSWORD: ${NOLIA_API_DATABASE_PASSWORD:-architecture-local-api}
       WORKER_DATABASE_USER: architecture_worker
       WORKER_DATABASE_PASSWORD: ${NOLIA_WORKER_DATABASE_PASSWORD:-architecture-local-worker}
+      OAUTH_DATABASE_USER: architecture_oauth
+      OAUTH_DATABASE_PASSWORD: ${NOLIA_OAUTH_DATABASE_PASSWORD:-architecture-local-oauth}
     command: ["dist/scripts/migrate-up.mjs"]
+
+  oauth:
+    image: architecture-web-oauth:${NOLIA_IMAGE_TAG:-latest}
+    build:
+      context: .
+      dockerfile: apps/oauth/Dockerfile
+    restart: unless-stopped
+    stop_grace_period: 20s
+    depends_on:
+      migrate:
+        condition: service_completed_successfully
+    environment:
+      NODE_ENV: production
+      OAUTH_DATABASE_HOST: postgres
+      OAUTH_DATABASE_PORT: 5432
+      OAUTH_DATABASE_NAME: architecture
+      OAUTH_DATABASE_USER: architecture_oauth
+      OAUTH_DATABASE_PASSWORD: ${NOLIA_OAUTH_DATABASE_PASSWORD:-architecture-local-oauth}
+      OAUTH_REDIS_HOST: redis
+      OAUTH_REDIS_PORT: 6379
+      TRUST_PROXY: ${NOLIA_TRUST_PROXY:-false}
+      DELEGATED_OAUTH_ISSUER:
+      DELEGATED_OAUTH_ACCESS_TOKEN_KEYS:
+      DELEGATED_OAUTH_CONFIG:
+      MCP_CONFIG:
 
   worker:
     image: architecture-web-worker:${NOLIA_IMAGE_TAG:-latest}
@@ -120,9 +151,6 @@ services:
       context: .
       dockerfile: apps/web/Dockerfile
     restart: unless-stopped
-    depends_on:
-      api:
-        condition: service_started
     environment:
       NODE_ENV: production
     ports:

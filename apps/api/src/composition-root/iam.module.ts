@@ -5,6 +5,7 @@ import type {
 import {
   type ConfigurationStore,
   createIam,
+  DelegatedAuthorization,
   type IamApplication,
   PublishedIamPolicies,
   type SecurityEventRecorder,
@@ -29,6 +30,12 @@ import {
   KyselyUserAdapter,
 } from "@architecture/iam-persistence-kysely";
 import {
+  createAccessTokenCodec,
+  createAccessTokenResolver,
+  createOAuthResourceAdmission,
+  KyselyAccessTokenStore,
+} from "@architecture/iam-persistence-kysely/oauth-credentials";
+import {
   RedisEmailVerificationRateLimitAdapter,
   RedisSessionAdapter,
 } from "@architecture/iam-session-redis";
@@ -45,17 +52,19 @@ import { AuditSecurityEventsAdapter } from "#adapters/iam/audit-security-events.
 import { NodeAccountArchiveAdapter } from "#adapters/iam/node-account-archive.adapter";
 import { NodeMfaCryptographyAdapter } from "#adapters/iam/node-mfa-cryptography.adapter";
 import { NodeSecurityTokensAdapter } from "#adapters/iam/node-security-tokens.adapter";
-import type { OAuthProvider } from "#adapters/iam/oauth-provider";
 import { RedisRecoveryOriginLimiterAdapter } from "#adapters/iam/redis-recovery-origin-limiter.adapter";
 import {
   HeuristicPasswordStrengthEvaluator,
   LocalCommonPasswordChecker,
   LocalCompromisedPasswordChecker,
 } from "#adapters/local-password-security.adapter";
-import type { OAuthOptions } from "#config/oauth.config";
+import type { McpAdmit } from "#adapters/mcp/mcp-authorization";
 
 import type { AppDatabase } from "./database.module.js";
-export async function buildIamModule(
+
+export { SESSION_COOKIE_NAME } from "@architecture/iam-session-redis";
+
+export function buildIamModule(
   database: Kysely<AppDatabase>,
   redis: Redis,
   email: NodemailerEmailSenderAdapter,
@@ -66,15 +75,15 @@ export async function buildIamModule(
     encryptionKey: string;
     recoveryUrl: string;
     deletionCancellationUrl: string;
-    oauth?: OAuthOptions | undefined;
+    accessTokenKeys?: readonly [Buffer, ...Buffer[]] | undefined;
     delegatedResources?: readonly ProtectedResource[];
   },
-): Promise<{
+): {
   iam: IamApplication;
   configuration: ConfigurationStore;
   securityEvents: SecurityEventRecorder;
-  oauth?: OAuthProvider | undefined;
-}> {
+  admitResource?: McpAdmit | undefined;
+} {
   const db = database.$pickTables<keyof IamDatabase>();
   const createOutbox = (transaction: Kysely<IamDatabase>) =>
     new KyselyOutboxWriterAdapter(
@@ -151,22 +160,32 @@ export async function buildIamModule(
     archive: new NodeAccountArchiveAdapter(),
     outbox,
   });
-  let oauth: OAuthProvider | undefined;
-  if (options.oauth) {
-    const { createOAuthProvider } =
-      await import("#adapters/iam/oauth-provider");
-    oauth = createOAuthProvider(
-      options.oauth,
-      delegatedStore,
-      sessions,
-      resources,
+  const codec =
+    options.accessTokenKeys && createAccessTokenCodec(options.accessTokenKeys);
+  const admitResource =
+    codec &&
+    createOAuthResourceAdmission(
+      (deadline, evaluate) =>
+        delegatedStore.boundedTransaction(
+          "shared",
+          deadline,
+          (transaction, reader) =>
+            evaluate({
+              reader,
+              resolveAccessToken: createAccessTokenResolver(
+                new KyselyAccessTokenStore(transaction),
+                codec,
+                resources,
+              ),
+            }),
+        ),
+      new DelegatedAuthorization(resources),
       events,
     );
-  }
   return {
     iam,
     configuration,
     securityEvents: events,
-    oauth,
+    admitResource,
   };
 }

@@ -11,6 +11,12 @@ export default defineConfig({
           import.meta.url,
         ),
       ),
+      "@architecture/iam-persistence-kysely/oauth-credentials": fileURLToPath(
+        new URL(
+          "../../packages/adapters/iam/persistence-kysely/src/oauth/index.ts",
+          import.meta.url,
+        ),
+      ),
       "@architecture/iam-persistence-kysely": fileURLToPath(
         new URL(
           "../../packages/adapters/iam/persistence-kysely/src/index.ts",

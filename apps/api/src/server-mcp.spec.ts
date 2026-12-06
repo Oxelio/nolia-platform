@@ -1,10 +1,11 @@
 import type { GetCurrentAccount } from "@architecture/iam/application";
+import { mcpPath } from "@architecture/mcp-resource";
 import type { InteractiveNotificationsApplication } from "@architecture/notifications/application";
 import { describe, expect, it, vi } from "vitest";
 
 import { mcpAppMimeType, mcpAppUri } from "#adapters/mcp/mcp-app-resource";
 import type { McpAdmit } from "#adapters/mcp/mcp-authorization";
-import { loadMcpOptions, mcpMetadataPath, mcpPath } from "#config/mcp.config";
+import { loadMcpOptions, mcpMetadataPath } from "#config/mcp.config";
 
 const state = vi.hoisted(() => ({ buildModule: vi.fn() }));
 vi.mock("./composition-root/application.module.js", () => ({
@@ -61,7 +62,7 @@ async function toolsFixture() {
       getPreferences: { execute: getPreferences },
       updatePreference: { execute: updatePreference },
     },
-    oauth: { issuer, admitResource },
+    admitResource,
     mcp,
   });
   const app = await buildServer();
@@ -97,7 +98,7 @@ function wireResult(response: { body: string }) {
 }
 
 describe("MCP composition in the API runtime", () => {
-  it("mounts only the opt-in MCP and discovery routes alongside existing OAuth", async () => {
+  it("mounts the opt-in MCP resource without issuer routes", async () => {
     state.buildModule.mockResolvedValueOnce(container());
     const disabled = await buildServer();
     try {
@@ -110,7 +111,7 @@ describe("MCP composition in the API runtime", () => {
     }
     state.buildModule.mockResolvedValueOnce({
       ...container(),
-      oauth: { issuer, admitResource: vi.fn() },
+      admitResource: vi.fn(),
       mcp,
     });
     const enabled = await buildServer();
@@ -124,22 +125,17 @@ describe("MCP composition in the API runtime", () => {
           method: "GET",
           url: "/.well-known/oauth-authorization-server",
         }),
-      ).toBe(true);
+      ).toBe(false);
     } finally {
       await enabled.close();
     }
   });
 
-  it("fails closed and cleans up if a matching provider was not built", async () => {
-    for (const oauth of [
-      undefined,
-      { issuer: "https://different.example.test" },
-    ]) {
-      const module = { ...container(), oauth, mcp };
-      state.buildModule.mockResolvedValueOnce(module);
-      await expect(buildServer()).rejects.toThrow("Invalid MCP configuration");
-      expect(module.dispose).toHaveBeenCalledOnce();
-    }
+  it("fails closed and cleans up if local admission was not built", async () => {
+    const module = { ...container(), mcp };
+    state.buildModule.mockResolvedValueOnce(module);
+    await expect(buildServer()).rejects.toThrow("Invalid MCP configuration");
+    expect(module.dispose).toHaveBeenCalledOnce();
   });
 
   it("advertises exactly the three operation-specific tool contracts", async () => {

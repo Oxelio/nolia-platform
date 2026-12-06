@@ -2,17 +2,19 @@ import type { IncomingMessage, ServerResponse } from "node:http";
 
 import {
   DelegatedAuthorization,
-  type SecurityEventRecorder,
   type SessionRepository,
 } from "@architecture/iam/application";
 import type { ProtectedResource } from "@architecture/iam/domain";
 import type { KyselyDelegatedAuthorizationAdapter } from "@architecture/iam-persistence-kysely";
+import {
+  createAccessTokenCodec,
+  KyselyAccessTokenStore,
+} from "@architecture/iam-persistence-kysely/oauth-credentials";
 import debug from "debug";
 import Provider, { errors, interactionPolicy } from "oidc-provider";
 
 import type { OAuthOptions } from "#config/oauth.config";
 
-import { createOAuthResourceAdmission } from "./oauth-admission.js";
 import { createOAuthArtifacts, oauthScope } from "./oauth-artifacts.js";
 import { OAuthSecrets } from "./oauth-secrets.js";
 import { createOAuthTransactions } from "./oauth-transaction.js";
@@ -36,17 +38,17 @@ function redactProviderDiagnostics() {
 export function createOAuthProvider(
   options: OAuthOptions,
   store: KyselyDelegatedAuthorizationAdapter,
-  sessions: SessionRepository,
+  sessions: Pick<SessionRepository, "findById">,
   resources: readonly ProtectedResource[],
-  audit?: SecurityEventRecorder,
 ) {
   redactProviderDiagnostics();
   const authority = new DelegatedAuthorization(resources);
   const transactions = createOAuthTransactions(store, sessions);
   const secrets = new OAuthSecrets(options.artifactKeys, options.bindingKeys);
-  const { accessTokenAuthority, ...artifacts } = createOAuthArtifacts(
+  const artifacts = createOAuthArtifacts(
     transactions,
     secrets,
+    createAccessTokenCodec(options.accessTokenKeys),
     authority,
     resources,
   );
@@ -294,12 +296,6 @@ export function createOAuthProvider(
 
   const callback = provider.callback();
 
-  const admitResource = createOAuthResourceAdmission(
-    transactions,
-    { accessTokenAuthority },
-    authority,
-    audit,
-  );
   return {
     issuer: options.issuer,
     provider,
@@ -324,15 +320,23 @@ export function createOAuthProvider(
                 .limit(50),
             )
             .execute();
+          await new KyselyAccessTokenStore(db).purgeExpiredAccessTokens(
+            cutoff,
+            500,
+          );
           await db
             .deleteFrom("iam_oauth_artifacts")
-            .where("id", "in", (query) =>
-              query
-                .selectFrom("iam_oauth_artifacts")
-                .select("id")
-                .where("expires_at", "<=", cutoff)
-                .orderBy("expires_at")
-                .limit(500),
+            .where(({ eb, refTuple, selectFrom }) =>
+              eb(
+                refTuple("model", "id"),
+                "in",
+                selectFrom("iam_oauth_artifacts")
+                  .select(["model", "id"])
+                  .where("expires_at", "<=", cutoff)
+                  .orderBy("expires_at")
+                  .limit(500)
+                  .$asTuple("model", "id"),
+              ),
             )
             .execute();
           await db
@@ -363,18 +367,6 @@ export function createOAuthProvider(
       } finally {
         ingress.delete(req);
       }
-    },
-    admitResource,
-    async admit(input: {
-      token: string;
-      resourceId: string;
-      permission: string;
-    }) {
-      const result = await admitResource({
-        ...input,
-        deadline: performance.now() + oauthRequestBudget,
-      });
-      return result.success ? { accountId: result.value.accountId } : undefined;
     },
   };
 }

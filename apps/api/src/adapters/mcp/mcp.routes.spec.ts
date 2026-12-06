@@ -3,6 +3,7 @@ import { type IncomingHttpHeaders, request as httpRequest } from "node:http";
 import { Writable } from "node:stream";
 
 import { DelegatedAdmissionErrors } from "@architecture/iam/application";
+import { createMcpResource, mcpPath } from "@architecture/mcp-resource";
 import cors from "@fastify/cors";
 import {
   CLIENT_CAPABILITIES_META_KEY,
@@ -17,15 +18,11 @@ import {
   httpLoggingOptions,
   registerHttpRequestLogging,
 } from "#app/http-logging";
-import { mcpMetadataPath, type McpOptions, mcpPath } from "#config/mcp.config";
+import { mcpMetadataPath, type McpOptions } from "#config/mcp.config";
 
 import { buildMcpRoutes, type McpTool } from "./mcp.routes.js";
 import type { McpAdmit } from "./mcp-authorization.js";
-import {
-  createMcpResource,
-  type McpToolName,
-  mcpToolPolicy,
-} from "./mcp-resource.js";
+import { type McpToolName, mcpToolPolicy } from "./mcp-tool-policy.js";
 
 const host = "issuer.example.test";
 const issuer = `https://${host}`;

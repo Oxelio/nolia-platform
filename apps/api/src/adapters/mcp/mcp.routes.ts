@@ -1,4 +1,9 @@
 import {
+  mcpBootstrapPermission,
+  mcpPath,
+  mcpResourceId,
+} from "@architecture/mcp-resource";
+import {
   type CallToolResult,
   createMcpHandler,
   isInitializeRequest,
@@ -17,7 +22,7 @@ import type {
 } from "fastify";
 import { z } from "zod";
 
-import { mcpMetadataPath, type McpOptions, mcpPath } from "#config/mcp.config";
+import { mcpMetadataPath, type McpOptions } from "#config/mcp.config";
 
 import { mcpAppMimeType, mcpAppUri } from "./mcp-app-resource.js";
 import {
@@ -26,12 +31,7 @@ import {
   type McpAdmittedActor,
   presentedBearer,
 } from "./mcp-authorization.js";
-import {
-  mcpBootstrapPermission,
-  mcpResourceId,
-  type McpToolName,
-  mcpToolPolicy,
-} from "./mcp-resource.js";
+import { type McpToolName, mcpToolPolicy } from "./mcp-tool-policy.js";
 
 const bodyLimit = 32 * 1024;
 const streamableAccept = "application/json, text/event-stream";

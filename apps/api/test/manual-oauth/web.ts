@@ -6,23 +6,14 @@ import type {
 } from "node:http";
 import { extname } from "node:path";
 
+import { isOAuthProtocolPath } from "./oauth-process.js";
+
 const contentTypes: Readonly<Record<string, string>> = {
   ".css": "text/css",
   ".html": "text/html; charset=utf-8",
   ".js": "text/javascript",
   ".svg": "image/svg+xml",
 };
-
-function isApi(path: string) {
-  return (
-    path.startsWith("/v1/") ||
-    path === "/auth" ||
-    path.startsWith("/auth/") ||
-    path === "/token" ||
-    path === "/.well-known/oauth-authorization-server" ||
-    /^\/oauth\/consent\/[^/]+\/decision$/u.test(path)
-  );
-}
 
 export function manualWeb(
   issuer: string,
@@ -41,7 +32,7 @@ export function manualWeb(
       response.writeHead(400).end();
       return;
     }
-    if (isApi(url.pathname)) {
+    if (url.pathname.startsWith("/v1/") || isOAuthProtocolPath(url.pathname)) {
       api(request, response);
       return;
     }

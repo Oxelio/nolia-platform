@@ -10,12 +10,9 @@ import Fastify from "fastify";
 import { registerHttpAudit } from "#helpers/register-http-audit";
 import pkg from "#package" with { type: "json" };
 
-import {
-  authPlugin,
-  buildSessionCookieOptions,
-  SESSION_COOKIE_NAME,
-} from "./auth.js";
+import { authPlugin, buildSessionCookieOptions } from "./auth.js";
 import { buildApplicationModule } from "./composition-root/application.module.js";
+import { SESSION_COOKIE_NAME } from "./composition-root/iam.module.js";
 import { buildClientAdministrationRoutes } from "./features/iam/routes/client-administration.routes.js";
 import { buildConnectedApplicationsRoutes } from "./features/iam/routes/connected-applications.routes.js";
 import { buildIamRoutes } from "./features/iam/routes/index.js";
@@ -28,6 +25,7 @@ import { buildNotificationRoutes } from "./notifications/notification.routes.js"
 import { errorHandler } from "./types/error-handler.js";
 
 const apiVersion = "v1";
+const mcpRequestBudget = 6_000;
 
 export async function buildServer(
   createModule: () => ReturnType<
@@ -87,32 +85,21 @@ export async function buildServer(
       resolveSession: container.iam.authentication.resolveSession,
       sessionCookieName: SESSION_COOKIE_NAME,
     });
-    if (container.oauth) {
-      const { buildOAuthRoutes } = await import("#adapters/iam/oauth.routes");
-      await app.register(
-        buildOAuthRoutes(container.oauth, container.securityEvents),
-      );
-    }
     if (container.mcp) {
-      if (container.oauth?.issuer !== container.mcp.issuer) {
+      if (!container.admitResource) {
         throw new Error("Invalid MCP configuration");
       }
-      const [
-        { buildMcpRoutes },
-        { buildMcpTools },
-        { oauthRequestBudget },
-        { loadMcpApp },
-      ] = await Promise.all([
-        import("#adapters/mcp/mcp.routes"),
-        import("#adapters/mcp/mcp-tools"),
-        import("#adapters/iam/oauth-provider"),
-        import("#adapters/mcp/mcp-app-resource"),
-      ]);
+      const [{ buildMcpRoutes }, { buildMcpTools }, { loadMcpApp }] =
+        await Promise.all([
+          import("#adapters/mcp/mcp.routes"),
+          import("#adapters/mcp/mcp-tools"),
+          import("#adapters/mcp/mcp-app-resource"),
+        ]);
       await app.register(
         buildMcpRoutes(
           container.mcp,
-          container.oauth.admitResource,
-          oauthRequestBudget,
+          container.admitResource,
+          mcpRequestBudget,
           buildMcpTools(
             container.iam.accounts.getCurrentAccount,
             container.notifications,

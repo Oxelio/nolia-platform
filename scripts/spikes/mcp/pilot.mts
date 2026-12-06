@@ -79,8 +79,8 @@ export async function servePilotWeb(
         );
     }),
   );
-  const { api, issuer, server } = fixture;
-  const web = manualWeb(issuer, dist, api.routing);
+  const { issuer, routing, server } = fixture;
+  const web = manualWeb(issuer, dist, routing);
   const expectedHost = new URL(issuer).host;
   server.on("request", (request, response) => {
     const target = request.url ?? "/";
@@ -111,7 +111,7 @@ export async function servePilotWeb(
       url.pathname === "/mcp" ||
       url.pathname === "/.well-known/oauth-protected-resource/mcp"
     ) {
-      api.routing(request, response);
+      routing(request, response);
     } else {
       web(request, response);
     }

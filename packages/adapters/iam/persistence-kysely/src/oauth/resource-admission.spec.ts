@@ -5,8 +5,8 @@ import type {
 } from "@architecture/iam/application";
 import { expect, it, vi } from "vitest";
 
-import { createOAuthResourceAdmission } from "./oauth-admission.js";
-import type { createOAuthArtifacts } from "./oauth-artifacts.js";
+import type { ResolveAccessToken } from "./access-token.contracts.js";
+import { createOAuthResourceAdmission } from "./resource-admission.js";
 
 const input = {
   resourceId: "resource",
@@ -23,17 +23,16 @@ function fixture() {
     currentGrants: vi.fn(),
     freshness: vi.fn(),
   };
-  const run = vi.fn<Parameters<typeof createOAuthResourceAdmission>[0]["run"]>(
-    (_mode, _deadline, evaluate) => evaluate({ reader }),
+  const accessTokenAuthority = vi.fn<ResolveAccessToken>();
+  const run = vi.fn<Parameters<typeof createOAuthResourceAdmission>[0]>(
+    (_deadline, evaluate) =>
+      evaluate({ reader, resolveAccessToken: accessTokenAuthority }),
   );
   const evaluateAdmission =
     vi.fn<DelegatedAuthorization["evaluateAdmission"]>();
-  const accessTokenAuthority =
-    vi.fn<ReturnType<typeof createOAuthArtifacts>["accessTokenAuthority"]>();
   const record = vi.fn<SecurityEventRecorder["record"]>();
   const admit = createOAuthResourceAdmission(
-    { run },
-    { accessTokenAuthority },
+    run,
     { evaluateAdmission },
     { record },
   );
@@ -59,7 +58,6 @@ it.each([
     error: { code },
   });
   expect(f.run).toHaveBeenCalledExactlyOnceWith(
-    "shared",
     input.deadline,
     expect.any(Function),
   );
@@ -122,11 +120,23 @@ it("evaluates verified authority once and keeps attribution out of the denial re
 it("propagates a transaction failure without recording a denial", async () => {
   const f = fixture();
   const failure = new Error("test transaction failure");
-  f.run.mockImplementationOnce(async (_mode, _deadline, evaluate) => {
-    await evaluate({ reader: f.reader });
+  f.run.mockImplementationOnce(async (_deadline, evaluate) => {
+    await evaluate({
+      reader: f.reader,
+      resolveAccessToken: f.accessTokenAuthority,
+    });
     throw failure;
   });
   await expect(f.admit({ ...input, token: undefined })).rejects.toBe(failure);
+  expect(f.record).not.toHaveBeenCalled();
+});
+
+it("preserves access-token storage failures as technical failures", async () => {
+  const f = fixture();
+  const failure = new Error("test access-token lookup failure");
+  f.accessTokenAuthority.mockRejectedValueOnce(failure);
+  await expect(f.admit({ ...input, token: "synthetic" })).rejects.toBe(failure);
+  expect(f.evaluateAdmission).not.toHaveBeenCalled();
   expect(f.record).not.toHaveBeenCalled();
 });
 

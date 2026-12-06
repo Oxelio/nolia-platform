@@ -5,11 +5,9 @@ const state = vi.hoisted(() => ({
   redis: { quit: vi.fn(), disconnect: vi.fn() },
   createRedis: vi.fn(),
   buildIam: vi.fn(),
-  loadOAuth: vi.fn(),
   poll: vi.fn(),
   verifyDatabase: vi.fn(),
 }));
-vi.mock("#config/oauth.config", () => ({ loadOAuthOptions: state.loadOAuth }));
 vi.mock("#config/app.config", () => ({
   loadConfig: () => ({
     database: { user: "api_fixture" },
@@ -43,7 +41,7 @@ beforeEach(() => {
   vi.resetAllMocks();
   state.createRedis.mockReturnValue(state.redis);
   state.db.$pickTables.mockReturnValue(state.db);
-  state.buildIam.mockResolvedValue({
+  state.buildIam.mockReturnValue({
     iam: {},
     configuration: {},
     securityEvents: {},
@@ -69,11 +67,16 @@ describe("MCP application composition", () => {
     }
   });
 
-  it("supplies one resource with the independent grants and exact bootstrap policy to IAM and OAuth", async () => {
+  it("supplies the resource descriptor and access-token key ring to local admission", async () => {
     const issuer = "https://issuer.example.test";
     const resource = issuer + "/mcp";
-    const oauth = { issuer, trustProxy: true };
-    state.loadOAuth.mockReturnValue(oauth);
+    const key = Buffer.alloc(32, 1);
+    vi.stubEnv("DELEGATED_OAUTH_ISSUER", issuer);
+    vi.stubEnv(
+      "DELEGATED_OAUTH_ACCESS_TOKEN_KEYS",
+      JSON.stringify([key.toString("base64url")]),
+    );
+    vi.stubEnv("TRUST_PROXY", "true");
     vi.stubEnv(
       "MCP_CONFIG",
       JSON.stringify({
@@ -86,7 +89,7 @@ describe("MCP application composition", () => {
     try {
       expect(app.mcp).toMatchObject({ issuer, resourceUri: resource });
       expect(state.buildIam.mock.calls[0]?.at(-1)).toMatchObject({
-        oauth,
+        accessTokenKeys: [key],
         delegatedResources: [
           {
             id: "mcp",
@@ -169,32 +172,13 @@ describe("API composition lifecycle", () => {
   });
   it("disconnects Redis and destroys PostgreSQL after initialization failure", async () => {
     const failure = new Error("IAM initialization failed");
-    state.buildIam.mockRejectedValue(failure);
+    state.buildIam.mockImplementation(() => {
+      throw failure;
+    });
     await expect(buildApplicationModule()).rejects.toBe(failure);
     expect(state.redis.disconnect).toHaveBeenCalledOnce();
     expect(state.db.destroy).toHaveBeenCalledOnce();
     expect(state.poll).not.toHaveBeenCalled();
-  });
-  it("waits for API-local OAuth retention before closing connections", async () => {
-    state.buildIam.mockResolvedValueOnce({ oauth: { purgeExpired: vi.fn() } });
-    let complete!: () => void;
-    const stop = vi.fn(
-      () =>
-        new Promise<void>((resolve) => {
-          complete = resolve;
-        }),
-    );
-    state.poll.mockReturnValueOnce(stop);
-    const app = await buildApplicationModule(),
-      disposing = app.dispose();
-    expect(stop).toHaveBeenCalledOnce();
-    expect(state.poll.mock.calls[0]?.[2]).toBe(60_000);
-    expect(state.db.destroy).not.toHaveBeenCalled();
-    expect(state.redis.quit).not.toHaveBeenCalled();
-    complete();
-    await disposing;
-    expect(state.db.destroy).toHaveBeenCalledOnce();
-    expect(state.redis.quit).toHaveBeenCalledOnce();
   });
   it("attempts both resource cleanups and preserves cleanup errors", async () => {
     const failure = new Error("Redis quit failed");

@@ -1,13 +1,13 @@
 # Architecture overview
 
-This document describes the implemented architecture. See [Architecture principles](../project/architecture-principles.md), [Dependency rules](dependency-rules.md), and [IAM security](iam-security.md) for responsibilities and consistency guarantees.
+This document describes the architecture of this source tree. See [Architecture principles](../project/architecture-principles.md), [Dependency rules](dependency-rules.md), and [IAM security](iam-security.md) for responsibilities and consistency guarantees.
 
 ## Workspace and composition
 
 Architecture Web is a modular identity-management reference application. Workspace discovery groups actual packages by responsibility:
 
 ```text
-apps/{api,web,worker}/
+apps/{api,oauth,web,worker}/
 packages/
   contexts/{iam,audit,messaging,notifications}/
   adapters/<context>/<technology>/
@@ -18,24 +18,28 @@ packages/
 Package manifests and public exports define boundaries; directory grouping does not grant access to another context's internals. Domain/application packages expose separate public subpaths and keep their layers under `src/`. [ADR-0009](decisions/0009-grouped-workspace-topology.md) accepts this grouping and supersedes the earlier flat-topology decision.
 
 The API composition root explicitly instantiates adapters and calls the single
-`createIam` application factory. It serves HTTP, OAuth and MCP, sends direct
-IAM security communications and hosts interactive Audit and Notifications
-operations. HTTP controllers map application results to transport responses.
-The Worker composition root hosts durable Outbox dispatch, Audit events and
-privacy cleanup, Notifications intake and delivery, and periodic Audit
-retention. The API retains manual Audit purge and OAuth protocol retention.
+`createIam` application factory. It serves first-party HTTP and MCP, sends
+direct IAM security communications and hosts interactive Audit and
+Notifications operations, including manual Audit purge. The OAuth composition
+root owns the public issuer, protocol persistence, consent bridge and protocol
+maintenance. The Worker hosts durable Outbox dispatch, Audit events and
+privacy cleanup, Notifications intake and delivery, and periodic Audit retention.
 
-Both processes run read-only PostgreSQL preflight against their own restricted
+Each backend runs read-only PostgreSQL preflight with its own restricted
 login. A coordinated one-shot command performs migrations, establishes the
-published IAM configuration when history is empty and reconciles the grants.
-The Worker reads current IAM policy, recipient and eligibility state through
-IAM-owned persistence. See [ADR-0014](decisions/0014-modular-backend-runtime-composition.md)
+published IAM configuration when history is empty, and reconciles the grants.
+All three consume IAM-owned persistence within their respective privilege
+boundaries. See [ADR-0014](decisions/0014-modular-backend-runtime-composition.md),
+[ADR-0015](decisions/0015-independent-oauth-runtime-and-credential-isolation.md)
 and [backend operations](../development/backend-runtime-operations.md).
 
 ```mermaid
 flowchart LR
-    Web[React client] --> HTTP[Fastify controllers and presenters]
+    Web[Web ingress and React client] --> HTTP[API HTTP and MCP]
+    Web --> OAuth[OAuth issuer]
     HTTP --> Application[IAM application use cases]
+    OAuth --> Application
+    OAuth --> Adapters
     Application --> Domain[IAM domain]
     Application --> Ports[Capability application ports]
     Adapters[Kysely, Redis, hashing, mail and Node adapters] -. implements .-> Ports
@@ -101,21 +105,25 @@ consistency limits and the
 
 ## Delegated OAuth boundary
 
-[ADR-0012](decisions/0012-oauth-authorization-server-integration-and-grant-authority.md)
-is implemented by an embedded OAuth adapter in the Fastify API.
-[API composition](../../apps/api/src/composition-root/application.module.ts)
-supplies the same resource catalog to IAM and the adapter. The Web renders the
-consent page and follows a validated first-party sign-in continuation.
-[Nginx routes](../../apps/web/nginx.conf) send the consent decision API and OAuth
-protocol requests to Fastify. First-party client administration and
-connected-application management use the IAM HTTP API.
+The [OAuth runtime](../../apps/oauth/src/oauth-runtime.ts) hosts the existing
+Fastify and `oidc-provider` integration under the public issuer origin. Web
+renders the consent page and follows the validated first-party sign-in
+continuation. [Nginx](../../apps/web/nginx.conf) routes discovery, authorization,
+token and consent-decision requests to OAuth. First-party IAM routes, MCP and
+protected-resource metadata go to the API. The two backends consume the same
+MCP protected-resource descriptor.
 
-Issuer routes are registered when a valid `DELEGATED_OAUTH_CONFIG` is supplied.
-The normal API entry point supplies an empty protected-resource catalog. The
-[manual validation harness](../guides/manual-oauth-validation.md) provides a
-synthetic resource through its isolated composition. Production resource
-exposure and its accepted activation prerequisites remain with
-[Work #214](https://github.com/Oxelio/architecture-web/issues/214).
+OAuth and API share access-token keys and the dedicated access-token table.
+The OAuth runtime holds the private protocol keys and accesses private
+artifacts and pending interactions. API resource admission runs locally on
+PostgreSQL under the shared IAM transaction fence. Token exchange and refresh
+can run with API stopped, and MCP can admit existing credentials with OAuth
+stopped. Interactive authorization still uses a current first-party session
+and the Web/API sign-in flow. The [manual validation harness](../guides/manual-oauth-validation.md)
+uses a synthetic resource through the same admission contract. See
+[backend operations](../development/backend-runtime-operations.md) for
+configuration and coordinated cutover. The [MCP design](../technical-designs/TD-MCP-001.md)
+records the conditions for real-user exposure.
 
 ## Verification limits
 

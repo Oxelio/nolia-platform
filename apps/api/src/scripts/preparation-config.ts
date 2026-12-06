@@ -34,18 +34,35 @@ export function loadRuntimeLogins(env: NodeJS.ProcessEnv = process.env) {
     user: z.string().min(1),
     password: z.string().min(1),
   });
-  const result = z.object({ api: credential, worker: credential }).safeParse({
-    api: {
-      user: env["API_DATABASE_USER"],
-      password: env["API_DATABASE_PASSWORD"],
-    },
-    worker: {
-      user: env["WORKER_DATABASE_USER"],
-      password: env["WORKER_DATABASE_PASSWORD"],
-    },
-  });
+  const result = z
+    .object({ api: credential, worker: credential, oauth: credential })
+    .safeParse({
+      api: {
+        user: env["API_DATABASE_USER"],
+        password: env["API_DATABASE_PASSWORD"],
+      },
+      worker: {
+        user: env["WORKER_DATABASE_USER"],
+        password: env["WORKER_DATABASE_PASSWORD"],
+      },
+      oauth: {
+        user: env["OAUTH_DATABASE_USER"],
+        password: env["OAUTH_DATABASE_PASSWORD"],
+      },
+    });
   if (!result.success) {
     throw new Error("Invalid runtime login configuration");
   }
   return result.data;
+}
+
+export function loadOAuthProtocolReset(env: NodeJS.ProcessEnv = process.env) {
+  const result = z
+    .enum(["false", "true"])
+    .optional()
+    .safeParse(env["OAUTH_ALLOW_PROTOCOL_RESET"]);
+  if (!result.success) {
+    throw new Error("Invalid OAuth protocol reset configuration");
+  }
+  return result.data === "true";
 }
