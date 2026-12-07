@@ -2,7 +2,7 @@
 
 **Status:** Accepted
 
-**Content status:** Canonical (accepted target; not effective current architecture)
+**Content status:** Canonical
 
 **Document type:** Architecture Decision Record
 
@@ -11,10 +11,11 @@
 ## Context
 
 [Work #256](https://github.com/Oxelio/nolia-platform/issues/256) follows the
-Worker extraction in ADR-0014. The current OAuth provider and MCP admission
-are composed inside the API, share an artifact key ring, and use one
-protocol-artifact table. IAM already owns effective grants, immutable
-permission generations, revocation and authoritative admission.
+Worker extraction in ADR-0014. At the design baseline for Work #256, the
+OAuth provider and MCP admission were composed inside the API, shared an
+artifact key ring, and used one protocol-artifact table. IAM already owned
+effective grants, immutable permission generations, revocation and
+authoritative admission.
 
 ## Problem
 
@@ -122,8 +123,11 @@ Their authorization, protocol and MCP responsibility rationale remains.
 The approved [delegated authorization](../../specifications/SF-DELEGATED-AUTHORIZATION-001.md)
 and [MCP](../../specifications/SF-MCP-001.md) specifications own behavior.
 [TD-OAUTH-001](../../technical-designs/TD-OAUTH-001.md) owns implementation
-design, not current truth. When effective, synchronize the
-[overview](../overview.md), [dependency rules](../dependency-rules.md),
+design, not current truth. The decision became effective in the repository
+with the integration of [PR #277](https://github.com/Oxelio/nolia-platform/pull/277).
+The [overview](../overview.md), [dependency rules](../dependency-rules.md),
 [packages](../packages.md), [IAM security](../iam-security.md), and
 [backend operations](../../development/backend-runtime-operations.md)
-against integrated evidence. #254 and #258 retain their own scopes.
+describe the integrated architecture and its operational requirements.
+Integration and source release publication do not establish deployment or
+execution of the controlled cutover. #254 and #258 retain their own scopes.
