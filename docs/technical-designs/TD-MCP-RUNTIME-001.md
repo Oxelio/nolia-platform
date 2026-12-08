@@ -68,7 +68,7 @@ metadata, ping, listing, resource and initialized notification methods.
 No additional tool, generic use-case selector, delegated administrator,
 machine identity or new step-up policy is included. The trusted catalog
 owns permission lookup, schemas, mapping and presentation descriptors.
-The worker cannot define permissions or widen the catalog. Notifications
+The protocol host cannot define permissions or widen the catalog. Notifications
 owns preference semantics and IAM owns eligibility and account queries.
 
 ## 3. Trusted request validation
@@ -113,13 +113,13 @@ the smallest complete trusted profile validator; run differential tests
 against the pinned SDK and existing route fixtures. In particular establish
 header/era checks, malformed meta, parameter and capability checks and
 the exact successful callback boundary. A positive classification or
-worker acknowledgement cannot waive a missing trusted check.
+protocol-host acknowledgement cannot waive a missing trusted check.
 
 ## 4. Request-local invocation and private channel
 
 Candidate refinement: prefer Gateway-initiated per-request mTLS exchange
 and an opaque dispatch receipt returned on that exchange over a separate
-worker-initiated callback endpoint. This reduces inbound attack surface,
+protocol-host-initiated callback endpoint. This reduces inbound attack surface,
 instance-affinity routing and internal retries. Assess with the actual SDK
 before fixing the transport contract. A receipt is an untrusted trigger
 for the already validated original request, never evidence of authority.
@@ -151,7 +151,7 @@ operation may finish under existing rules. A transport timeout is not
 proof that a committed effect was undone. No automatic mutation retries
 or claim of external exactly-once execution.
 
-Construct worker input explicitly from validated required protocol fields,
+Construct protocol-host input explicitly from validated required protocol fields,
 not by forwarding raw HTTP, arbitrary metadata, cookies, Authorization,
 query parameters or headers. Use a request-local correlation identifier
 rather than reflecting arbitrary external IDs into internal authority.
@@ -168,17 +168,17 @@ configuration and instance-binding strategy before finalizing this design.
 
 ## 5. Authoritative responses and presentation
 
-Do not transparently proxy worker-supplied status, headers, JSON-RPC
+Do not transparently proxy protocol-host-supplied status, headers, JSON-RPC
 result, SSE events, challenge, content or success indicators. The Gateway
 owns external correlation, authoritative errors, confirmed business result
-and allowed response framing. The worker may at most supply bounded
+and allowed response framing. The protocol host may at most supply bounded
 non-authoritative protocol information; it cannot select a different
 result or request ID.
 
 Candidate: synthesize the protected response from the trusted outcome
 with a narrow JSON/Streamable HTTP framing adapter (or validate and
-reconstruct a strictly bounded worker envelope against that outcome).
-Prefer the Gateway not sending business results back to the worker at all
+reconstruct a strictly bounded protocol-host envelope against that outcome).
+Prefer the Gateway not sending business results back to the protocol host at all
 if the supported wire profile permits it. Preserve structured and text
 results and equivalent challenges. No response bytes implying successful
 mutation may be emitted before the authoritative use case succeeds.
@@ -186,7 +186,7 @@ Reject unexpected streams/events/fields, mismatches and invalid replies
 without interpreting them as business refusals.
 
 Non-protected discovery, tool descriptors and static App resource must
-also not become a channel for arbitrary worker-supplied tool definitions,
+also not become a channel for arbitrary protocol-host-supplied tool definitions,
 HTML, scripts or links. Derive or verify content from trusted versioned
 catalog and build artifact; do not introduce a generic response proxy.
 Preserve existing App restrictions and hosted client gates. A malicious
@@ -219,7 +219,7 @@ Compose only required application operations and adapters. Prefer an
 IAM-owned narrow account projection/construction seam; avoid full IAM
 composition with dummy password/MFA/session dependencies. Reuse Notifications
 preference read/update use cases and repository. Existing IAM Audit bridge
-records authentic refusals with verified attribution; no worker-controlled
+records authentic refusals with verified attribution; no protocol-host-controlled
 event topic or payload. Keep unrelated first-party and durable behavior.
 
 ## 7. Runtime access and custody
@@ -286,7 +286,7 @@ dependency loss and preflight failure. Keep the Web/API available when
 MCP is not configured or stopped; absence/outage is not grant revocation.
 Use runtime-specific health/lifecycle and actual DNS/ingress replacement
 verification. Existing-token MCP operations must work without API or
-OAuth processes, if Gateway, worker, PostgreSQL and ingress prerequisites
+OAuth processes, if Gateway, protocol host, PostgreSQL and ingress prerequisites
 are available. Issuance/refresh retain their existing prerequisites;
 interactive sign-in and consent may need API. Worker outage must not
 destroy durable effects. Redact logs, errors and diagnostics.
@@ -300,10 +300,10 @@ sessions, IAM and Outbox data. No reset or destructive data change is
 authorized. Inventory and verify a recoverable snapshot and coherent
 image/config/role set, quiesce affected runtimes, reconcile privileges,
 run preparation/preflight, start target runtimes, verify ingress and
-existing-token admission, issuance/refresh, revocation and worker progress.
+existing-token admission, issuance/refresh, revocation and Worker progress.
 Rollback is an operator-controlled coherent deployment/privilege recovery,
 not permanent parallel code. Remove embedded routes, dependencies, keys,
-legacy fallback and unused admission composition from API. Migrate
+obsolete embedded compatibility path and unused admission composition from API. Migrate
 synthetic OAuth harness and affected tests to actual new boundaries.
 Keep current architecture documents unchanged until target effective.
 
@@ -319,8 +319,8 @@ real-account activation gates. Minimum evidence map:
 | F1–F3 pre-Readiness feasibility | Isolated disposable spike on exact SDK 2.4.0; differential matrix against baseline valid/invalid transport fixtures; trusted execution and response proof with deliberately dishonest protocol peer; no production code |
 | Request state | Race consumption, swap/forge/expire/cancel/restart; no repeated effect; bounded memory and time |
 | Functional | Existing three tools, partial grants, advisory permission, explicit desired state, approved projections, text/App parity, correct challenge/refusal/failure |
-| Security | Two synthetic accounts; invalid/expired/revoked/wrong audience credentials; current permission generations; both revocation orderings; malicious tool/argument/response/metadata changes; no token or private data in worker input/logs |
-| Persistence | Real restricted logins and negative privilege tests; no API ordinary access-token reads; no worker SQL/Outbox; erasure, revocation and Audit regression |
+| Security | Two synthetic accounts; invalid/expired/revoked/wrong audience credentials; current permission generations; both revocation orderings; malicious tool/argument/response/metadata changes; no token or private data in protocol-host input/logs |
+| Persistence | Real restricted logins and negative privilege tests; no API ordinary access-token reads; no protocol-host SQL/Outbox; erasure, revocation and Audit regression |
 | Transport | Actual peers/certificates, invalid peer, bounded response, effective network access; no generic proxy |
 | Operations | Cold startup with API/OAuth stopped, independently stop/restart/recreate MCP components, disabled mode, bounded overload, dependency loss, clean cutover retaining credentials, no legacy |
 | Delivery | Workspace build/typechecks/lint/tests/coverage, applicable real integration tests and smoke, documentation links/format, coordinated image/release and architecture owner synchronization |
