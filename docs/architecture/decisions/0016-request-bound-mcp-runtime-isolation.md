@@ -30,7 +30,8 @@ that holds PostgreSQL access, access-token key material or reusable
 credentials. A caller-selected subject or permission cannot establish
 authority in that threat model. The exposed protocol implementation must
 not be able to substitute a requested operation or its arguments, dispatch
-arbitrary application functions, or fabricate an authoritative success.
+arbitrary application functions, or fabricate an authoritative business effect.
+Distinguish trusted execution from the integrity of its external presentation.
 
 Preserve a single IAM authority, autonomous bounded contexts, inward
 dependencies, current admission and revocation semantics, public MCP
@@ -48,37 +49,51 @@ engines or new approved operations.
 | Direct composition with RLS or constrained SQL | Narrower data access | Requires non-forgeable subject; risks transferring business policy to SQL |
 | API mediation (3B) | Existing trusted host | MCP depends on API availability |
 | Private executor (3C) | No direct SQL or key custody in protocol host | Reusable bearer tokens observed by host can be misused |
-| Request-bound Gateway/Executor and isolated protocol host (revised 3D) | Removes reusable credential custody from isolated host and binds original operation | Additional trust boundary, request/response validation and operational cost |
+| Request-bound Gateway/Executor and isolated protocol host (3D) | Removes reusable credential custody; independent protocol validation and wire-result integrity | Duplicated protocol interpretation and response construction; isolated SDK reduces to receipt/veto |
+| Finite trusted protocol implementation without SDK peer | Removes redundant peer | Owns evolving protocol implementation and broadens trusted protocol surface |
+| Request-bound Gateway/Executor with normal SDK lifecycle (3C+) | Retains credential and business execution isolation without a second protocol engine | Trusts SDK for complete protocol validity and external presentation; requires private callback |
 
 ## Decision
 
-**Accepted option:** revised 3D, as defined in the
-[Architecture Design checkpoint D1–D14](https://github.com/Oxelio/nolia-platform/issues/254#issuecomment-7504670374).
+**Accepted option:** 3C+, as defined by the
+[revised decisions R1–R12](https://github.com/Oxelio/nolia-platform/issues/254#issuecomment-7522131583)
+and [technology isolation refinement](https://github.com/Oxelio/nolia-platform/issues/254#issuecomment-7524705311).
 
 Use two independently executable MCP components, tentatively
 `apps/mcp-gateway` and `apps/mcp`. The trusted Gateway receives the original
-request through the trusted ingress, holds its credential, validates the
-security-relevant transport and protocol profile, and binds the immutable
-operation and arguments. Co-locate authoritative admission and execution
-with binding to avoid a separate credential-bearing network service or
-distributed invocation store.
+request through trusted ingress, holds its credential, establishes a bounded,
+unambiguous business invocation with immutable validated arguments, and
+owns authoritative IAM admission and execution. Co-locate binding and
+execution, not a second protocol engine or distributed invocation store.
 
-The isolated protocol host receives only necessary sanitized request data
-and a short-lived opaque single-use reference. It has no PostgreSQL
-identity, OAuth key rings, reusable external bearer credential custody,
-Redis, SMTP or generic Outbox capability. It cannot supply an authoritative
-actor, permission, arbitrary operation or altered arguments. Atomically
-consume the reference at its originating instance. The trusted boundary
-owns business admission, operation selection, minimal result projection,
-audit attribution and authoritative response outcome. Worker output is not
-authority for an effect or a successful result.
+The isolated protocol host receives only necessary sanitized protocol data
+and a short-lived opaque single-use reference. It has no PostgreSQL identity,
+OAuth key rings, reusable external bearer credential custody through the
+normal credential path, Redis, SMTP or generic Outbox capability. It cannot
+supply an authoritative actor, permission, arbitrary operation or altered
+arguments. Atomically consume the reference at its originating instance
+through a private authenticated callback associated with the live request.
+The trusted Gateway owns actual effects, minimal result projection, denial
+and failure classification and authentic Audit attribution. The SDK owns
+complete protocol validity, negotiation, dispatch and external presentation,
+including normal response serialization. The protocol host receives only
+the permitted typed outcome; it does not become an authorization authority.
+
+The protocol runtime selects a dedicated infrastructure adapter workspace
+for the TypeScript MCP SDK. Keep SDK-specific imports, types and protocol
+mapping in the adapter and its focused tests; the private execution contract
+is closed and SDK-independent. Prefer no SDK dependency in the trusted
+Gateway. Any narrow public validation dependency required there must be
+explicitly justified and included in its trusted computing base. No private
+SDK imports, generic MCP provider abstraction, alternative implementation
+or new business bounded context is required.
 
 IAM remains the sole grant authority. Reuse existing provider-independent
 credential resolution, current account/client/grant/permission/lineage
 checks and shared PostgreSQL admission fence. Preserve the admitted-before-
 revocation rule of the approved delegated authorization specification.
 The two MCP components implement one logical OAuth protected resource.
-No new bounded context, independent grant store or distributed transaction.
+No independent grant store or distributed transaction.
 
 The Gateway has a dedicated restricted PostgreSQL identity. OAuth and
 Gateway alone hold the necessary access-token keys; OAuth retains private
@@ -98,37 +113,58 @@ IAM state and Outbox. No destructive reset is authorized.
 
 Future sensitive operations must use owner-approved application contracts,
 effective delegated authority and applicable operation-specific confirmation
-or authentication policy. The current approved MCP operations are unchanged.
+or authentication policy. An untrusted presentation must not be the sole
+proof of confirmation or outcome when the approved policy requires independent
+trusted evidence. The current approved MCP operations are unchanged.
 No delegated administration, account deletion, MFA/password handling,
 machine-to-machine authority or new step-up flow is authorized by this ADR.
 
 ## Consequences and limits
 
-A compromised isolated protocol process cannot independently select a
-different authorized subject or operation, read the database directly or
-use issuer keys. These are target guarantees to be demonstrated, not
-evidence of effective isolation. The Gateway, issuer, database, ingress and
-host/kernel remain trusted in the primary threat model. Request binding
-does not prove human intent against a malicious authorized external client;
-authorized data disclosure, presentation deception, denial of service and
-new external request replay remain residual risks. One-shot internal
-references are not a general business-idempotency mechanism.
+The primary compromise scenario concerns the isolated protocol process,
+not the Gateway, issuer, database, ingress or host/kernel. Target guarantees
+are no direct SQL/key access, no reusable external bearer custody through
+the normal credential path, no substitution of bound business subject,
+operation or arguments, and no repeated consumption of a bound invocation.
+These are not yet production evidence. The host can consume a live invocation
+prematurely even if SDK-only protocol checks would normally reject it, falsify
+responses, discovery, challenges or presentation, observe legitimately returned
+data, and delay or deny service. It cannot by falsifying a response create an
+authoritative business effect or authentic Audit fact. Normal execution must
+still preserve the approved external behavior. Request binding does not prove
+human intent against a malicious authorized client and is not general business
+idempotency or external replay prevention. Do not claim to detect credentials
+arbitrarily embedded in user-supplied data.
 
-The additional process and authenticated channel require lifecycle,
-certificate, capacity and version coordination. Authoritative parsing,
-dispatch and result integrity must be shown compatible with the supported
-MCP profile without a fragile second full SDK implementation. If that
-cannot be established, return to Architecture Design rather than relax
-the accepted trust boundary.
+A private callback and authenticated channel require lifecycle, certificate,
+capacity, affinity and version coordination. Before Readiness, establish
+the feasibility of request binding with the normal SDK lifecycle, real callback
+and error mapping in both supported protocol eras. Verify dependency
+confinement as well as security boundaries. If this requires a duplicate wire
+engine or a material revision of the accepted assurances, return to Architecture
+Design rather than weaken the boundary.
 
-## Structural acceptance
+## Structural acceptance and historical rationale
 
-On 2026-12-08 the maintainer accepted revised 3D and D1–D14 in the design
-conversation. The [acceptance relay](https://github.com/Oxelio/nolia-platform/issues/254#issuecomment-7504751894)
-records the exact human response and scope; it is not a maintainer-authored
-GitHub approval. This acceptance does not establish Readiness, implementation
-or deployment evidence, merge authority, new functional approval or
-real-account activation.
+On 2026-12-08 the maintainer first accepted 3D (D1–D14), recorded in the
+[initial acceptance relay](https://github.com/Oxelio/nolia-platform/issues/254#issuecomment-7504751894).
+The [published feasibility spike](https://github.com/Oxelio/nolia-platform/tree/d2ad8525fdccf051ed266f8905429b93bbebc904/scripts/spikes/mcp-runtime)
+demonstrated the synthetic request-local mechanism and trusted finite response
+construction, but exposed profile compatibility gaps and the limited value of
+an SDK reduced to receipt/veto. F1/F3 were partially resolved and F2 resolved
+for the experimental mechanism. Maintaining two protocol interpretations and a
+finite formatter was judged disproportionate. The Work returned to Architecture
+Design; the comparison retained a private privilege boundary rather than
+accepting the broader trusted SDK/direct SQL exposure of 3A.
+
+The maintainer then approved 3C+ R1–R12 with the technology-isolation refinement,
+including the two explicit residual risks above. The
+[revised acceptance relay](https://github.com/Oxelio/nolia-platform/issues/254#issuecomment-7524782442)
+records the human response and scope; it is not a maintainer-authored GitHub
+approval. This replaces the earlier unintegrated 3D target. Git preserves
+the earlier design; no parallel ADR is needed. This acceptance does not
+establish Readiness, implementation or deployment evidence, merge authority,
+new functional approval or real-account activation.
 
 ## Relationship and synchronization
 
