@@ -93,19 +93,26 @@ parity remain governed by SF-MCP-001 and TD-MCP-001.
 
 | Trusted operation | Required permission | Input/result boundary |
 | --- | --- | --- |
-| Initialization/discovery bootstrap where currently required | Existing bootstrap permission | Existing protocol negotiation |
-| Account summary | `account.read` | No caller subject; identifier/masked fallback, verification state, creation date |
-| Preference read | `notifications.preferences.read` | No caller subject; three optional channel states; advisory write permission |
-| Preference set | `notifications.preferences.write` | Exactly one supported channel and desired boolean; confirmed state |
+| Protected bootstrap (`initialize`, `server/discover`) | `notifications.preferences.read` | Admission only; existing negotiation, no business mutation |
+| `get_my_account` | `account.read` | Strict empty arguments; username or masked fallback, optional email verification state, creation date |
+| `get_notification_preferences` | `notifications.preferences.read` | Strict empty arguments; email/Slack/SMS effective states with enabled defaults, advisory `notifications.preferences.write` result |
+| `set_notification_preference` | `notifications.preferences.write` | Exactly one supported channel and desired boolean; confirmed state |
 
-Preserve independent permissions and current handling of unauthenticated
-metadata, ping, listing, resource and initialized notification methods.
+Baseline `handlePost` serves `tools/list`, `resources/list`,
+`resources/read`, `ping` and `notifications/initialized` without
+business admission, subject to existing ingress and protocol checks.
+Protected-resource metadata is public. Preserve those distinctions.
+Malformed/unknown tools are rejected by the existing preparation path;
+do not turn them into bootstrap admissions. Inspect the actual route
+fixtures for exact error precedence and transport semantics.
+
 No additional tool, generic use-case selector, delegated administrator,
-machine identity or new step-up policy is included. The Gateway owns authoritative permission lookup, allowed operations and
-validated business arguments; the protocol adapter owns presentation and
-maps the closed execution contract to SDK schemas and descriptors.
-The protocol host cannot define effective permissions or widen execution. Notifications
-owns preference semantics and IAM owns eligibility and account queries.
+machine identity or new step-up policy is included. The Gateway owns
+authoritative permission lookup, allowed operations and validated business
+arguments; the protocol adapter owns presentation and maps the closed
+execution contract to SDK schemas and descriptors. The protocol host cannot
+define effective permissions or widen execution. Notifications owns
+preference semantics and IAM owns eligibility and account queries.
 
 ## 3. Trusted business binding and ordinary protocol validation
 
