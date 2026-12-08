@@ -82,6 +82,12 @@ The [architecture overview](../overview.md#delegated-oauth-boundary) describes
 source composition. [Backend operations](../../development/backend-runtime-operations.md)
 describes deployment activation.
 
+[ADR-0016](0016-request-bound-mcp-runtime-isolation.md) records the
+accepted request-bound MCP isolation target for Work #254. This decision
+is not effective current architecture until the scoped implementation is
+integrated; [TD-MCP-RUNTIME-001](../../technical-designs/TD-MCP-RUNTIME-001.md)
+remains in preparation.
+
 ## Open decisions
 
 The following topics are not established decisions merely because they are
