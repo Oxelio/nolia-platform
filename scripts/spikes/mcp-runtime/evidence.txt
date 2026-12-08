@@ -1,0 +1,185 @@
+▶ F1 | classifier, factory, tool callback and trusted call differential
+  ✔ read 2025-11-25 (46.4285ms)
+  ℹ {"classifier":"legacy","factory":1,"dispatch":1,"http":200,"framing":"text/event-stream","trusted":true}
+  ✔ read 2025-06-18 (6.3721ms)
+  ℹ {"classifier":"legacy","factory":1,"dispatch":1,"http":200,"framing":"text/event-stream","trusted":true}
+  ✔ read 2025-03-26 (2.1803ms)
+  ℹ {"classifier":"legacy","factory":1,"dispatch":1,"http":200,"framing":"text/event-stream","trusted":true}
+  ✔ read 2024-11-05 (1.6092ms)
+  ℹ {"classifier":"legacy","factory":1,"dispatch":1,"http":200,"framing":"text/event-stream","trusted":true}
+  ✔ read 2024-10-07 (1.6167ms)
+  ℹ {"classifier":"legacy","factory":1,"dispatch":1,"http":200,"framing":"text/event-stream","trusted":true}
+  ✔ legacy without revision (1.6901ms)
+  ℹ {"classifier":"legacy","factory":1,"dispatch":1,"http":200,"framing":"text/event-stream","trusted":true}
+  ✔ legacy unsupported header (1.2469ms)
+  ℹ {"classifier":"legacy","factory":1,"dispatch":0,"http":400,"framing":"application/json","rpcError":-32000,"trusted":false}
+  ✔ legacy wrong optional method (1.772ms)
+  ℹ {"classifier":"legacy","factory":1,"dispatch":1,"http":200,"framing":"text/event-stream","trusted":false}
+  ✔ legacy wrong optional name (1.4958ms)
+  ℹ {"classifier":"legacy","factory":1,"dispatch":1,"http":200,"framing":"text/event-stream","trusted":false}
+  ✔ legacy initialize (2.4772ms)
+  ℹ {"classifier":"legacy","factory":1,"dispatch":0,"http":200,"framing":"text/event-stream","negotiated":"2025-11-25","trusted":false}
+  ✔ legacy initialize version fallback (1.0592ms)
+  ℹ {"classifier":"legacy","factory":1,"dispatch":0,"http":200,"framing":"text/event-stream","negotiated":"2025-11-25","trusted":false}
+  ✔ legacy initialized notification (1.7766ms)
+  ℹ {"classifier":"legacy","factory":1,"dispatch":0,"http":202,"framing":"","trusted":false}
+  ✔ modern read (16.9693ms)
+  ℹ {"classifier":"modern","factory":1,"dispatch":1,"http":200,"framing":"application/json","trusted":true}
+  ✔ modern desired state (2.2453ms)
+  ℹ {"classifier":"modern","factory":1,"dispatch":1,"http":200,"framing":"application/json","trusted":true}
+  ✔ modern unsupported revision (1.0052ms)
+  ℹ {"classifier":"modern","factory":0,"dispatch":0,"http":400,"framing":"application/json","rpcError":-32022,"trusted":false}
+  ✔ modern header body revision mismatch (0.9761ms)
+  ℹ {"classifier":"reject","factory":0,"dispatch":0,"http":400,"framing":"application/json","rpcError":-32020,"trusted":false}
+  ✔ missing modern version header (1.1863ms)
+  ℹ {"classifier":"modern","factory":0,"dispatch":0,"http":400,"framing":"application/json","rpcError":-32020,"trusted":false}
+  ✔ missing modern method header (0.8066ms)
+  ℹ {"classifier":"modern","factory":0,"dispatch":0,"http":400,"framing":"application/json","rpcError":-32020,"trusted":false}
+  ✔ missing modern name header (0.918ms)
+  ℹ {"classifier":"modern","factory":0,"dispatch":0,"http":400,"framing":"application/json","rpcError":-32020,"trusted":false}
+  ✔ modern mismatched method (0.9414ms)
+  ℹ {"classifier":"reject","factory":0,"dispatch":0,"http":400,"framing":"application/json","rpcError":-32020,"trusted":false}
+  ✔ modern mismatched name (0.8522ms)
+  ℹ {"classifier":"modern","factory":0,"dispatch":0,"http":400,"framing":"application/json","rpcError":-32020,"trusted":false}
+  ✔ modern header without envelope (0.9966ms)
+  ℹ {"classifier":"reject","factory":0,"dispatch":0,"http":400,"framing":"application/json","rpcError":-32602,"trusted":false}
+  ✔ modern optional client info omitted (1.3465ms)
+  ℹ {"classifier":"modern","factory":1,"dispatch":1,"http":200,"framing":"application/json","trusted":true}
+  ✔ modern malformed client info (1.0125ms)
+  ℹ {"classifier":"reject","factory":0,"dispatch":0,"http":400,"framing":"application/json","rpcError":-32602,"trusted":false}
+  ✔ modern malformed capabilities (0.8096ms)
+  ℹ {"classifier":"reject","factory":0,"dispatch":0,"http":400,"framing":"application/json","rpcError":-32602,"trusted":false}
+  ✔ modern optional capabilities (2.0324ms)
+  ℹ {"classifier":"modern","factory":1,"dispatch":1,"http":200,"framing":"application/json","trusted":true}
+  ✔ modern extension metadata (1.7923ms)
+  ℹ {"classifier":"modern","factory":1,"dispatch":1,"http":200,"framing":"application/json","trusted":true}
+  ✔ unknown tool (3.7895ms)
+  ℹ {"classifier":"modern","factory":1,"dispatch":0,"http":200,"framing":"application/json","rpcError":-32602,"trusted":false}
+  ✔ unknown method (1.0069ms)
+  ℹ {"classifier":"modern","factory":1,"dispatch":0,"http":404,"framing":"application/json","rpcError":-32601,"trusted":false}
+  ✔ array args (1.4416ms)
+  ℹ {"classifier":"modern","factory":1,"dispatch":0,"http":200,"framing":"application/json","rpcError":-32602,"trusted":false}
+  ✔ null args (1.3098ms)
+  ℹ {"classifier":"modern","factory":1,"dispatch":0,"http":200,"framing":"application/json","rpcError":-32602,"trusted":false}
+  ✔ unexpected argument (1.6343ms)
+  ℹ {"classifier":"modern","factory":1,"dispatch":0,"http":200,"framing":"application/json","toolError":true,"trusted":false}
+  ✔ wrong write type (1.5568ms)
+  ℹ {"classifier":"modern","factory":1,"dispatch":0,"http":200,"framing":"application/json","toolError":true,"trusted":false}
+  ✔ wrong write channel (1.1803ms)
+  ℹ {"classifier":"legacy","factory":1,"dispatch":0,"http":200,"framing":"text/event-stream","toolError":true,"trusted":false}
+  ✔ malformed JSON syntax (0.7668ms)
+  ℹ {"classifier":"reject","factory":1,"dispatch":0,"http":400,"framing":"application/json","rpcError":-32700,"trusted":false}
+  ✔ bad JSON-RPC version (1.0613ms)
+  ℹ {"classifier":"reject","factory":0,"dispatch":0,"http":400,"framing":"application/json","rpcError":-32600,"trusted":false}
+  ✔ null ID (0.9446ms)
+  ℹ {"classifier":"reject","factory":0,"dispatch":0,"http":400,"framing":"application/json","rpcError":-32600,"trusted":false}
+  ✔ empty batch (0.8476ms)
+  ℹ {"classifier":"reject","factory":0,"dispatch":0,"http":400,"framing":"application/json","rpcError":-32600,"trusted":false}
+  ✔ single-element batch (1.0808ms)
+  ℹ {"classifier":"legacy","factory":1,"dispatch":1,"http":200,"framing":"text/event-stream","trusted":false}
+  ✔ posted response (0.7925ms)
+  ℹ {"classifier":"legacy","factory":1,"dispatch":0,"http":202,"framing":"","trusted":false}
+  ✔ wrong content type (0.4351ms)
+  ℹ {"classifier":"modern","factory":0,"dispatch":0,"http":415,"framing":"application/json","rpcError":-32000,"trusted":false}
+  ✔ missing SSE accept (0.6252ms)
+  ℹ {"classifier":"legacy","factory":1,"dispatch":0,"http":406,"framing":"application/json","rpcError":-32000,"trusted":false}
+  ✔ overlong body (0.8817ms)
+  ℹ {"classifier":"modern","factory":0,"dispatch":0,"http":413,"framing":"application/json","rpcError":-32000,"trusted":false}
+✔ F1 | classifier, factory, tool callback and trusted call differential (127.9896ms)
+✔ F2 | separate child uses the actual SDK in both eras and receives a projected request (958.7041ms)
+▶ F2 | bad receipts fail closed and cannot choose operation, arguments, actor or permission
+  ✔ operation (0.3475ms)
+  ✔ arguments (0.0871ms)
+  ✔ subject (0.0685ms)
+  ✔ permission (0.0755ms)
+  ✔ otherRequest (0.0603ms)
+  ✔ fabricated (0.0612ms)
+  ✔ unexpectedShape (0.0688ms)
+  ✔ extraResult (0.0631ms)
+✔ F2 | bad receipts fail closed and cannot choose operation, arguments, actor or permission (1.6362ms)
+✔ F2 | parallel claim, expiry, cancellation and lost state (0.4148ms)
+✔ F2 | failed attempt stays consumed and a second external request is a separate attempt (0.3918ms)
+✔ F2 | malformed original never asks the peer for a receipt or executes (1.8826ms)
+✔ F3 | trusted terminal JSON/SSE matches raw SDK for confirmed and refused tool effects (5.8499ms)
+✔ F3 | pinned clients consume both trusted response options in both eras (91.1612ms)
+ℹ App bytes=740870; SHA256=7803d6f777f5881618440166e84d8cff43b10e5ef5c9fb056c7b3b66105afbb1
+ℹ {"option":"trusted SDK","version":"2025-11-25","seen":[["POST",null,200,"text/event-stream"],["POST",null,202,null],["GET",null,405,null],["POST",null,200,"text/event-stream"],["POST",null,200,"text/event-stream"],["POST",null,200,"text/event-stream"],["POST",null,200,"text/event-stream"]]}
+ℹ {"option":"trusted SDK","version":"2026-07-28","seen":[["POST","server/discover",200,"application/json"],["POST","tools/list",200,"application/json"],["POST","resources/list",200,"application/json"],["POST","resources/read",200,"application/json"],["POST","tools/call",200,"application/json"]]}
+ℹ {"option":"finite","version":"2025-11-25","seen":[["POST",null,200,"text/event-stream"],["POST",null,202,null],["GET",null,405,null],["POST",null,200,"text/event-stream"],["POST",null,200,"text/event-stream"],["POST",null,200,"text/event-stream"],["POST",null,200,"text/event-stream"]]}
+ℹ {"option":"finite","version":"2026-07-28","seen":[["POST","server/discover",200,"application/json"],["POST","tools/list",200,"application/json"],["POST","resources/list",200,"application/json"],["POST","resources/read",200,"application/json"],["POST","tools/call",200,"application/json"]]}
+▶ F3 | metadata and challenges are trusted and peer values never become external output
+  ✔ falseSuccess (0.7291ms)
+  ✔ alteredResult (0.5982ms)
+  ✔ changedId (0.5298ms)
+  ✔ authorization (0.6468ms)
+  ✔ output (0.6209ms)
+  ✔ toolsList (0.6324ms)
+  ✔ resourceRead (0.5637ms)
+  ✔ unboundedResponseObject (0.6866ms)
+  ✔ malformed (0.6195ms)
+  ✔ extraChildOutput (403.4631ms)
+  ✔ overlongChildOutput (405.6717ms)
+✔ F3 | metadata and challenges are trusted and peer values never become external output (817.5996ms)
+✔ F2 | loopback TLS authenticates the expected peer roles in a Gateway-initiated exchange (607.5014ms)
+ℹ TLS 1.3; positive legacy/modern exchanges; unauthenticated, unrelated client and wrong server role denied
+ℹ tests 72
+ℹ suites 0
+ℹ pass 72
+ℹ fail 0
+ℹ cancelled 0
+ℹ skipped 0
+ℹ todo 0
+ℹ duration_ms 2465.056
+
+ RUN  v4.1.10 D:/Workspace/Personal/Projects/nolia-platform
+
+stdout | scripts/spikes/mcp-runtime/route-differential.test.ts > legacy valid
+{"label":"legacy valid","status":200,"admissions":1,"effects":1,"trustedCandidate":true}
+
+stdout | scripts/spikes/mcp-runtime/route-differential.test.ts > legacy optional route-header disagreement
+{"label":"legacy optional route-header disagreement","status":400,"admissions":0,"effects":0,"rpcError":-32602,"trustedCandidate":false}
+
+stdout | scripts/spikes/mcp-runtime/route-differential.test.ts > modern valid
+{"label":"modern valid","status":200,"admissions":1,"effects":1,"trustedCandidate":true}
+
+ ✓ scripts/spikes/mcp-runtime/route-differential.test.ts > legacy valid 71ms
+ ✓ scripts/spikes/mcp-runtime/route-differential.test.ts > legacy optional route-header disagreement 3ms
+ ✓ scripts/spikes/mcp-runtime/route-differential.test.ts > modern valid 36ms
+stdout | scripts/spikes/mcp-runtime/route-differential.test.ts > modern encoded name
+{"label":"modern encoded name","status":200,"admissions":1,"effects":1,"trustedCandidate":false}
+
+stdout | scripts/spikes/mcp-runtime/route-differential.test.ts > modern JSON/SSE Accept casing and weights
+{"label":"modern JSON/SSE Accept casing and weights","status":200,"admissions":1,"effects":1,"trustedCandidate":false}
+
+stdout | scripts/spikes/mcp-runtime/route-differential.test.ts > modern optional info omitted
+{"label":"modern optional info omitted","status":200,"admissions":1,"effects":1,"trustedCandidate":true}
+
+stdout | scripts/spikes/mcp-runtime/route-differential.test.ts > modern name missing
+{"label":"modern name missing","status":400,"admissions":0,"effects":0,"rpcError":-32020,"trustedCandidate":false}
+
+stdout | scripts/spikes/mcp-runtime/route-differential.test.ts > modern wrong name
+{"label":"modern wrong name","status":400,"admissions":0,"effects":0,"rpcError":-32020,"trustedCandidate":false}
+
+stdout | scripts/spikes/mcp-runtime/route-differential.test.ts > legacy unsupported version
+{"label":"legacy unsupported version","status":400,"admissions":1,"effects":0,"rpcError":-32600,"trustedCandidate":false}
+
+stdout | scripts/spikes/mcp-runtime/route-differential.test.ts > strict read schema
+{"label":"strict read schema","status":400,"admissions":0,"effects":0,"rpcError":-32602,"trustedCandidate":false}
+
+stdout | scripts/spikes/mcp-runtime/route-differential.test.ts > legacy batch outside Nolia profile
+{"label":"legacy batch outside Nolia profile","status":400,"admissions":0,"effects":0,"rpcError":-32602,"trustedCandidate":false}
+
+ ✓ scripts/spikes/mcp-runtime/route-differential.test.ts > modern encoded name 3ms
+ ✓ scripts/spikes/mcp-runtime/route-differential.test.ts > modern JSON/SSE Accept casing and weights 3ms
+ ✓ scripts/spikes/mcp-runtime/route-differential.test.ts > modern optional info omitted 3ms
+ ✓ scripts/spikes/mcp-runtime/route-differential.test.ts > modern name missing 2ms
+ ✓ scripts/spikes/mcp-runtime/route-differential.test.ts > modern wrong name 2ms
+ ✓ scripts/spikes/mcp-runtime/route-differential.test.ts > legacy unsupported version 2ms
+ ✓ scripts/spikes/mcp-runtime/route-differential.test.ts > strict read schema 2ms
+ ✓ scripts/spikes/mcp-runtime/route-differential.test.ts > legacy batch outside Nolia profile 1ms
+
+ Test Files  1 passed (1)
+      Tests  11 passed (11)
+   Start at  14:19:32
+   Duration  2.02s (transform 812ms, setup 0ms, import 1.51s, tests 135ms, environment 0ms)
+
