@@ -14,7 +14,10 @@
 
 **Work Type:** Product Behavior Change
 
-**Approval:** Human Functional Approval recorded on 2026-11-28
+**Approval:** Human Functional Approval recorded on 2026-11-28;
+scoped compatibility amendment approved on 2026-12-09 (Work #254).
+The amendment is an approved target until delivered; the integrated
+baseline remains effective in the meantime.
 
 **Source Exploration:** [Work #214 functional baseline](https://github.com/Oxelio/architecture-web/issues/214#issuecomment-7245154124)
 
@@ -114,6 +117,27 @@ permission denial. An unsupported channel is rejected. An unavailable
 dependency produces a temporary-failure outcome. A refusal or technical failure
 cannot report success or disclose another account's existence.
 
+For the existing MCP resource, a tool request rejected for protocol
+incompatibility before reaching its business-operation admission returns
+a protocol rejection, even if its credential would otherwise be absent,
+unusable or insufficient. It does not initiate admission, request
+additional authorization or create a delegated-authorization-denied
+Audit fact. A dependency that was not consulted cannot determine this
+outcome. This rule does not change the separate protected connection
+bootstrap or the admission outcomes of supported operations.
+
+Reject repeated Authorization header lines before admission. Do not select
+one credential or interpret the repetition as a missing credential.
+Return a protocol rejection without an authorization challenge or
+admission-denial Audit fact. Ordinary single missing, malformed or
+unusable credentials on supported protected requests retain their
+existing handling.
+
+Actual admission refusals retain the delegated authorization and Audit
+policies referenced in section 7. A protocol rejection alone is not an
+authorization decision. These distinctions apply to this MCP resource,
+not a new global IAM or Audit policy.
+
 ## 10. Security and privacy requirements
 
 Derive the subject from admitted credentials. Keep credentials and internal
@@ -151,6 +175,9 @@ codes, client integration and presentation implementation belong to design.
 - [ ] **AC-12** Keep credentials, internal account identifiers and foreign-account existence out of results and failures (FR-02, FR-06).
 - [ ] **AC-13** Validate the private experience with ChatGPT and at least one other compatible client (FR-06).
 
+- [ ] **AC-14** Reject otherwise bindable tool requests that fail protocol compatibility before operation admission, without requesting authorization, dispatching an operation or recording an admission-denial fact (section 9).
+- [ ] **AC-15** Reject repeated Authorization header lines without selecting a credential, admitting, challenging or recording an admission-denial fact; retain ordinary credential and genuine denial behavior (section 9).
+
 ## 14. Human approval
 
 **Decision:** Approved
@@ -161,3 +188,10 @@ explicit single-channel changes, and interactive and text-only experiences.
 
 **Authority / record:** Architecture Web maintainer, 2026-11-28.
 [Human Functional Approval](https://github.com/Oxelio/architecture-web/issues/214#issuecomment-7245223476)
+
+**Approved scoped amendment (Work #254):** P1/P2 compound protocol and
+credential rejection precedence, section 9 and AC-14/AC-15. All other
+approved behavior and activation constraints remain in force.
+
+**Authority / record:** Architecture Web maintainer, 2026-12-09.
+[Human Functional Approval relay](https://github.com/Oxelio/nolia-platform/issues/254#issuecomment-7557544687).
