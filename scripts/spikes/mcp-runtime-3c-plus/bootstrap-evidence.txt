@@ -1,0 +1,44 @@
+Vitest 4.1.10, SDK 2.4.0, Node v26.13.1 (sanitized output excerpts)
+Tuple: HTTP status, result/RPC code, admission count, challenge, denial Audit count, legacy negotiated version.
+BOOTSTRAP {"version":"2025-11-25","label":"required only","baseline":[200,"result",1,false,0,"2025-11-25"],"candidate":[200,"result",1,false,0,"2025-11-25"],"guarded":[200,"result",1,false,0,"2025-11-25"],"revised":[200,"result",1,false,0,"2025-11-25"]}
+BOOTSTRAP {"version":"2025-11-25","label":"optional metadata and App","baseline":[200,"result",1,false,0,"2025-11-25"],"candidate":[200,"result",1,false,0,"2025-11-25"],"guarded":[200,"result",1,false,0,"2025-11-25"],"revised":[200,"result",1,false,0,"2025-11-25"]}
+BOOTSTRAP {"version":"2025-11-25","label":"without params","baseline":[404,-32601,0,false,0,null],"candidate":[200,-32603,1,false,0,null],"guarded":[404,-32601,0,false,0,null],"revised":[404,-32601,0,false,0,null]}
+BOOTSTRAP {"version":"2025-11-25","label":"missing clientInfo","baseline":[404,-32601,0,false,0,null],"candidate":[200,-32603,1,false,0,null],"guarded":[404,-32601,0,false,0,null],"revised":[404,-32601,0,false,0,null]}
+BOOTSTRAP {"version":"2025-11-25","label":"malformed version type","baseline":[404,-32601,0,false,0,null],"candidate":[200,-32603,1,false,0,null],"guarded":[404,-32601,0,false,0,null],"revised":[404,-32601,0,false,0,null]}
+BOOTSTRAP {"version":"2025-11-25","label":"malformed optional title","baseline":[404,-32601,0,false,0,null],"candidate":[200,-32603,1,false,0,null],"guarded":[404,-32601,0,false,0,null],"revised":[404,-32601,0,false,0,null]}
+BOOTSTRAP {"version":"2025-11-25","label":"malformed icon","baseline":[404,-32601,0,false,0,null],"candidate":[200,-32603,1,false,0,null],"guarded":[404,-32601,0,false,0,null],"revised":[404,-32601,0,false,0,null]}
+BOOTSTRAP {"version":"2025-11-25","label":"malformed roots","baseline":[404,-32601,0,false,0,null],"candidate":[200,-32603,1,false,0,null],"guarded":[404,-32601,0,false,0,null],"revised":[404,-32601,0,false,0,null]}
+BOOTSTRAP {"version":"2025-11-25","label":"malformed unknown extension","baseline":[404,-32601,0,false,0,null],"candidate":[200,"result",1,false,0,"2025-11-25"],"guarded":[200,"result",1,false,0,"2025-11-25"],"revised":[404,-32601,0,false,0,null]}
+BOOTSTRAP {"version":"2025-11-25","label":"malformed experimental entry","baseline":[404,-32601,0,false,0,null],"candidate":[200,"result",1,false,0,"2025-11-25"],"guarded":[200,"result",1,false,0,"2025-11-25"],"revised":[404,-32601,0,false,0,null]}
+BOOTSTRAP {"version":"2025-11-25","label":"malformed legacy tasks","baseline":[404,-32601,0,false,0,null],"candidate":[200,"result",1,false,0,"2025-11-25"],"guarded":[200,"result",1,false,0,"2025-11-25"],"revised":[404,-32601,0,false,0,null]}
+BOOTSTRAP {"version":"2025-11-25","label":"malformed App declaration","baseline":[200,"result",1,false,0,"2025-11-25"],"candidate":[200,"result",1,false,0,"2025-11-25"],"guarded":[200,"result",1,false,0,"2025-11-25"],"revised":[200,"result",1,false,0,"2025-11-25"]}
+BOOTSTRAP {"version":"2025-11-25","label":"unsupported body version","baseline":[200,"result",1,false,0,"2025-11-25"],"candidate":[200,"result",1,false,0,"2025-11-25"],"guarded":[200,"result",1,false,0,"2025-11-25"],"revised":[200,"result",1,false,0,"2025-11-25"]}
+BOOTSTRAP {"version":"2025-11-25","label":"unsupported header version","baseline":[200,"result",1,false,0,"2025-11-25"],"candidate":[200,"result",1,false,0,"2025-11-25"],"guarded":[200,"result",1,false,0,"2025-11-25"],"revised":[200,"result",1,false,0,"2025-11-25"]}
+BOOTSTRAP {"version":"2025-11-25","label":"routing mismatch","baseline":[400,-32602,0,false,0,null],"candidate":[400,-32602,0,false,0,null],"guarded":[400,-32602,0,false,0,null],"revised":[400,-32602,0,false,0,null]}
+BOOTSTRAP {"version":"2026-07-28","label":"required metadata","baseline":[200,"result",1,false,0,null],"candidate":[200,"result",1,false,0,null],"guarded":[200,"result",1,false,0,null],"revised":[200,"result",1,false,0,null]}
+BOOTSTRAP {"version":"2026-07-28","label":"missing metadata","baseline":[400,-32600,0,false,0,null],"candidate":[400,-32600,0,false,0,null],"guarded":[400,-32600,0,false,0,null],"revised":[400,-32600,0,false,0,null]}
+BOOTSTRAP {"version":"2026-07-28","label":"malformed metadata container","baseline":[400,-32602,0,false,0,null],"candidate":[400,-32600,0,false,0,null],"guarded":[400,-32602,0,false,0,null],"revised":[400,-32602,0,false,0,null]}
+BOOTSTRAP {"version":"2026-07-28","label":"missing capabilities","baseline":[400,-32600,0,false,0,null],"candidate":[400,-32600,0,false,0,null],"guarded":[400,-32600,0,false,0,null],"revised":[400,-32600,0,false,0,null]}
+BOOTSTRAP {"version":"2026-07-28","label":"missing client info","baseline":[200,"result",1,false,0,null],"candidate":[200,"result",1,false,0,null],"guarded":[200,"result",1,false,0,null],"revised":[200,"result",1,false,0,null]}
+BOOTSTRAP {"version":"2026-07-28","label":"optional metadata and App","baseline":[200,"result",1,false,0,null],"candidate":[200,"result",1,false,0,null],"guarded":[200,"result",1,false,0,null],"revised":[200,"result",1,false,0,null]}
+BOOTSTRAP {"version":"2026-07-28","label":"malformed optional title","baseline":[400,-32600,0,false,0,null],"candidate":[400,-32600,0,false,0,null],"guarded":[400,-32600,0,false,0,null],"revised":[400,-32600,0,false,0,null]}
+BOOTSTRAP {"version":"2026-07-28","label":"malformed unknown extension","baseline":[400,-32600,0,false,0,null],"candidate":[200,"result",1,false,0,null],"guarded":[200,"result",1,false,0,null],"revised":[400,-32600,0,false,0,null]}
+BOOTSTRAP {"version":"2026-07-28","label":"malformed experimental entry","baseline":[400,-32600,0,false,0,null],"candidate":[200,"result",1,false,0,null],"guarded":[200,"result",1,false,0,null],"revised":[400,-32600,0,false,0,null]}
+BOOTSTRAP {"version":"2026-07-28","label":"malformed retired tasks","baseline":[200,"result",1,false,0,null],"candidate":[200,"result",1,false,0,null],"guarded":[200,"result",1,false,0,null],"revised":[200,"result",1,false,0,null]}
+BOOTSTRAP {"version":"2026-07-28","label":"malformed App declaration","baseline":[200,"result",1,false,0,null],"candidate":[200,"result",1,false,0,null],"guarded":[200,"result",1,false,0,null],"revised":[200,"result",1,false,0,null]}
+BOOTSTRAP {"version":"2026-07-28","label":"malformed progress token","baseline":[400,-32602,0,false,0,null],"candidate":[400,-32600,0,false,0,null],"guarded":[400,-32602,0,false,0,null],"revised":[400,-32602,0,false,0,null]}
+BOOTSTRAP {"version":"2026-07-28","label":"malformed log level","baseline":[400,-32600,0,false,0,null],"candidate":[400,-32600,0,false,0,null],"guarded":[400,-32600,0,false,0,null],"revised":[400,-32600,0,false,0,null]}
+BOOTSTRAP {"version":"2026-07-28","label":"unsupported version","baseline":[400,-32022,0,false,0,null],"candidate":[400,-32022,0,false,0,null],"guarded":[400,-32022,0,false,0,null],"revised":[400,-32022,0,false,0,null]}
+BOOTSTRAP {"version":"2026-07-28","label":"version inconsistency","baseline":[400,-32020,0,false,0,null],"candidate":[400,-32020,0,false,0,null],"guarded":[400,-32020,0,false,0,null],"revised":[400,-32020,0,false,0,null]}
+BOOTSTRAP {"version":"2026-07-28","label":"routing mismatch","baseline":[400,-32020,0,false,0,null],"candidate":[400,-32020,0,false,0,null],"guarded":[400,-32020,0,false,0,null],"revised":[400,-32020,0,false,0,null]}
+BOOTSTRAP {"version":"2026-07-28","label":"unexpected routing name","baseline":[200,"result",1,false,0,null],"candidate":[200,"result",1,false,0,null],"guarded":[200,"result",1,false,0,null],"revised":[200,"result",1,false,0,null]}
+BOOTSTRAP-DENIAL {"version":"2025-11-25","kind":"missing","status":401,"callbacks":1,"auditCount":1,"challenge":true}
+BOOTSTRAP-DENIAL {"version":"2025-11-25","kind":"invalid","status":401,"callbacks":1,"auditCount":1,"challenge":true}
+BOOTSTRAP-DENIAL {"version":"2025-11-25","kind":"insufficient","status":403,"callbacks":1,"auditCount":1,"challenge":true}
+BOOTSTRAP-DENIAL {"version":"2025-11-25","kind":"unavailable","status":503,"callbacks":1,"auditCount":0,"challenge":false}
+BOOTSTRAP-DENIAL {"version":"2026-07-28","kind":"missing","status":401,"callbacks":1,"auditCount":1,"challenge":true}
+BOOTSTRAP-DENIAL {"version":"2026-07-28","kind":"invalid","status":401,"callbacks":1,"auditCount":1,"challenge":true}
+BOOTSTRAP-DENIAL {"version":"2026-07-28","kind":"insufficient","status":403,"callbacks":1,"auditCount":1,"challenge":true}
+BOOTSTRAP-DENIAL {"version":"2026-07-28","kind":"unavailable","status":503,"callbacks":1,"auditCount":0,"challenge":false}
+ Test Files  1 passed (1)
+      Tests  49 passed (49)

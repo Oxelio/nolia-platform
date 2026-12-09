@@ -1,0 +1,23 @@
+sha256:5abc6e5000b5395658bcb958084dc7420e45e20f5b7ce7b63ce77898b61097d5 linux/amd64
+nginx version: nginx/1.31.3
+v26.8.1
+PASS single valid: HTTP 204, upstream=1, admission=1
+PASS missing: HTTP 401, upstream=1, admission=1
+PASS single malformed: HTTP 401, upstream=1, admission=1
+PASS comma-combined single: HTTP 401, upstream=1, admission=1
+PASS different duplicate: HTTP 400, upstream=0, admission=0
+PASS identical duplicate: HTTP 400, upstream=0, admission=0
+PASS mixed casing duplicate: HTTP 400, upstream=0, admission=0
+PASS empty before credential: HTTP 400, upstream=0, admission=0
+PASS public metadata duplicate: HTTP 400, upstream=0, admission=0
+PASS public metadata without admission: HTTP 204, upstream=1, admission=0
+PASS direct Node duplicate: HTTP 400, upstream=1, admission=0
+PASS repeated Mcp-Method: HTTP 400, upstream=1, admission=0
+PASS repeated Mcp-Name: HTTP 400, upstream=1, admission=0
+PASS repeated Mcp-Protocol-Version: HTTP 400, upstream=1, admission=0
+PASS baseline retries upstream disconnect on /mcp: HTTP 502, upstream=2, admission=0
+PASS baseline retries upstream disconnect on /.well-known/oauth-protected-resource/mcp: HTTP 502, upstream=2, admission=0
+PASS candidate disables retry on /mcp: HTTP 502, upstream=1, admission=0
+PASS candidate disables retry on /.well-known/oauth-protected-resource/mcp: HTTP 502, upstream=1, admission=0
+PASS candidate disables retry on POST /mcp: HTTP 502, upstream=1, admission=0
+PASS synthetic credential absent from captured logs and config diagnostics

@@ -1,0 +1,35 @@
+Nginx smoke: start Web on an isolated network with both upstreams absent
+Nginx smoke: validate config and output sinks
+Nginx smoke: probe 1
+Nginx smoke: probe 2
+Nginx smoke: probe 3
+Nginx smoke: exercise ordinary and upstream HTTP requests
+Nginx smoke: probe 4
+Nginx smoke: probe 5
+Nginx smoke: probe 6
+Nginx smoke: probe 7
+Nginx smoke: probe 8
+Nginx smoke: probe 9
+Nginx smoke: probe 10
+Nginx smoke: probe 11
+Nginx smoke: probe 12
+Nginx smoke: probe 13
+Nginx smoke: probe 14
+Nginx smoke: probe 15
+Nginx smoke: probe 16
+Nginx smoke: probe 17
+Nginx smoke: probe 18
+Nginx smoke: probe 19
+Nginx smoke: probe 20
+Nginx smoke: probe 21
+Nginx smoke: probe 22
+Nginx smoke: probe 23
+Nginx smoke: isolate upstream outages and recover after DNS replacement
+Nginx smoke: probe 24
+Nginx smoke: probe 25
+Nginx smoke: probe 26
+Nginx smoke: probe 27
+Nginx smoke: probe 28
+Nginx smoke: exercise malformed early-parser requests
+Nginx smoke: inspect all Nginx log sinks
+PASS: Nginx access/error logs contain no synthetic credential

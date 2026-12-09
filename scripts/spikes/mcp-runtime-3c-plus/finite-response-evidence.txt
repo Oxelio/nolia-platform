@@ -1,0 +1,27 @@
+APP 2025-11-25 source=740870 serialized=774304 exact=1048576 plusOne=rejected
+APP 2026-07-28 source=740870 serialized=774431 exact=1048576 plusOne=rejected
+✔ SDK serializes App in both eras and enforces the exact 1 MiB boundary (78.3505ms)
+COMMIT 2025-11-25 ok HTTP=200 admission=1 mutations=1
+COMMIT 2025-11-25 missing HTTP=401 admission=1 mutations=0
+COMMIT 2025-11-25 invalid HTTP=401 admission=1 mutations=0
+COMMIT 2025-11-25 insufficient HTTP=403 admission=1 mutations=0
+COMMIT 2025-11-25 unavailable HTTP=503 admission=1 mutations=0
+COMMIT 2025-11-25 technical HTTP=500 admission=1 mutations=0
+COMMIT 2025-11-25 operationUnavailable HTTP=200 admission=1 mutations=0
+COMMIT 2026-07-28 ok HTTP=200 admission=1 mutations=1
+COMMIT 2026-07-28 missing HTTP=401 admission=1 mutations=0
+COMMIT 2026-07-28 invalid HTTP=401 admission=1 mutations=0
+COMMIT 2026-07-28 insufficient HTTP=403 admission=1 mutations=0
+COMMIT 2026-07-28 unavailable HTTP=503 admission=1 mutations=0
+COMMIT 2026-07-28 technical HTTP=500 admission=1 mutations=0
+COMMIT 2026-07-28 operationUnavailable HTTP=503 admission=1 mutations=0
+LIFECYCLE slots=8 peakRetainedBytes=3873448 excessAdmission=0 preCommitDeadline503=1 deadlineAbort=1 clientAbort=1 pausedConsumer=1 live=0 retainedBytes=0 noRepeatedAdmissionOrMutation=true
+✔ actual SDK callback completes before public header commit; write retains slots (2580.7342ms)
+ℹ tests 2
+ℹ suites 0
+ℹ pass 2
+ℹ fail 0
+ℹ cancelled 0
+ℹ skipped 0
+ℹ todo 0
+ℹ duration_ms 3149.9774

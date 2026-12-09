@@ -1,0 +1,22 @@
+✔ F1 | encoded modern Mcp-Name and weighted case-insensitive Accept reach ordinary callbacks (1136.2802ms)
+✔ F1 | duplicate security-relevant header lines are rejected before binding (10.8047ms)
+✔ F1 | inconsistent routing and unsupported legacy never reach the honest mutation callback (71.5227ms)
+ℹ callback-only unsupported legacy: five HTTP 400, codes -32600,-32600,-32600,-32600,-32600; zero admission/effect/Audit
+✔ F1 | public metadata and discovery never consume a slot; protected bootstrap does (36.2463ms)
+✔ F3 | actual SDK 2025-11-25 client discovers, reads built App and consumes typed results (151.7107ms)
+ℹ [["POST",200,"text/event-stream"],["POST",202,null],["GET",405,"application/json"],["POST",200,"text/event-stream"],["POST",200,"text/event-stream"],["POST",200,"text/event-stream"],["POST",200,"text/event-stream"],["POST",200,"text/event-stream"],["POST",200,"text/event-stream"]]
+✔ F3 | actual SDK 2026-07-28 client discovers, reads built App and consumes typed results (106.9312ms)
+ℹ [["POST",200,"application/json"],["POST",200,"application/json"],["POST",200,"application/json"],["POST",200,"application/json"],["POST",200,"application/json"],["POST",200,"application/json"],["POST",200,"application/json"]]
+✔ F3 | correlated narrow failure mapping preserves challenges and technical distinction (156.89ms)
+✔ F3 | application failure retains legacy tool error and modern HTTP unavailability (24.745ms)
+✔ F3 | partial permission preview, defaults and closed data projections (11.9955ms)
+✔ F3 | bundled App in a sandboxed browser frame drives exactly one real callback (2164.3598ms)
+✔ F3 | synthetic faulty presentation cannot create trusted effects; headers, bytes and time are bounded (1221.7211ms)
+ℹ tests 11
+ℹ suites 0
+ℹ pass 11
+ℹ fail 0
+ℹ cancelled 0
+ℹ skipped 0
+ℹ todo 0
+ℹ duration_ms 5649.6091
