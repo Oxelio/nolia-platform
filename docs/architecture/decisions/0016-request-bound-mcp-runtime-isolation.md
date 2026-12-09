@@ -57,7 +57,8 @@ engines or new approved operations.
 
 **Accepted option:** 3C+, as defined by the
 [revised decisions R1–R12](https://github.com/Oxelio/nolia-platform/issues/254#issuecomment-7522131583)
-and [technology isolation refinement](https://github.com/Oxelio/nolia-platform/issues/254#issuecomment-7524705311).
+and [technology isolation refinement](https://github.com/Oxelio/nolia-platform/issues/254#issuecomment-7524705311),
+as amended by the [private adapter decision](https://github.com/Oxelio/nolia-platform/issues/254#issuecomment-7537775792).
 
 Use two independently executable MCP components, tentatively
 `apps/mcp-gateway` and `apps/mcp`. The trusted Gateway receives the original
@@ -79,14 +80,21 @@ complete protocol validity, negotiation, dispatch and external presentation,
 including normal response serialization. The protocol host receives only
 the permitted typed outcome; it does not become an authorization authority.
 
-The protocol runtime selects a dedicated infrastructure adapter workspace
-for the TypeScript MCP SDK. Keep SDK-specific imports, types and protocol
-mapping in the adapter and its focused tests; the private execution contract
-is closed and SDK-independent. Prefer no SDK dependency in the trusted
-Gateway. Any narrow public validation dependency required there must be
-explicitly justified and included in its trusted computing base. No private
-SDK imports, generic MCP provider abstraction, alternative implementation
-or new business bounded context is required.
+The protocol runtime composes a private inbound adapter for the TypeScript
+MCP SDK within its own application workspace. Keep SDK-specific imports,
+types and protocol mapping confined to that adapter and its focused tests.
+A separate SDK workspace is not justified by the current single consumer
+or by the runtime security boundary. Reconsider extraction if a concrete
+reuse, independent build or qualification need arises. The closed private
+execution contract is SDK-independent and may use a minimal shared technical
+workspace when its actual cross-runtime schemas and ownership warrant it.
+Neither application imports the other's private implementation. Prefer no
+SDK dependency in the trusted Gateway. Any narrow public validation
+dependency required there must be explicitly justified and included in its
+trusted computing base. No private SDK imports, generic MCP provider
+abstraction, alternative implementation or new business bounded context
+is required. Verify module and runtime dependency confinement; physical
+package separation is not a security sandbox.
 
 IAM remains the sole grant authority. Reuse existing provider-independent
 credential resolution, current account/client/grant/permission/lineage
@@ -161,8 +169,19 @@ The maintainer then approved 3C+ R1–R12 with the technology-isolation refineme
 including the two explicit residual risks above. The
 [revised acceptance relay](https://github.com/Oxelio/nolia-platform/issues/254#issuecomment-7524782442)
 records the human response and scope; it is not a maintainer-authored GitHub
-approval. This replaces the earlier unintegrated 3D target. Git preserves
-the earlier design; no parallel ADR is needed. This acceptance does not
+approval. This replaces the earlier unintegrated 3D target.
+
+On 2026-12-09 the maintainer accepted the scoped R1/R2/R5/R12 amendment,
+recorded in the [private adapter acceptance relay](https://github.com/Oxelio/nolia-platform/issues/254#issuecomment-7537996611).
+It replaces only the dedicated SDK workspace requirement with the
+application-private adapter and proportionate technical contract boundary.
+ADR-0009 permits specialized packages without requiring one per technology;
+ADR-0013 treats MCP as an inbound adapter. The private OAuth protocol
+integration illustrates the same placement pattern. A separate SDK
+workspace would not inherently violate DDD, but has no demonstrated
+additional benefit sufficient to justify its overhead here. All other
+3C+ decisions, including R11 residual risks, remain unchanged. Git preserves
+the earlier design; no parallel ADR is needed. These acceptances do not
 establish Readiness, implementation or deployment evidence, merge authority,
 new functional approval or real-account activation.
 

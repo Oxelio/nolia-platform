@@ -33,7 +33,8 @@ as the target.
 This document is a preparation candidate for the accepted 3C+ target.
 Sections 3–5 specify the focused feasibility delta (F1–F3 revised below).
 The [structural acceptance](https://github.com/Oxelio/nolia-platform/issues/254#issuecomment-7524782442)
-permits preparation, not production implementation or Readiness.
+and [scoped private adapter amendment acceptance](https://github.com/Oxelio/nolia-platform/issues/254#issuecomment-7537996611)
+permit preparation, not production implementation or Readiness.
 
 ## 1. Scope and responsibilities
 
@@ -50,24 +51,30 @@ These are executable composition boundaries, not new bounded contexts.
 
 ### Technology and package boundaries
 
-Use the repository's `packages/adapters/<area>/<technology>` organization.
-The candidate SDK integration workspace is
-`packages/adapters/mcp/protocol-typescript-sdk`, with public package name
-`@architecture/mcp-protocol-typescript-sdk`. It owns SDK registration,
+Keep the SDK integration in an application-private protocol adapter inside
+`apps/mcp` (candidate `src/adapters/protocol`). It owns SDK registration,
 schema adaptation, negotiation, dispatch, MCP-specific resource metadata,
 serialization and protocol error mapping. `apps/mcp` selects/configures
-the adapter and composes private transport; it owns executable lifecycle.
+the adapter and composes private transport (candidate private gateway-client
+adapter); it owns executable lifecycle. No separate SDK workspace is
+required. Apply the existing module/import conventions and keep local
+implementation choices proportional. A future extraction requires a
+concrete architectural boundary need, not a technology name alone.
 The browser-side MCP App artifact and extension dependencies should remain
 in a focused presentation/build boundary with no privileged server imports.
 Do not place browser runtime dependencies in Gateway.
 
 The shared public resource descriptor `@architecture/mcp-resource` retains
 its existing purpose. A narrow, closed execution contract is required by
-the two runtimes (candidate dedicated shared technical workspace, exact
-placement to follow repository inspection). It contains only the agreed
-operation identifiers, strict input/output schemas, invocation references
-and typed outcomes necessary at this boundary. It does not own domain
-models or IAM policy. The Gateway owns the authoritative interpretation
+the two runtimes. Prefer a minimal shared technical contract workspace
+if actual shared schemas and ownership warrant it; determine placement
+under ADR-0009 conventions in Preparing, without broadening the shared
+resource descriptor. The Gateway owns the execution interface semantics.
+The shared contract contains only agreed operation identifiers, runtime
+validation schemas, invocation references and typed outcomes necessary
+at this boundary. It is not a runtime, application service, shared domain
+model or IAM policy owner. TypeScript types alone are not network input
+validation. The Gateway owns the authoritative interpretation
 and permission mapping; the SDK uses compatible descriptors, never
 supplies trusted authority. Prefer one source of truth for shared schemas.
 SDK types such as CallToolResult, ToolAnnotations, RequestId and McpServer
@@ -78,12 +85,15 @@ dependency is explicitly justified and part of the trusted computing base.
 No private SDK imports, generic provider interface, alternate SDK or
 speculative switching framework. No private cross-application imports.
 
-Verify exports, allowed dependency directions, production dependency graph
-(including transitive dependencies) and actual image contents. Protocol
-host may not import privileged persistence or key adapters. Package
-isolation is not process/secret/network isolation; prove the latter
-separately. Replacement of the SDK requires protocol and security
-compatibility tests, not a change to domain contracts.
+Verify local module import restrictions, shared contract exports where
+applicable, allowed dependency directions, production dependency graph
+(including transitive dependencies) and actual image contents. Confine SDK
+imports to the private protocol adapter and focused tests, with browser
+extension dependencies at their presentation boundary. Protocol host may
+not import privileged persistence or key adapters. Module/package isolation
+is not process/secret/network isolation; prove the latter separately.
+Replacement of the SDK requires protocol and security compatibility tests,
+not a change to domain contracts.
 
 ## 2. Functional baseline and operation catalog
 
@@ -404,7 +414,7 @@ real-account activation gates. Minimum evidence map:
 | Persistence | Real restricted logins and negative privilege tests; no API ordinary access-token reads; no protocol-host SQL/Outbox; erasure, revocation and Audit regression |
 | Transport | Actual peers/certificates, invalid peer, bounded response, effective network access; no generic proxy |
 | Operations | Cold startup with API/OAuth stopped, independently stop/restart/recreate MCP components, disabled mode, bounded overload, dependency loss, clean cutover retaining credentials, no legacy |
-| Dependency isolation | SDK-specific types and dependencies confined to selected adapter; no privileged packages in protocol runtime graph/image, no private cross-app imports; focused adapter contract tests |
+| Dependency isolation | SDK-specific types and imports confined to private protocol adapter and focused tests; validate shared contract exports where applicable, no privileged packages in protocol runtime graph/image, no private cross-app imports; focused adapter contract tests |
 | Delivery | Workspace build/typechecks/lint/tests/coverage, applicable real integration tests and smoke, documentation links/format, coordinated image/release and architecture owner synchronization |
 
 Run smallest sufficient affected checks during iteration and mandatory
@@ -435,7 +445,7 @@ Architecture Design and obtain acceptance.
 
 Candidate implementation sequence after design closure: SDK-independent
 contract and trusted binding; targeted IAM/Notifications/Audit composition
-and exact privilege inventory; dedicated protocol adapter and runtime with
+and exact privilege inventory; private protocol adapter and runtime with
 private authenticated callback; API removal and coordinated ingress/config/
 build/cutover; negative and cross-process validation plus documentation
 synchronization. This is not an authorized Task plan. Technical Planner
