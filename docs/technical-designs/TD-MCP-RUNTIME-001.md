@@ -4,7 +4,7 @@
 
 **Artifact status:** Proposed
 
-**Content status:** Proposed Target (accepted 3C+ structure; technical details pending feasibility; not effective Current Truth)
+**Content status:** Proposed Target (accepted 3C+ structure; preparation feasibility resolved for the tested profile; not effective Current Truth)
 
 **Document type:** Technical Design
 
@@ -30,9 +30,10 @@ functional ownership. [TD-MCP-001](TD-MCP-001.md) and
 validation/activation obligations; do not copy their historical placement
 as the target.
 
-This document is a preparation candidate for the accepted 3C+ target.
-Sections 3–5 refine the design using the published 3C+ feasibility delta.
-Section 11 records the evidence and remaining preparation blockers.
+This is the implementation-oriented Technical Design for the accepted 3C+
+target. Sections 3–5 incorporate the published feasibility and supplemental
+qualification; section 11 records their scope and downstream evidence.
+The Work still requires Task Planning and Readiness before implementation.
 The [structural acceptance](https://github.com/Oxelio/nolia-platform/issues/254#issuecomment-7524782442)
 and [scoped private adapter amendment acceptance](https://github.com/Oxelio/nolia-platform/issues/254#issuecomment-7537996611)
 permit preparation, not production implementation or Readiness.
@@ -182,10 +183,11 @@ only required standard metadata and MCP App capability information.
 Projection must not turn a malformed supported field into a valid one.
 Only discard extensions verified irrelevant to the supported profile.
 
-Use the 3C+ delta's explicitly bounded projection as the candidate
-profile, not a second SDK validator:
+Use the qualified bounded projection from the
+[supplemental report](https://github.com/Oxelio/nolia-platform/blob/4bba42ab04dfffaa358a360d2c55b0b1cceffa99/scripts/spikes/mcp-runtime-3c-plus/supplemental-qualification.md),
+not a second SDK validator:
 
-| Wire surface | Allowed candidate projection |
+| Wire surface | Qualified projection |
 | --- | --- |
 | Envelope | jsonrpc, id, method, params; one supported message |
 | Tool call | name, strict operation arguments, permitted _meta |
@@ -194,17 +196,34 @@ profile, not a second SDK validator:
 | Other supported public methods | No business arguments; applicable permitted _meta |
 | Standard _meta | io.modelcontextprotocol/protocolVersion, /clientInfo, /clientCapabilities, /logLevel and progressToken (same full namespace as the spike; progressToken is not a new progress capability) |
 | Client info | name, version and supported optional title, description, websiteUrl, icons (src, mimeType, sizes, theme) |
-| Client capabilities | roots.listChanged, sampling.context/tools, elicitation.form/url, extensions.io.modelcontextprotocol/ui.mimeTypes |
+| Client capabilities | roots.listChanged; sampling.context/tools object shape; elicitation.form.applyDefaults and url object shape; extensions.io.modelcontextprotocol/ui.mimeTypes; validation-relevant legacy task structure |
 
 The notation /clientInfo, /clientCapabilities and /logLevel in the table
-uses the io.modelcontextprotocol prefix. Retain the shape of recognized
-fields, including invalid recognized values for normal SDK refusal where
-safe; do not silently make them valid by stripping fields. Check nested
-extension shapes, metadata and malformed bootstrap against actual pinned
-SDK/baseline and confirm the smallest supported projection. Unknown
-client extensions are not a new capability or authorization input.
-Do not forward arbitrary header or credential containers. Do not copy
-the synthetic fixture's permissive nested pick helper unqualified.
+uses the io.modelcontextprotocol prefix. Preserve required modern
+version and capabilities, optional client info and log level, and the
+recognized field shapes, including invalid recognized values that affect
+validation. Drop valid unknown extension keys, experimental payloads and
+unrelated metadata. For malformed extension or experimental entries
+validated by SDK 2.4.0, project an invalid container without copying
+arbitrary keys or payload. Preserve only validation-relevant legacy task
+shape (list, cancel, requests.sampling.createMessage and
+requests.elicitation.create); omit retired modern task metadata. Reduce
+object-only sampling/elicitation leaves to their validation-relevant
+shape. No such metadata establishes application capabilities or authority.
+
+The original projection incorrectly converted several malformed capability
+declarations into admitted bootstrap calls. The qualified differential
+restores baseline behavior. In the private SDK adapter, use public
+parseJSONRPCMessage and isInitializeRequest with existing sanitized
+400/-32602 and legacy initialize 404/-32601 mappings before the protected
+bootstrap factory can consume its admission-only reference. Retain normal
+modern SDK envelope validation and the baseline legacy version negotiation.
+This is adapter-local protocol validation; Gateway remains SDK-free.
+The malformed legacy bootstrap cases must not be conflated with P1's
+otherwise-bindable tool calls. Keep the 49-case differential as a
+version-specific regression, including valid App declarations and genuine
+denial/technical outcomes. No claim of parity for arbitrary extensions.
+Do not forward arbitrary headers, credential containers or trace metadata.
 
 The pinned Web image uses Nginx 1.31.3. Upstream
 [request parser source at release-1.31.3](https://github.com/nginx/nginx/blob/release-1.31.3/src/http/ngx_http_request.c)
@@ -221,23 +240,21 @@ a malformed single field or select its first token. Trusted upstream
 must not normalize multiple Authorization lines into one before P2 is
 enforced. Any additional observable disposition needs owner assessment.
 
-A local disposable compatibility check with Nginx 1.26.3 and Node 22.16.0
-passed nine HTTP/status/upstream-count assertions and a confidential-log
-assertion using a synthetic upstream. Distinct, identical/case-varied and
-empty-plus-bearer duplicates, including public metadata, returned 400
-without reaching the upstream. A single combined malformed presentation
-and missing credential reached the stub and returned its synthetic 401;
-direct Node duplicate and repeated MCP routing checks returned 400.
-This is indicative local mechanism evidence, not pinned-image, IAM, SDK
-or production qualification. Reproduce relevant cases in the existing
-Web smoke fixture and pinned compatibility harness.
+Pinned Nginx 1.31.3 / Node 26.8.1 supplemental evidence passed all
+28 existing Web probes and 20 targeted ingress checks. Repeated
+Authorization (distinct, identical, mixed-case, empty first, public
+metadata) returned 400 before upstream/admission; captured credential
+canaries were absent from diagnostics. Single malformed and missing
+credentials preserved their genuine admission handling. The baseline
+retried failed upstreams; the tested proxy_next_upstream off overlay
+limited both MCP routes and tested methods to one attempt. Reproduce
+these cases on the candidate deployment and retain the explicit no-retry
+directive on both routes.
 
 A conforming host must not dispatch after SDK rejection. The accepted
 R11 malicious-peer premature-consumption limitation is unchanged.
-F1's prior encoded-name and weighted-Accept gaps are demonstrated,
-and P1/P2 approved. Remaining focused preparation verification: final
-ingress/metadata profile and malformed bootstrap differential. No repeat
-of the full 3D or 3C+ spike is required.
+F1 is resolved for preparation for this qualified profile; actual
+deployed ingress and integration regressions remain downstream evidence.
 
 ## 4. Request-local invocation and private callback
 
@@ -255,9 +272,9 @@ originating instance, peer binding, original local monotonic deadline,
 cancellation and consumption state. Callback body is exactly the reference.
 Reject unknown, missing, expired, cancelled or consumed slots, unknown
 peers and wrong origin. Consume synchronously before admission; no rearming
-on refusal or error. Release state after terminal response, timeout or
-disconnect; maintain independent execution-count limits until work actually
-settles. No distributed invocation store.
+on refusal or error. Release the invocation reference at terminal response, timeout or
+disconnect; keep transport reservations through actual finish/abort and
+independent execution-count limits until work actually settles. No distributed invocation store.
 
 ```text
 Bound -> Consumed -> Admitting -> Executing -> Terminal
@@ -331,13 +348,31 @@ not change HTTP status or retry; terminate failed transfer. Enforce
 backpressure and final socket write/drain within original request budget
 and disconnect cleanup. A committed mutation may survive delivery failure.
 
-Initial response cap is 1 MiB per exchange, exercised with the built App
-and envelope; source byte size alone is not proof of serialized fit.
-Bound private response headers/framing too. Limit concurrent buffers and
-copies on both hops; no unbounded arrayBuffer or queue. Qualify maximum
-serialized App size, slow/aborted clients, first-response latency, byte
-ceiling and concurrent memory before release. If supported hosted clients
-require incremental streaming, surface compatibility and revisit policy.
+Retain the 1 MiB serialized response cap per exchange and eight-exchange
+limit. Supplemental evidence measured the built App at 740,870 source
+bytes, 774,304 bytes legacy SSE and 774,431 bytes modern JSON. The
+collector accepted exactly 1,048,576 bytes and refused one extra byte.
+Add an App build budget that verifies the actual serialized envelopes
+against the response cap, not source size alone. Bound private headers,
+framing, chunks and concatenation buffers at both hops. No unbounded
+arrayBuffer or queue.
+
+Keep public exchange reservations, cancellation, deadline and accounting
+until Node finish or close/abort, not merely the call to end(). Finish
+means handoff to the underlying system, not client receipt. Eight held
+responses (five App reads) peaked at 3,873,448 tracked public body bytes
+in the supplemental fixture; the ninth was refused with 503 before
+admission. Delayed, disconnected and timed-out writes released accounting
+without repeating admission or mutation. Pre-commit expiry produces a
+sanitized 503; post-commit expiry aborts the transfer. Keep in-flight
+business execution accounting separate until settlement (FR-16).
+
+The collector cap does not bound a single SDK serialization allocation.
+Eight 1 MiB payloads imply up to 8 MiB per hop for one retained copy;
+chunk/concat overlap can double that component. Measure SDK allocation,
+TLS/socket queues, base RSS, slow consumers and concurrent memory on the
+actual candidate. If supported hosted clients need incremental streaming,
+surface compatibility and revisit policy before activation.
 
 A compromised host may falsify responses, discovery, challenge content
 or App presentation within allowed surface and observe permitted data.
@@ -345,10 +380,11 @@ Actual effects and authentic Audit remain Gateway-controlled. Future
 sensitive actions cannot rely solely on untrusted presentation where
 independent proof is required. No claim of external wire truth.
 
-F3 is demonstrated for finite legacy SSE/modern JSON, normal challenges/
-failures and the App. Finite buffering policy is selected for preparation;
-final profile, response-commit and bound qualification remain tracked.
-No second general formatter or 3D integrity guarantee.
+F3 is resolved for the finite-response mechanism, including actual
+SDK typed outcome mapping before public status commit and completion-
+based writer accounting. Production load, SDK allocation, deployment
+and hosted-client qualification remain downstream. No second general
+formatter or 3D integrity guarantee.
 
 ## 6. Admission, execution and persistence
 
@@ -666,7 +702,7 @@ real-account activation gates. Minimum evidence map:
 
 | Boundary | Evidence |
 | --- | --- |
-| Pre-Readiness profile closure | Published 3C+ delta and approved P1/P2; close final metadata, malformed bootstrap and trusted ingress header normalization, finite response bounds/commit compatibility and exact query/configuration inventory; targeted evidence only where required |
+| Pre-Readiness profile closure | Published 3C+ delta and supplemental qualification at 4bba42a, approved P1/P2, qualified metadata/SDK predicates, pinned ingress and finite-response writer mechanism; source-grounded query/configuration design |
 | Request state | Race consumption, swap/forge/expire/cancel/restart; no repeated effect; bounded memory and time |
 | Functional | Existing three tools, partial grants, advisory permission, explicit desired state, approved projections, text/App parity, correct challenge/refusal/failure, P1/P2 including genuine denial Audit |
 | Security | Two synthetic accounts; invalid/expired/revoked/wrong audience credentials; current permission generations; both revocation orderings; malicious tool/argument/metadata changes; no held bearer or unapproved private data in protocol-host input/logs; document premature consumption and response forgery as residual |
@@ -681,63 +717,48 @@ repository CI on exact candidate. Skipped tests are not evidence. Do not
 activate real accounts or expose future sensitive operations on synthetic
 success.
 
-## 11. Preparation status
+## 11. Preparation status and evidence
 
 The original [3D feasibility report](https://github.com/Oxelio/nolia-platform/blob/d2ad8525fdccf051ed266f8905429b93bbebc904/scripts/spikes/mcp-runtime/README.md)
 is historical rationale, not current requirements. The published
 [3C+ delta](https://github.com/Oxelio/nolia-platform/tree/e8e6304aa0eae408e4f2e111ea1675cc5719b71e/scripts/spikes/mcp-runtime-3c-plus)
 on baseline bf4e46ae1ba391941b66e8ec63f9456380d68b2b, SDK 2.4.0,
 records 19 experimental, 15 differential and 27 baseline checks passing.
-Reviewed source/output and commit comparison; no independent rerun or
-hash recomputation. Two Gateway objects shared a parent process; actual
-SDK ran in a child with loopback mTLS. No production isolation claim.
+Two Gateway objects shared a parent process; actual SDK ran in a child
+with loopback mTLS.
 
-| Blocker | Current disposition |
+The [supplemental qualification](https://github.com/Oxelio/nolia-platform/blob/4bba42ab04dfffaa358a360d2c55b0b1cceffa99/scripts/spikes/mcp-runtime-3c-plus/supplemental-qualification.md)
+records 28 Web probes, 20 pinned ingress checks, 49 differential tests,
+11 targeted SDK regressions and two supplemental writer tests passing.
+These runs include reused baseline/regression cases, not a count of
+unique independent properties. The Software Architect reviewed published
+sources, outputs and Git comparison, not an independent rerun or hash
+recomputation. Synthetic IAM, mutation and Audit sinks qualify mechanisms,
+not production security or functional compliance.
+
+| Blocker | Final preparation disposition |
 | --- | --- |
-| F1 | PARTIALLY RESOLVED. Mechanism and identified encoded-name/Accept gaps demonstrated; P1/P2 approved. Final ingress/header and metadata profile, malformed bootstrap differential remain. |
-| F2 | RESOLVED for experimental mechanism. Fixed authenticated origin callback and one-shot binding demonstrated. Actual multi-instance, IAM/SQL and deployment qualification remain downstream evidence. |
-| F3 | PARTIALLY RESOLVED. Finite ordinary SDK responses demonstrated; bounded full buffering selected. Final response commit, limits and compatibility/profile qualification remain. |
+| F1 | RESOLVED for preparation: qualified validation-preserving projection, private public-SDK predicates, approved P1/P2 and pinned ingress checks. |
+| F2 | RESOLVED for experimental mechanism: actual SDK callback, authenticated origin affinity and one-shot binding. |
+| F3 | RESOLVED for finite-response mechanism: SDK responses, final status before commit, byte and exchange caps, completion/abort accounting. |
 
-Preparation now specifies private adapter, minimal contract workspace,
-per-origin mTLS, finite buffering, narrow query/grant target and initial
-resource envelope, with concrete configuration boundaries, certificate
-policy and preparation changes. These are technical choices, not new
-functional or structural approvals. The source-grounded SQL and config
-design is sufficiently specified to plan implementation; actual restricted
-login, deployed identity/network, load, cutover and hosted-client tests
-are implementation/validation evidence, not pre-implementation
-requirements to deliver the production system.
+No remaining feasibility blocker identified for the tested profile.
+The Technical Design is sufficiently specified for Task Planning and
+Readiness Review. Implementation must preserve the approved structure,
+SF-MCP-001 including AC-14/AC-15, IAM/Audit authority and FR-16, and
+existing activation constraints. The Developer selects local details;
+any new functional or structural conflict returns to its owner.
 
-Before Readiness, close the remaining narrow feasibility uncertainty
-using the existing 3C+ evidence branch and pinned dependencies:
-1. Exercise actual Web image/parser behavior and direct Node checks for
-   P2, normal credential handling, repeated routing fields and log
-   confidentiality. Use the existing Web smoke fixture and a synthetic
-   upstream with admission/mutation/Audit counters. Do not require the
-   production Gateway to exist.
-2. Extend the existing differential fixtures for malformed bootstrap,
-   metadata projection and supported/unsupported negotiation cases,
-   preserving baseline behavior except approved P1/P2. Record final
-   allowlist and any owner conflict.
-3. Exercise finite response commit before/after callback outcomes,
-   serialized App size/1 MiB cap, bounded concurrent buffer accounting,
-   delayed/aborted consumer and timeout cleanup. Verify the deadline
-   and slot release through actual write/abort, not only end() call.
-   Distinguish synthetic mechanism feasibility from production capacity
-   and effective deployment qualification.
+Carry forward actual restricted-role and SQL qualification, dependency
+closures and deployed network/identity isolation, instance drain and
+rotation, capacity and SDK allocation, malformed-input and response
+regression, cutover/recovery and hosted-client qualification to the
+owning implementation/validation Tasks and applicable independent
+reviews. R11 residual risks are unchanged, including malicious peer
+early consumption and false presentation. No security assurance or
+hosted-client compatibility is established merely by this preparation.
 
-The published spike already proves the central callback and finite SDK
-response mechanisms; do not repeat broad 3D/3C+ feasibility, build
-production apps, or require all downstream tests before Ready. Resolve
-only remaining design uncertainties, record any risks, then establish
-Tasks and conduct Readiness Review. Escalate new behavior or structural
-conflicts to their owners.
-
-Candidate implementation sequence: closed contract and trusted binding;
-narrow IAM/Notifications/Audit composition and exact privilege inventory;
-private adapter/runtime and authenticated callback; API removal and
-coordinated ingress/config/build/cutover; negative and cross-process
-validation plus effective-architecture documentation synchronization.
-Not an authorized Task plan. Technical Planner establishes Tasks after
-design sufficiency. No Ready or Implementing until preparation blockers
-and Readiness Review are satisfied.
+Implementation sequencing is owned by native Work #254 Tasks. Formal
+Readiness Review records the gate separately; this document does not
+grant implementation selection, merge authority or real-account
+activation.
