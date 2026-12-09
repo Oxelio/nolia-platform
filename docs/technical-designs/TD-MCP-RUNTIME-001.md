@@ -181,13 +181,56 @@ for resource/list preserve required URI/cursor where applicable. Forward
 only required standard metadata and MCP App capability information.
 Projection must not turn a malformed supported field into a valid one.
 Only discard extensions verified irrelevant to the supported profile.
-The spike's broad metadata projection is experimental, not an approved
-production allowlist. Qualify malformed bootstrap, routing mismatches,
-optional metadata, unsupported extensions and header normalization across
-Nginx/Node. Enforce P2 at the trusted edge if ingress coalesces repeated
-lines; normalized single-value access does not prove uniqueness. Combined
-ambiguous credentials must fail closed; additional observable dispositions
-outside P1/P2 require owner assessment.
+
+Use the 3C+ delta's explicitly bounded projection as the candidate
+profile, not a second SDK validator:
+
+| Wire surface | Allowed candidate projection |
+| --- | --- |
+| Envelope | jsonrpc, id, method, params; one supported message |
+| Tool call | name, strict operation arguments, permitted _meta |
+| Legacy initialize / modern discovery | protocolVersion, clientInfo, capabilities and permitted _meta as applicable |
+| Resource read / list | uri / cursor respectively; permitted _meta |
+| Other supported public methods | No business arguments; applicable permitted _meta |
+| Standard _meta | io.modelcontextprotocol/protocolVersion, /clientInfo, /clientCapabilities, /logLevel and progressToken (same full namespace as the spike; progressToken is not a new progress capability) |
+| Client info | name, version and supported optional title, description, websiteUrl, icons (src, mimeType, sizes, theme) |
+| Client capabilities | roots.listChanged, sampling.context/tools, elicitation.form/url, extensions.io.modelcontextprotocol/ui.mimeTypes |
+
+The notation /clientInfo, /clientCapabilities and /logLevel in the table
+uses the io.modelcontextprotocol prefix. Retain the shape of recognized
+fields, including invalid recognized values for normal SDK refusal where
+safe; do not silently make them valid by stripping fields. Check nested
+extension shapes, metadata and malformed bootstrap against actual pinned
+SDK/baseline and confirm the smallest supported projection. Unknown
+client extensions are not a new capability or authorization input.
+Do not forward arbitrary header or credential containers. Do not copy
+the synthetic fixture's permissive nested pick helper unqualified.
+
+The pinned Web image uses Nginx 1.31.3. Upstream
+[request parser source at release-1.31.3](https://github.com/nginx/nginx/blob/release-1.31.3/src/http/ngx_http_request.c)
+registers Authorization as a unique header and uses HTTP 400 for duplicates.
+Retain native rejection before forwarding, with confidential logging.
+At Gateway use Node raw headersDistinct (or rawHeaders), not the joined
+or first-value headers accessor, for Authorization and the existing
+singleton security/routing fields. Reject repeated lines even on public
+methods; Accept remains a list-valued header. A single syntactically
+malformed bearer presentation, including a comma-combined string received
+as one line, must never authorize access; retain baseline unusable-credential
+handling on supported protected requests. Do not infer a duplicate from
+a malformed single field or select its first token. Trusted upstream
+must not normalize multiple Authorization lines into one before P2 is
+enforced. Any additional observable disposition needs owner assessment.
+
+A local disposable compatibility check with Nginx 1.26.3 and Node 22.16.0
+passed nine HTTP/status/upstream-count assertions and a confidential-log
+assertion using a synthetic upstream. Distinct, identical/case-varied and
+empty-plus-bearer duplicates, including public metadata, returned 400
+without reaching the upstream. A single combined malformed presentation
+and missing credential reached the stub and returned its synthetic 401;
+direct Node duplicate and repeated MCP routing checks returned 400.
+This is indicative local mechanism evidence, not pinned-image, IAM, SDK
+or production qualification. Reproduce relevant cases in the existing
+Web smoke fixture and pinned compatibility harness.
 
 A conforming host must not dispatch after SDK rejection. The accepted
 R11 malicious-peer premature-consumption limitation is unchanged.
@@ -360,12 +403,27 @@ No IAM UPDATE is justified by this path. Nearby FOR UPDATE is exclusive
 lifecycle/consent, not MCP admission.
 
 Current GetCurrentAccount selects all user columns and full identifier
-values including email; it cannot operate under the narrow user-column
-target unchanged. Establish an IAM-owned narrow read projection and public
-construction seam for this existing approved capability, preserving
-account summary semantics and not duplicating IAM policy. Retrieve only
-username value, email existence/verification and creation date required
-by the result. No generic repository framework. Column privileges on
+values including email; its public result also contains internal role
+and updatedAt. Do not fabricate those fields to reuse that contract.
+Select a narrow IAM-owned account summary query and public construction
+seam (candidate GetCurrentAccountSummary); it is an existing approved
+read capability, not a new MCP domain or authorization policy. Keep
+the first-party GetCurrentAccount contract unchanged. Return optional
+username, optional email verification state (absent when no email),
+creation time, and explicit account unavailable outcome. The application
+validates the actor identifier as the existing IAM query does. Gateway
+maps facts to the existing public account summary, using the fixed
+masked fallback when there is no username and the existing creation
+date representation. The baseline uses a constant mask, not a mask
+derived from the email value; raw email is unnecessary.
+
+Read account id/created_at by the admitted identifier, select
+normalized_value only for username, and email existence/verification
+without selecting email value. The existing migration 005 enforces
+unique (user_id, kind), so this narrow query needs no created_at sort
+of login identities (the broad query currently orders by it). Keep the
+narrow SELECT inventory above. No generic repository framework, dummy
+dependencies or duplicate eligibility policy. Column grants on
 normalized_value still permit a compromised trusted Gateway to read
 other identity values; no per-row/per-kind confinement claim.
 Reuse Notifications use cases and repository upsert; unchanged
@@ -381,9 +439,21 @@ not database topic-level grant: a compromised Gateway with INSERT rights
 is not restricted to Audit topic by column privileges alone. Preserve
 durable acceptance and explicit event-loss policy.
 
-Verify exact SQL including configuration/preflight queries on candidate
-and real restricted roles; this inventory is not executed privilege
-evidence. Remove API ordinary token/family reads and key configuration
+Extend RuntimeKind, RuntimeLogins, runtimeAccess, preparation config and
+role provisioning to the fourth login. The current validateRuntimeLogins
+explicitly normalizes only api/worker/oauth passwords and compares that
+three-element set to runtimeKinds.length. Merely adding the fourth
+discriminant breaks preparation. Normalize and validate all configured
+runtime logins using the actual runtime set, enforce distinct usernames
+and SASLprep-normalized passwords including the owner, and retain owner/
+membership/privilege/preflight checks. The existing verifyRuntimeDatabase
+queries pg_catalog privilege/identity/schema metadata and selects
+kysely_migration.name; it does not justify table-wide application reads.
+Reuse sequential real-login preflight and extend the existing integration
+suite. No new business schema migration is required merely to create
+the runtime role. Verify exact SQL and runtime privileges against the
+implementation candidate with real restricted roles; this inventory is
+source-grounded design, not executed privilege evidence. Remove API ordinary token/family reads and key configuration
 only after proving no remaining required reads. Preserve its IAM
 lifecycle, revocation, erasure, cascades and resource catalog. No protocol
 host DB identity. No owner role or inherited broad grants.
@@ -407,6 +477,70 @@ and OAuth routes, trusted HTTPS last hop, exact Host/Origin and redacted
 logging. Keep resource catalog consistency when enabled/disabled;
 stop/outage is not grant revocation.
 
+### Configuration and ingress
+
+Separate the shared resource declaration from runtime transport settings.
+Retain MCP_CONFIG as the coordinated non-secret resource declaration
+(enabled false, or enabled true with canonical resource URI); remove
+trustedProxyAddress from that shared declaration when the coordinated
+target becomes effective. API and OAuth need resource identity, not
+Gateway routing or access-token custody in API. Use strict startup
+validation and existing issuer/resource equality checks. No dual schema
+or fallback to obsolete MCP_CONFIG fields.
+
+Candidate environment contract following existing runtime naming:
+- MCP_GATEWAY_DATABASE_HOST/PORT/NAME/USER/PASSWORD supply the Gateway
+  login (default role name architecture_mcp_gateway); preparation receives
+  the matching MCP_GATEWAY_DATABASE_USER/PASSWORD in addition to the
+  existing three runtime pairs. No owner credential in either runtime.
+- DELEGATED_OAUTH_ISSUER and DELEGATED_OAUTH_ACCESS_TOKEN_KEYS are used
+  by Gateway for resource/admission configuration; API retains only
+  the non-secret issuer/resource declarations it requires.
+- MCP_GATEWAY_CONFIG owns trustedProxyAddress, public/private listener
+  settings and configured host peer endpoint/identity; MCP_PROTOCOL_CONFIG
+  owns the private listener and allowed Gateway origin-to-callback
+  mappings. Both private configurations identify mounted CA, certificate
+  and key files, not embedded secret values. Configured peer endpoints
+  are fixed HTTPS destinations and exact private routes. Validate host,
+  port, identity, uniqueness and route before accepting work.
+- Initial internal listener defaults are Gateway public 3002, Gateway
+  private consume 3003 and protocol host 3004, with fixed private paths
+  /consume and /protocol. These are deployment-level technical defaults,
+  not public routes. Bind listeners to the appropriate interfaces and
+  restrict ingress network reachability. No published ports for either.
+- Start with one pair, using explicit instance-specific private DNS
+  names and certificate SAN identities (no wildcard peer identity).
+  Provision the existing exact trusted Web last-hop address on the
+  dedicated ingress network through deployment-defined IPAM; never
+  trust arbitrary forwarded headers or a whole shared subnet.
+  Additional replicas require distinct provisioned mappings. Keep
+  Web dynamic upstream DNS replacement for the public Gateway service.
+
+Reuse native Nginx unique-header rejection and the existing redacted
+logging policy. Keep client_max_body_size 32k and HTTP/1.1 upstream,
+preserve original Host and set forwarded scheme at Web. Keep response
+proxy_buffering off (application buffer is authoritative), and explicitly
+disable upstream retries for MCP routes (proxy_next_upstream off).
+Preserve request buffering so slow client uploads do not occupy a trusted
+invocation slot; bound proxy client body/header and send/read inactivity
+using existing configuration conventions and qualify actual behavior.
+The six-second authoritative deadline starts at Gateway request admission
+to the transport processing boundary, includes private calls and its final
+upstream socket write/abort; it is not a promise of end-to-end client
+delivery time through proxy buffering or slow external networks.
+Nginx inactivity timers do not implement a total deadline. Qualify
+proxy disconnect propagation and final response accounting. Preserve
+native early-parser confidentiality, including duplicate header values
+in potential error logs. Reuse apps/web/test/nginx-log-confidentiality.sh
+for pinned-image and DNS replacement coverage.
+
+A configured disabled Gateway must not register active MCP resource
+routes or require OAuth/workload secrets solely for a disabled feature.
+Keep API/OAuth catalog declarations consistent; neither depends on the
+MCP runtimes being online. An omitted or stopped upstream is an
+availability condition, not revocation or successful MCP access.
+Qualify disabled and unavailable conditions distinctly.
+
 ### Private transport and workload identity
 
 Use the fixed per-origin mTLS exchange of section 4. Provision distinct
@@ -418,14 +552,24 @@ keys and trust material read-only using runtime secret provisioning.
 Do not share issuer/token keys with host.
 
 Use operator-managed issuance and renewal for this coordinated deployment,
-not a new certificate service. Prepare successor trust anchors before
-switching leaves; rotate by controlled drain/restart, verify both peers,
-then retire old anchors/identities. On suspected compromised identity
+not a new certificate service. Use OpenSSL with a deployment-private CA,
+TLS 1.3, P-256 leaf keys and distinct DNS SAN per configured workload
+instance; each leaf needs clientAuth/serverAuth extended usage for its two
+directions. Verify exact peer SAN and chain on incoming and outgoing
+connections, not just CN or possession of a trusted certificate. Never
+disable TLS verification. The local spike used P-256/TLS 1.3 with temporary
+certificates; production SAN and identity configuration needs qualification.
+Initial leaf validity is at most 90 days with renewal planned at least
+30 days before expiry. Provide non-secret expiry diagnostics and documented
+operator issuance/renewal commands; CA signing material remains offline
+from the runtimes. Prepare successor trust anchors before switching
+leaves; rotate by controlled drain/restart, verify both peers, then retire
+old anchors/identities. On suspected compromised identity
 remove it from allowed peers, stop affected traffic and reissue credentials;
 rotate CA trust if root compromised. No instantaneous revocation claim.
 Validate expiry, trust rollover, wrong peer, route loss and replacement.
-Exact certificate tooling and validity settings remain release
-configuration/runbook preparation work; never commit real keys.
+Document concrete file paths/commands in deployment configuration and
+the operations owner when implemented; never commit real keys.
 
 ### Network and workload boundary
 
@@ -449,7 +593,7 @@ These are conservative technical starting bounds, not measured capacity.
 | Bound | Initial value / policy |
 | --- | --- |
 | External body | Existing 32 KiB |
-| External deadline | Existing six seconds, including final response write/abort |
+| Gateway request deadline | Existing six seconds from Gateway transport processing, including its final upstream write/abort; not end-to-end client delivery |
 | Private projected request | 64 KiB including envelope/allowed headers, subject to valid-profile qualification |
 | Consume request / typed response | 256 bytes / 16 KiB, validate actual schemas |
 | Finite response | 1 MiB per exchange, separate bounded HTTP headers |
@@ -554,17 +698,40 @@ SDK ran in a child with loopback mTLS. No production isolation claim.
 | F2 | RESOLVED for experimental mechanism. Fixed authenticated origin callback and one-shot binding demonstrated. Actual multi-instance, IAM/SQL and deployment qualification remain downstream evidence. |
 | F3 | PARTIALLY RESOLVED. Finite ordinary SDK responses demonstrated; bounded full buffering selected. Final response commit, limits and compatibility/profile qualification remain. |
 
-Preparation now selects private adapter, minimal contract workspace,
+Preparation now specifies private adapter, minimal contract workspace,
 per-origin mTLS, finite buffering, narrow query/grant target and initial
-resource envelope. These are technical choices, not new functional or
-structural approvals. Before Readiness: close remaining F1/F3 profile
-questions with targeted evidence; confirm actual query/preflight inventory
-and IAM projection seam; specify concrete listener/peer configuration,
-certificate tooling/rotation and capacity configuration; finalize
-coordinated cutover/recovery and executable validation plan. Distinguish
-design completeness from implementation/validation of actual roles,
-images, network and hosted clients. Escalate any new functional or
-structural conflict to its owner.
+resource envelope, with concrete configuration boundaries, certificate
+policy and preparation changes. These are technical choices, not new
+functional or structural approvals. The source-grounded SQL and config
+design is sufficiently specified to plan implementation; actual restricted
+login, deployed identity/network, load, cutover and hosted-client tests
+are implementation/validation evidence, not pre-implementation
+requirements to deliver the production system.
+
+Before Readiness, close the remaining narrow feasibility uncertainty
+using the existing 3C+ evidence branch and pinned dependencies:
+1. Exercise actual Web image/parser behavior and direct Node checks for
+   P2, normal credential handling, repeated routing fields and log
+   confidentiality. Use the existing Web smoke fixture and a synthetic
+   upstream with admission/mutation/Audit counters. Do not require the
+   production Gateway to exist.
+2. Extend the existing differential fixtures for malformed bootstrap,
+   metadata projection and supported/unsupported negotiation cases,
+   preserving baseline behavior except approved P1/P2. Record final
+   allowlist and any owner conflict.
+3. Exercise finite response commit before/after callback outcomes,
+   serialized App size/1 MiB cap, bounded concurrent buffer accounting,
+   delayed/aborted consumer and timeout cleanup. Verify the deadline
+   and slot release through actual write/abort, not only end() call.
+   Distinguish synthetic mechanism feasibility from production capacity
+   and effective deployment qualification.
+
+The published spike already proves the central callback and finite SDK
+response mechanisms; do not repeat broad 3D/3C+ feasibility, build
+production apps, or require all downstream tests before Ready. Resolve
+only remaining design uncertainties, record any risks, then establish
+Tasks and conduct Readiness Review. Escalate new behavior or structural
+conflicts to their owners.
 
 Candidate implementation sequence: closed contract and trusted binding;
 narrow IAM/Notifications/Audit composition and exact privilege inventory;
