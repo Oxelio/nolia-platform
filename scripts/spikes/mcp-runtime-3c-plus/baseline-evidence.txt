@@ -1,0 +1,28 @@
+Work #254 route baseline evidence
+
+Definitive source executed in the isolated checkout bf4e46ae1ba391941b66e8ec63f9456380d68b2b.
+The same matrix passed first at source-equivalent eaaae28140d63ca8d737ba857c209e4926c7b325.
+Node 26.13.1, Vitest 4.1.10, MCP SDK server 2.4.0.
+The fixture uses the actual route and resource-admission adapter with synthetic token authority, transaction, mutation and Audit sink.
+The selected output omits test-runtime paths, timestamps and per-case timing.
+
+node node_modules/vitest/vitest.mjs run --config scripts/spikes/mcp-runtime-3c-plus/baseline-vitest.config.mjs --reporter=verbose --silent=false
+Exit code: 0
+
+{"transport":"legacy-valid","outcome":"admitted","status":200,"attemptedAdmissions":1,"dispatchedMutations":1,"denialAuditFacts":0}
+{"transport":"legacy-valid","outcome":"missing","status":401,"rpcError":{"code":-32000,"message":"Authentication required"},"attemptedAdmissions":1,"dispatchedMutations":0,"denialAuditFacts":1,"auditActor":"anonymous","challenge":"Bearer resource_metadata=\"https://spike.example.test/.well-known/oauth-protected-resource/mcp\", scope=\"notifications.preferences.read\""}
+{"transport":"legacy-valid","outcome":"invalid","status":401,"rpcError":{"code":-32000,"message":"Authentication required"},"attemptedAdmissions":1,"dispatchedMutations":0,"denialAuditFacts":1,"auditActor":"anonymous","challenge":"Bearer resource_metadata=\"https://spike.example.test/.well-known/oauth-protected-resource/mcp\", error=\"invalid_token\", scope=\"notifications.preferences.read\""}
+{"transport":"legacy-valid","outcome":"insufficient","status":403,"rpcError":{"code":-32000,"message":"Permission denied"},"attemptedAdmissions":1,"dispatchedMutations":0,"denialAuditFacts":1,"auditActor":"user","challenge":"Bearer resource_metadata=\"https://spike.example.test/.well-known/oauth-protected-resource/mcp\", error=\"insufficient_scope\", scope=\"notifications.preferences.write\""}
+{"transport":"legacy-valid","outcome":"unavailable","status":503,"rpcError":{"code":-32603,"message":"Service temporarily unavailable"},"attemptedAdmissions":1,"dispatchedMutations":0,"denialAuditFacts":0}
+{"transport":"legacy-unsupported-version","outcome":"admitted","status":400,"rpcError":{"code":-32600,"message":"Invalid MCP request"},"attemptedAdmissions":1,"dispatchedMutations":0,"denialAuditFacts":0}
+{"transport":"legacy-unsupported-version","outcome":"missing","status":401,"rpcError":{"code":-32000,"message":"Authentication required"},"attemptedAdmissions":1,"dispatchedMutations":0,"denialAuditFacts":1,"auditActor":"anonymous","challenge":"Bearer resource_metadata=\"https://spike.example.test/.well-known/oauth-protected-resource/mcp\", scope=\"notifications.preferences.read\""}
+{"transport":"legacy-unsupported-version","outcome":"invalid","status":401,"rpcError":{"code":-32000,"message":"Authentication required"},"attemptedAdmissions":1,"dispatchedMutations":0,"denialAuditFacts":1,"auditActor":"anonymous","challenge":"Bearer resource_metadata=\"https://spike.example.test/.well-known/oauth-protected-resource/mcp\", error=\"invalid_token\", scope=\"notifications.preferences.read\""}
+{"transport":"legacy-unsupported-version","outcome":"insufficient","status":403,"rpcError":{"code":-32000,"message":"Permission denied"},"attemptedAdmissions":1,"dispatchedMutations":0,"denialAuditFacts":1,"auditActor":"user","challenge":"Bearer resource_metadata=\"https://spike.example.test/.well-known/oauth-protected-resource/mcp\", error=\"insufficient_scope\", scope=\"notifications.preferences.write\""}
+{"transport":"legacy-unsupported-version","outcome":"unavailable","status":503,"rpcError":{"code":-32603,"message":"Service temporarily unavailable"},"attemptedAdmissions":1,"dispatchedMutations":0,"denialAuditFacts":0}
+{"transport":"legacy-header-mismatch","outcome":"admitted","status":400,"rpcError":{"code":-32602,"message":"Invalid MCP request"},"attemptedAdmissions":0,"dispatchedMutations":0,"denialAuditFacts":0}
+{"transport":"legacy-header-mismatch","outcome":"missing","status":400,"rpcError":{"code":-32602,"message":"Invalid MCP request"},"attemptedAdmissions":0,"dispatchedMutations":0,"denialAuditFacts":0}
+{"transport":"legacy-header-mismatch","outcome":"invalid","status":400,"rpcError":{"code":-32602,"message":"Invalid MCP request"},"attemptedAdmissions":0,"dispatchedMutations":0,"denialAuditFacts":0}
+{"transport":"legacy-header-mismatch","outcome":"insufficient","status":400,"rpcError":{"code":-32602,"message":"Invalid MCP request"},"attemptedAdmissions":0,"dispatchedMutations":0,"denialAuditFacts":0}
+{"transport":"legacy-header-mismatch","outcome":"unavailable","status":400,"rpcError":{"code":-32602,"message":"Invalid MCP request"},"attemptedAdmissions":0,"dispatchedMutations":0,"denialAuditFacts":0}
+ Test Files  1 passed (1)
+      Tests  15 passed (15)

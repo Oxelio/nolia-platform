@@ -1,0 +1,46 @@
+Work #254 definitive candidate and baseline fixture runs
+Executed source: bf4e46ae1ba391941b66e8ec63f9456380d68b2b
+Node 26.13.1. OpenSSL 3.5.4. SDK server/client/core 2.4.0, ext-apps 2.0.4.
+Private test keys were generated temporarily by OpenSSL. The test log includes no reference or credential values.
+
+Candidate (from repository root, MCP_SPIKE_OPENSSL and MCP_APP_BROWSER set as in README.md)
+node --test --test-timeout=15000 --test-reporter=spec scripts/spikes/mcp-runtime-3c-plus/delta.test.mjs
+Exit code: 0
+
+✔ F1 | bounded JSON scan rejects repeated decoded keys at every object depth (1134.5771ms)
+✔ F1 | sanitized projection binds exact arguments and drops unrelated metadata (0.8753ms)
+✔ F1 | encoded modern Mcp-Name and weighted case-insensitive Accept reach ordinary callbacks (137.7675ms)
+✔ F1 | malformed, duplicate, unknown and non-strict dispatch inputs admit nothing (19.3455ms)
+✔ F1 | duplicate security-relevant header lines are rejected before binding (6.655ms)
+✔ F1 | inconsistent routing and unsupported legacy never reach the honest mutation callback (68.2994ms)
+ℹ callback-only unsupported legacy: five HTTP 400, codes -32600,-32600,-32600,-32600,-32600; zero admission/effect/Audit
+✔ F1 | public metadata and discovery never consume a slot; protected bootstrap does (47.125ms)
+✔ F2 | identical mTLS peer cannot use a reference at the wrong origin or send authority fields (65.1023ms)
+✔ F2 | racing and scheduling multiple live references preserves original subject and arguments (29.7102ms)
+✔ F2 | denied, failed, expired, cancelled or lost slots never rearm (85.2949ms)
+✔ F2 | slots are bounded, cleared and custody stays in the gateway (0.3524ms)
+✔ F2 | disconnect during pending admission cancels the synthetic work and cleans up (46.9214ms)
+✔ F3 | actual SDK 2025-11-25 client discovers, reads built App and consumes typed results (151.6937ms)
+ℹ [["POST",200,"text/event-stream"],["POST",202,null],["GET",405,"application/json"],["POST",200,"text/event-stream"],["POST",200,"text/event-stream"],["POST",200,"text/event-stream"],["POST",200,"text/event-stream"],["POST",200,"text/event-stream"],["POST",200,"text/event-stream"]]
+✔ F3 | actual SDK 2026-07-28 client discovers, reads built App and consumes typed results (123.7781ms)
+ℹ [["POST",200,"application/json"],["POST",200,"application/json"],["POST",200,"application/json"],["POST",200,"application/json"],["POST",200,"application/json"],["POST",200,"application/json"],["POST",200,"application/json"]]
+✔ F3 | correlated narrow failure mapping preserves challenges and technical distinction (163.4724ms)
+✔ F3 | application failure retains legacy tool error and modern HTTP unavailability (30.4878ms)
+✔ F3 | partial permission preview, defaults and closed data projections (14.4487ms)
+✔ F3 | bundled App in a sandboxed browser frame drives exactly one real callback (2160.1253ms)
+✔ F3 | synthetic faulty presentation cannot create trusted effects; headers, bytes and time are bounded (1232.9956ms)
+ℹ tests 19
+ℹ suites 0
+ℹ pass 19
+ℹ fail 0
+ℹ cancelled 0
+ℹ skipped 0
+ℹ todo 0
+ℹ duration_ms 6093.0376
+
+Existing baseline suites (from apps/api, local headless Brave)
+node node_modules/vitest/vitest.mjs run --config vitest.config.ts src/adapters/mcp/mcp.routes.spec.ts src/server-mcp.spec.ts src/adapters/mcp/mcp-app.browser.spec.ts --reporter=dot
+Exit code: 0
+Selected totals. Host identifiers, timings and per-request logging omitted.
+ Test Files  3 passed (3)
+      Tests  27 passed (27)
