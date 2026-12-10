@@ -74,6 +74,8 @@ services:
       WORKER_DATABASE_PASSWORD: synthetic-worker-password
       OAUTH_DATABASE_USER: iam_test_oauth
       OAUTH_DATABASE_PASSWORD: synthetic-oauth-password
+      MCP_GATEWAY_DATABASE_USER: iam_test_mcp_gateway
+      MCP_GATEWAY_DATABASE_PASSWORD: synthetic-gateway-password
 
   api:
     <<: *api-fixture

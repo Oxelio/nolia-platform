@@ -79,6 +79,10 @@ async function withPreparedDatabase(
   const apiLogin = { user: `api_${suffix}`, password: randomUUID() };
   const workerLogin = { user: `worker_${suffix}`, password: randomUUID() };
   const oauthLogin = { user: `oauth_${suffix}`, password: randomUUID() };
+  const gatewayLogin = {
+    user: `mcp_gateway_${suffix}`,
+    password: randomUUID(),
+  };
   const admin = createPostgresDatabase({ connectionString: url.href });
   const testUrl = new URL(url);
   testUrl.pathname = "/" + database;
@@ -114,13 +118,14 @@ async function withPreparedDatabase(
       api: apiLogin,
       worker: workerLogin,
       oauth: oauthLogin,
+      mcpGateway: gatewayLogin,
     });
     await run({ owner, api, worker, env });
   } finally {
     await Promise.all([api.destroy(), worker.destroy(), owner.destroy()]);
     try {
       await sql`drop database if exists ${sql.id(database)}`.execute(admin);
-      await sql`drop role if exists ${sql.id(workerLogin.user)}, ${sql.id(apiLogin.user)}, ${sql.id(oauthLogin.user)}`.execute(
+      await sql`drop role if exists ${sql.id(workerLogin.user)}, ${sql.id(apiLogin.user)}, ${sql.id(oauthLogin.user)}, ${sql.id(gatewayLogin.user)}`.execute(
         admin,
       );
     } finally {

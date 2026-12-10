@@ -46,6 +46,7 @@ vi.mock("./preparation-config.js", () => ({
     api: { user: "api", password: "fixture-api" },
     worker: { user: "worker", password: "fixture-worker" },
     oauth: { user: "oauth", password: "fixture-oauth" },
+    mcpGateway: { user: "mcp_gateway", password: "fixture-gateway" },
   }),
   loadOAuthProtocolReset: state.loadReset,
 }));
@@ -84,14 +85,20 @@ it.each(entrypoints)(
     expect(state.migrate).toHaveBeenCalledTimes(name === "down" ? 1 : 0);
     expect(state.prepare).toHaveBeenCalledTimes(name === "down" ? 0 : 1);
     expect(state.loadReset).toHaveBeenCalledTimes(name === "up" ? 1 : 0);
-    expect(state.verify).toHaveBeenCalledTimes(name === "down" ? 0 : 3);
-    expect(state.db.destroy).toHaveBeenCalledTimes(name === "down" ? 1 : 4);
+    expect(state.verify).toHaveBeenCalledTimes(name === "down" ? 0 : 4);
+    expect(state.db.destroy).toHaveBeenCalledTimes(name === "down" ? 1 : 5);
     if (name !== "down") {
       expect(state.verify).toHaveBeenCalledWith(state.db, "oauth", "oauth");
+      expect(state.verify).toHaveBeenCalledWith(
+        state.db,
+        "mcpGateway",
+        "mcp_gateway",
+      );
       expect(state.prepare).toHaveBeenCalledWith(
         state.db,
         expect.objectContaining({
           oauth: { user: "oauth", password: "fixture-oauth" },
+          mcpGateway: { user: "mcp_gateway", password: "fixture-gateway" },
         }),
         { allowOAuthProtocolReset: false },
       );

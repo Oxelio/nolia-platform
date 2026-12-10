@@ -1,6 +1,6 @@
 import type { RuntimeDatabase } from "./database.js";
 
-export const runtimeKinds = ["api", "worker", "oauth"] as const;
+export const runtimeKinds = ["api", "worker", "oauth", "mcpGateway"] as const;
 export type RuntimeKind = (typeof runtimeKinds)[number];
 
 export const tablePrivileges = [
@@ -145,8 +145,6 @@ const api: AccessInventory = {
   iam_delegated_grants: writes,
   iam_delegated_account_epochs: writes,
   iam_delegated_tuple_epochs: writes,
-  iam_oauth_families: { SELECT: familyColumns },
-  iam_oauth_access_tokens: { SELECT: accessTokenColumns },
   messaging_outbox: {
     SELECT: ["id"],
     INSERT: outboxColumns,
@@ -205,6 +203,36 @@ const oauth: AccessInventory = {
     SELECT: ["id"],
     INSERT: outboxColumns,
   },
+  [migrationTable]: { SELECT: ["name"] },
+};
+
+const preferenceColumns = [
+  "user_id",
+  "channel",
+  "enabled",
+  "updated_at",
+] as const;
+
+const mcpGateway: AccessInventory = {
+  iam_users: { SELECT: ["id", "status", "created_at"] },
+  iam_login_identities: {
+    SELECT: ["user_id", "kind", "normalized_value", "verification_status"],
+  },
+  iam_delegated_clients: { SELECT: clientColumns },
+  iam_delegated_grants: { SELECT: [...grantCreationColumns, "revoked_at"] },
+  iam_delegated_account_epochs: { SELECT: ["account_id", "epoch"] },
+  iam_delegated_tuple_epochs: {
+    SELECT: ["account_id", "client_id", "resource_id", "epoch"],
+  },
+  iam_oauth_families: { SELECT: familyColumns },
+  iam_oauth_access_tokens: { SELECT: accessTokenColumns },
+  iam_security_config_revisions: { SELECT: configurationColumns },
+  notification_preferences: {
+    SELECT: preferenceColumns,
+    INSERT: preferenceColumns,
+    UPDATE: ["enabled", "updated_at"],
+  },
+  messaging_outbox: { SELECT: ["id"], INSERT: outboxColumns },
   [migrationTable]: { SELECT: ["name"] },
 };
 
@@ -372,7 +400,7 @@ export const requiredRuntimeColumns: Readonly<
   iam_oauth_pending: [...pendingCreationColumns, "decided"],
   iam_oauth_access_tokens: accessTokenColumns,
   messaging_outbox: outboxColumns,
-  notification_preferences: ["user_id", "channel", "enabled", "updated_at"],
+  notification_preferences: preferenceColumns,
   notifications: notificationColumns,
 } satisfies {
   [Table in keyof RuntimeDatabase]?: readonly (keyof RuntimeDatabase[Table])[];
@@ -444,4 +472,5 @@ export const runtimeAccess: Record<RuntimeKind, AccessInventory> = {
   api,
   worker,
   oauth,
+  mcpGateway,
 };

@@ -25,7 +25,6 @@ import { buildNotificationRoutes } from "./notifications/notification.routes.js"
 import { errorHandler } from "./types/error-handler.js";
 
 const apiVersion = "v1";
-const mcpRequestBudget = 6_000;
 
 export async function buildServer(
   createModule: () => ReturnType<
@@ -85,30 +84,6 @@ export async function buildServer(
       resolveSession: container.iam.authentication.resolveSession,
       sessionCookieName: SESSION_COOKIE_NAME,
     });
-    if (container.mcp) {
-      if (!container.admitResource) {
-        throw new Error("Invalid MCP configuration");
-      }
-      const [{ buildMcpRoutes }, { buildMcpTools }, { loadMcpApp }] =
-        await Promise.all([
-          import("#adapters/mcp/mcp.routes"),
-          import("#adapters/mcp/mcp-tools"),
-          import("#adapters/mcp/mcp-app-resource"),
-        ]);
-      await app.register(
-        buildMcpRoutes(
-          container.mcp,
-          container.admitResource,
-          mcpRequestBudget,
-          buildMcpTools(
-            container.iam.accounts.getCurrentAccount,
-            container.notifications,
-          ),
-          await loadMcpApp(),
-        ),
-      );
-    }
-
     // =========================
     // Routes registration
     // =========================

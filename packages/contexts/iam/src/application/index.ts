@@ -41,6 +41,13 @@ export type {
   GetCurrentAccountInput,
   GetCurrentAccountOutput,
 } from "./accounts/get-current-account/get-current-account.contracts.js";
+export {
+  type AccountSummaryReader,
+  type CurrentAccountSummary,
+  type GetCurrentAccountSummary,
+  GetCurrentAccountSummaryErrors,
+} from "./accounts/get-current-account-summary/get-current-account-summary.contracts.js";
+export { GetCurrentAccountSummaryUseCase } from "./accounts/get-current-account-summary/get-current-account-summary.use-case.js";
 export type {
   ListAccountExports,
   ListAccountExportsError,

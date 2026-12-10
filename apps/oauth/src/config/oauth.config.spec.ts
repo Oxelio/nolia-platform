@@ -111,7 +111,6 @@ describe("delegated OAuth deployment settings", () => {
       MCP_CONFIG: JSON.stringify({
         enabled: true,
         resource: `${issuer}/mcp`,
-        trustedProxyAddress: "127.0.0.1",
       }),
     };
     expect(loadOAuthConfig(enabled).resources).toMatchObject([

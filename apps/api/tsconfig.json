@@ -32,18 +32,12 @@
 
     // Recommended Options
     "strict": true,
-    "jsx": "react-jsx",
     "verbatimModuleSyntax": true,
     "isolatedModules": true,
     "noUncheckedSideEffectImports": true,
     "moduleDetection": "force",
     "skipLibCheck": true
   },
-  "include": [
-    "src/**/*.ts",
-    "src/**/*.tsx",
-    "test/manual-oauth/**/*.ts",
-    "mcp-app.build.ts"
-  ],
+  "include": ["src/**/*.ts", "test/manual-oauth/**/*.ts"],
   "exclude": ["node_modules", "dist"]
 }

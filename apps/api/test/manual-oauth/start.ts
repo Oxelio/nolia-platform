@@ -5,6 +5,7 @@ import { promisify } from "node:util";
 import { buildServer } from "#app/server";
 import { buildApplicationModule } from "#composition-root/application.module";
 
+import { buildFixtureAdmission } from "./admission.js";
 import { buildManualOAuthClient } from "./client.js";
 import { clientOrigin, configureFixture, issuer } from "./fixture.js";
 import { routeFixtureBackends, startOAuthFixture } from "./oauth-process.js";
@@ -41,6 +42,8 @@ for (const name of [
   "WORKER_DATABASE_PASSWORD",
   "OAUTH_DATABASE_USER",
   "OAUTH_DATABASE_PASSWORD",
+  "MCP_GATEWAY_DATABASE_USER",
+  "MCP_GATEWAY_DATABASE_PASSWORD",
 ]) {
   Reflect.deleteProperty(process.env, name);
 }
@@ -48,11 +51,26 @@ if (process.exitCode) {
   throw new Error("Failed to prepare the manual OAuth database");
 }
 
-const composition = await buildApplicationModule([resource]);
-const api = await buildServer(() => Promise.resolve(composition));
+const admission = await buildFixtureAdmission(
+  {
+    host: environment.DATABASE_HOST,
+    port: Number(environment.DATABASE_PORT),
+    database: environment.DATABASE_NAME,
+    user: environment.MCP_GATEWAY_DATABASE_USER,
+    password: environment.MCP_GATEWAY_DATABASE_PASSWORD,
+  },
+  environment.DELEGATED_OAUTH_ACCESS_TOKEN_KEYS,
+  [resource],
+);
+const api = await buildServer(() => buildApplicationModule([resource])).catch(
+  async (error: unknown) => {
+    await admission.close();
+    throw error;
+  },
+);
 const oauth = await startOAuthFixture([resource], environment).catch(
   async (error: unknown) => {
-    await api.close();
+    await Promise.allSettled([api.close(), admission.close()]);
     throw error;
   },
 );
@@ -61,18 +79,15 @@ const client = await buildManualOAuthClient({
   issuer,
   resource,
   async admit(input) {
-    if (!composition.admitResource) {
-      throw new Error("Local resource admission unavailable");
-    }
     return (
-      await composition.admitResource({
+      await admission.admit({
         ...input,
         deadline: performance.now() + 6_000,
       })
     ).success;
   },
 }).catch(async (error: unknown) => {
-  await Promise.allSettled([api.close(), oauth.close()]);
+  await Promise.allSettled([api.close(), oauth.close(), admission.close()]);
   throw error;
 });
 const webServer = createServer(
@@ -87,7 +102,12 @@ async function close() {
       promisify(server.close).call(server),
     ),
   );
-  await Promise.all([client.close(), api.close(), oauth.close()]);
+  await Promise.all([
+    client.close(),
+    api.close(),
+    oauth.close(),
+    admission.close(),
+  ]);
 }
 
 try {

@@ -14,10 +14,13 @@ flowchart LR
     notificationsInfra["Notifications infrastructure"]
     adapters["IAM adapters"]
     mcpResource["@architecture/mcp-resource"]
+    mcpContract["@architecture/mcp-execution-contract"]
     delivery["@architecture/delivery-automation (private)"]
     postgres["@architecture/postgres-runtime"]
     api["api (private)"]
     oauth["oauth (private)"]
+    gateway["mcp-gateway (private)"]
+    mcp["mcp (private)"]
     worker["worker (private)"]
     web["web (private)"]
     lint["@architecture/eslint-config"]
@@ -44,6 +47,16 @@ flowchart LR
     oauth --> messagingKysely
     oauth --> postgres
     oauth --> mcpResource
+    gateway --> iam
+    gateway --> adapters
+    gateway --> audit
+    gateway --> messagingKysely
+    gateway --> notificationsInfra
+    gateway --> postgres
+    gateway --> mcpResource
+    gateway --> mcpContract
+    mcp --> mcpContract
+    mcp --> mcpResource
     worker --> postgres
     worker --> adapters
     worker --> messagingKysely
@@ -51,6 +64,9 @@ flowchart LR
     worker --> notificationsInfra
     web -. HTTP .-> api
     web -. HTTP .-> oauth
+    web -. HTTP .-> gateway
+    gateway -. mTLS .-> mcp
+    mcp -. mTLS callback .-> gateway
     api -. tooling .-> lint
     web -. tooling .-> lint
     iam -. tooling .-> lint
@@ -78,6 +94,7 @@ Workspace packages are grouped under `packages/contexts/*`, `packages/adapters/*
 | `@architecture/iam-session-redis`                    | sessions, focused session reads and rate limiting           | root export                                                                |
 | `@architecture/iam-audit-bridge`                     | shared IAM security event recorder through Audit acceptance | root export                                                                |
 | `@architecture/mcp-resource`                         | stable MCP resource descriptor and shared configuration     | root export                                                                |
+| `@architecture/mcp-execution-contract`               | bounded private exchange and closed operation outcomes      | root export                                                                |
 | `@architecture/iam-password-argon2`                  | selected password hashing                                   | root export                                                                |
 | `@architecture/iam-password-bcrypt`                  | alternative implementation                                  | root export                                                                |
 | `@architecture/iam-email-verification-sha256`        | token hashing                                               | root export with JavaScript and declarations                               |
@@ -117,14 +134,19 @@ It embeds `oidc-provider` and uses the public IAM `DelegatedAuthorization`
 authority with transaction-bound reader and consent-writer contracts. Provider
 models, storage hooks and Fastify routing stay in the issuer. Its Redis
 adapter exposes an existing-session read and does not issue or renew sessions.
-API and OAuth share the IAM access-token codec and persistence types through
+Gateway and OAuth share the IAM access-token codec and persistence types through
 `./oauth-credentials`. This subpath also exposes provider-independent resource
-admission for the API. MCP tools stay in the API and use permissions from the
-public resource descriptor.
+admission for the Gateway. The SDK and tool presentation stay private to
+[`apps/mcp`](../../apps/mcp). The Gateway and protocol runtime share the
+execution contract and use the public resource descriptor for scope and resource
+identifiers. The Gateway composes the narrow IAM account summary with
+`KyselyAccountSummaryReader` and uses the existing Notifications preference use
+cases.
 
 | Application port                 | Composed implementation                               |
 | -------------------------------- | ----------------------------------------------------- |
 | `UserRepository`                 | `KyselyUserAdapter`                                   |
+| `AccountSummaryReader`           | `KyselyAccountSummaryReader`                          |
 | `EmailVerificationRepository`    | `KyselyEmailVerificationAdapter`                      |
 | `SessionRepository`              | `RedisSessionAdapter`                                 |
 | `EmailVerificationRateLimiter`   | `RedisEmailVerificationRateLimitAdapter`              |

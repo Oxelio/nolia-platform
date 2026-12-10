@@ -4,6 +4,7 @@ export { initializeIamConfiguration } from "./adapters/initialize-iam-configurat
 export { KyselyAccountDeletionAdapter } from "./adapters/kysely-account-deletion.adapter.js";
 export { KyselyAccountExportAdapter } from "./adapters/kysely-account-export.adapter.js";
 export { KyselyAccountRecipientReader } from "./adapters/kysely-account-recipient-reader.js";
+export { KyselyAccountSummaryReader } from "./adapters/kysely-account-summary-reader.js";
 export { KyselyCriticalConfigurationConfirmationAdapter } from "./adapters/kysely-critical-configuration-confirmation.adapter.js";
 export { KyselyDelegatedAuthorizationAdapter } from "./adapters/kysely-delegated-authorization.adapter.js";
 export { KyselyDeliveryEligibilityReader } from "./adapters/kysely-delivery-eligibility-reader.js";

@@ -1,5 +1,3 @@
-import { isIP } from "node:net";
-
 import { z } from "zod";
 
 const settings = z.discriminatedUnion("enabled", [
@@ -7,9 +5,6 @@ const settings = z.discriminatedUnion("enabled", [
   z.strictObject({
     enabled: z.literal(true),
     resource: z.string(),
-    trustedProxyAddress: z
-      .string()
-      .refine((value) => !value.includes("%") && isIP(value) !== 0),
   }),
 ]);
 

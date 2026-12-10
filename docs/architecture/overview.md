@@ -7,7 +7,7 @@ This document describes the architecture of this source tree. See [Architecture 
 Architecture Web is a modular identity-management reference application. Workspace discovery groups actual packages by responsibility:
 
 ```text
-apps/{api,oauth,web,worker}/
+apps/{api,mcp,mcp-gateway,oauth,web,worker}/
 packages/
   contexts/{iam,audit,messaging,notifications}/
   adapters/<context>/<technology>/
@@ -18,25 +18,35 @@ packages/
 Package manifests and public exports define boundaries; directory grouping does not grant access to another context's internals. Domain/application packages expose separate public subpaths and keep their layers under `src/`. [ADR-0009](decisions/0009-grouped-workspace-topology.md) accepts this grouping and supersedes the earlier flat-topology decision.
 
 The API composition root explicitly instantiates adapters and calls the single
-`createIam` application factory. It serves first-party HTTP and MCP, sends
+`createIam` application factory. It serves first-party HTTP, sends
 direct IAM security communications and hosts interactive Audit and
 Notifications operations, including manual Audit purge. The OAuth composition
 root owns the public issuer, protocol persistence, consent bridge and protocol
 maintenance. The Worker hosts durable Outbox dispatch, Audit events and
 privacy cleanup, Notifications intake and delivery, and periodic Audit retention.
+The MCP Gateway binds protected requests and composes local IAM admission and
+the account and notification preference operations. The isolated MCP runtime
+hosts the SDK and the interactive App.
 
-Each backend runs read-only PostgreSQL preflight with its own restricted
-login. A coordinated one-shot command performs migrations, establishes the
+API, OAuth, Worker and MCP Gateway run read-only PostgreSQL preflight with
+distinct restricted logins. A coordinated one-shot command performs migrations, establishes the
 published IAM configuration when history is empty, and reconciles the grants.
-All three consume IAM-owned persistence within their respective privilege
-boundaries. See [ADR-0014](decisions/0014-modular-backend-runtime-composition.md),
-[ADR-0015](decisions/0015-independent-oauth-runtime-and-credential-isolation.md)
+The isolated MCP runtime has no database connection. See
+[ADR-0014](decisions/0014-modular-backend-runtime-composition.md),
+[ADR-0015](decisions/0015-independent-oauth-runtime-and-credential-isolation.md),
+[ADR-0016](decisions/0016-request-bound-mcp-runtime-isolation.md)
 and [backend operations](../development/backend-runtime-operations.md).
 
 ```mermaid
 flowchart LR
-    Web[Web ingress and React client] --> HTTP[API HTTP and MCP]
+    Web[Web ingress and React client] --> HTTP[API HTTP]
     Web --> OAuth[OAuth issuer]
+    Web --> Gateway[MCP Gateway]
+    Gateway -->|Projected request| MCP[Isolated MCP protocol runtime]
+    MCP -->|Bound invocation reference| Gateway
+    Gateway --> Application
+    Gateway --> Notifications
+    Gateway --> Audit
     HTTP --> Application[IAM application use cases]
     OAuth --> Application
     OAuth --> Adapters
@@ -109,16 +119,22 @@ The [OAuth runtime](../../apps/oauth/src/oauth-runtime.ts) hosts the existing
 Fastify and `oidc-provider` integration under the public issuer origin. Web
 renders the consent page and follows the validated first-party sign-in
 continuation. [Nginx](../../apps/web/nginx.conf) routes discovery, authorization,
-token and consent-decision requests to OAuth. First-party IAM routes, MCP and
-protected-resource metadata go to the API. The two backends consume the same
-MCP protected-resource descriptor.
+token and consent-decision requests to OAuth. Web routes first-party IAM to
+API, and MCP requests and protected-resource metadata to the Gateway. The API,
+OAuth and Gateway consume the same MCP protected-resource descriptor.
 
-OAuth and API share access-token keys and the dedicated access-token table.
+OAuth and Gateway share access-token keys and the dedicated access-token table.
 The OAuth runtime holds the private protocol keys and accesses private
-artifacts and pending interactions. API resource admission runs locally on
-PostgreSQL under the shared IAM transaction fence. Token exchange and refresh
-can run with API stopped, and MCP can admit existing credentials with OAuth
-stopped. Interactive authorization still uses a current first-party session
+artifacts and pending interactions. Gateway resource admission runs locally on
+PostgreSQL under the shared IAM transaction fence, and commits before application
+dispatch. The Gateway keeps the original bearer credential and binds one
+operation and its validated arguments for a single consumption. The protocol
+runtime receives a minimized request and, for protected calls, an opaque
+reference over mTLS. Its fixed callback to the originating Gateway returns the
+operation's typed outcome. The Gateway bounds and relays the finite SDK response.
+Token exchange and refresh can run with API stopped. MCP can admit existing
+credentials with API and OAuth stopped when its prerequisites are healthy.
+Interactive authorization still uses a current first-party session
 and the Web/API sign-in flow. The [manual validation harness](../guides/manual-oauth-validation.md)
 uses a synthetic resource through the same admission contract. See
 [backend operations](../development/backend-runtime-operations.md) for

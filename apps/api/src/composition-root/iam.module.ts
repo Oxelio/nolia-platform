@@ -5,7 +5,6 @@ import type {
 import {
   type ConfigurationStore,
   createIam,
-  DelegatedAuthorization,
   type IamApplication,
   PublishedIamPolicies,
   type SecurityEventRecorder,
@@ -30,12 +29,6 @@ import {
   KyselyUserAdapter,
 } from "@architecture/iam-persistence-kysely";
 import {
-  createAccessTokenCodec,
-  createAccessTokenResolver,
-  createOAuthResourceAdmission,
-  KyselyAccessTokenStore,
-} from "@architecture/iam-persistence-kysely/oauth-credentials";
-import {
   RedisEmailVerificationRateLimitAdapter,
   RedisSessionAdapter,
 } from "@architecture/iam-session-redis";
@@ -58,7 +51,6 @@ import {
   LocalCommonPasswordChecker,
   LocalCompromisedPasswordChecker,
 } from "#adapters/local-password-security.adapter";
-import type { McpAdmit } from "#adapters/mcp/mcp-authorization";
 
 import type { AppDatabase } from "./database.module.js";
 
@@ -75,14 +67,12 @@ export function buildIamModule(
     encryptionKey: string;
     recoveryUrl: string;
     deletionCancellationUrl: string;
-    accessTokenKeys?: readonly [Buffer, ...Buffer[]] | undefined;
     delegatedResources?: readonly ProtectedResource[];
   },
 ): {
   iam: IamApplication;
   configuration: ConfigurationStore;
   securityEvents: SecurityEventRecorder;
-  admitResource?: McpAdmit | undefined;
 } {
   const db = database.$pickTables<keyof IamDatabase>();
   const createOutbox = (transaction: Kysely<IamDatabase>) =>
@@ -160,32 +150,9 @@ export function buildIamModule(
     archive: new NodeAccountArchiveAdapter(),
     outbox,
   });
-  const codec =
-    options.accessTokenKeys && createAccessTokenCodec(options.accessTokenKeys);
-  const admitResource =
-    codec &&
-    createOAuthResourceAdmission(
-      (deadline, evaluate) =>
-        delegatedStore.boundedTransaction(
-          "shared",
-          deadline,
-          (transaction, reader) =>
-            evaluate({
-              reader,
-              resolveAccessToken: createAccessTokenResolver(
-                new KyselyAccessTokenStore(transaction),
-                codec,
-                resources,
-              ),
-            }),
-        ),
-      new DelegatedAuthorization(resources),
-      events,
-    );
   return {
     iam,
     configuration,
     securityEvents: events,
-    admitResource,
   };
 }

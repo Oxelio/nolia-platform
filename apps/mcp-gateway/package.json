@@ -1,0 +1,50 @@
+{
+  "name": "mcp-gateway",
+  "private": true,
+  "version": "0.1.0",
+  "type": "module",
+  "files": [
+    "dist"
+  ],
+  "scripts": {
+    "build": "tsdown",
+    "typecheck": "tsc --noEmit -p tsconfig.json",
+    "typecheck:test": "tsc --noEmit -p tsconfig.test.json",
+    "test": "vitest run",
+    "test:coverage": "vitest run --coverage",
+    "lint": "eslint .",
+    "lint:fix": "eslint . --fix",
+    "format": "prettier . --write",
+    "format:check": "prettier . --check",
+    "start": "node dist/main.mjs",
+    "dev": "node --env-file-if-exists=.env --import tsx --watch src/main.ts"
+  },
+  "dependencies": {
+    "@architecture/audit": "workspace:*",
+    "@architecture/audit-sha256": "workspace:*",
+    "@architecture/iam": "workspace:*",
+    "@architecture/iam-audit-bridge": "workspace:*",
+    "@architecture/iam-persistence-kysely": "workspace:*",
+    "@architecture/mcp-resource": "workspace:*",
+    "@architecture/messaging-persistence-kysely": "workspace:*",
+    "@architecture/postgres-runtime": "workspace:*",
+    "kysely": "^0.29.4",
+    "pg": "^8.22.0",
+    "zod": "^4.4.3",
+    "@architecture/mcp-execution-contract": "workspace:*",
+    "@architecture/notifications": "workspace:*",
+    "@architecture/notifications-persistence-kysely": "workspace:*"
+  },
+  "devDependencies": {
+    "@architecture/eslint-config": "workspace:*",
+    "@types/node": "^25.9.5",
+    "@types/pg": "^8.20.0",
+    "@vitest/coverage-v8": "^4.1.10",
+    "eslint": "^9.39.5",
+    "prettier": "^3.9.6",
+    "tsdown": "^0.22.14",
+    "tsx": "^4.23.1",
+    "typescript": "^5.9.3",
+    "vitest": "^4.1.10"
+  }
+}

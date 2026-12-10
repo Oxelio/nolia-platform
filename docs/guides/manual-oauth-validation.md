@@ -4,8 +4,9 @@ This disposable environment runs the Architecture Web UI, its API, an
 independent OAuth issuer process, PostgreSQL, Redis and Mailpit for direct IAM
 mail. The test client uses
 Authorization Code with PKCE S256 and holds credentials in the launcher's
-memory. Its admission buttons use the API's local IAM admission path for the
-synthetic resource `https://resource.example.test/account`.
+memory. Its admission buttons use an in-process fixture for the synthetic
+resource `https://resource.example.test/account`. The fixture composes the
+shared IAM admission contract with a separate Gateway-role connection.
 
 Use Docker Compose, the repository’s Node and pnpm versions, and `mkcert`. Run these PowerShell commands from the repository root. Use this environment only with disposable `@example.test` accounts and passwords.
 
@@ -27,8 +28,10 @@ pnpm --filter api exec tsx test/manual-oauth/start.ts
 
 The launcher applies the real database migrations and routes issuer requests
 to the child process. The API and OAuth use separate restricted PostgreSQL
-logins. Both receive the disposable access-token ring. The issuer alone
-receives private protocol keys. Keep the launcher running for the entire
+logins. The issuer and synthetic admission fixture receive the disposable
+access-token ring. The issuer alone receives private protocol keys. Use the
+[coordinated runtime suite](../development/testing.md#coordinated-oauth-and-mcp-runtimes)
+to exercise production MCP routing and the separate executables. Keep the launcher running for the entire
 session. Restarting it loses the client's stored families and rotates the
 disposable keys.
 
@@ -62,7 +65,7 @@ Use these exact hostnames. They keep issuer cookies separate from the test clien
 - Use the second enabled client for account-wide revocation or public identity checks. For sign-out and MFA continuation, begin from a profile signed out of Architecture Web, then complete the real sign-in and MFA flow when prompted. The client reports denial or cancellation when the issuer returns that outcome.
 - Use Mailpit for direct IAM email, and the account profile for export and
   erasure. The launcher leaves asynchronous Audit and Notifications work in
-  the Outbox. Use the [coordinated runtime suite](../development/testing.md#coordinated-oauth-runtime)
+  the Outbox. Use the [coordinated runtime suite](../development/testing.md#coordinated-oauth-and-mcp-runtimes)
   for Worker and asynchronous delivery checks.
 
 ## Run the browser form regression

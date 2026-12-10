@@ -7,6 +7,8 @@
   "scripts": {
     "prepare": "husky",
     "dev:api": "pnpm --filter api dev",
+    "dev:mcp": "pnpm --filter mcp dev",
+    "dev:mcp-gateway": "pnpm --filter mcp-gateway dev",
     "dev:oauth": "pnpm --filter oauth dev",
     "dev:worker": "pnpm --filter worker dev",
     "dev:web": "pnpm --filter web dev",

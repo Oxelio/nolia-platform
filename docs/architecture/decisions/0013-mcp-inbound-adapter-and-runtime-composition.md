@@ -8,9 +8,10 @@
 
 **Domain:** API composition and delegated account access
 
-For source trees containing Work #256, [ADR-0015](0015-independent-oauth-runtime-and-credential-isolation.md)
-owns the issuer placement and provider-independent admission path. MCP
-continues to use the API placement established here.
+In the pre-#254 architecture after Work #256, [ADR-0015](0015-independent-oauth-runtime-and-credential-isolation.md)
+owned the issuer placement and provider-independent admission path, and MCP
+used the API placement established here. [ADR-0016](0016-request-bound-mcp-runtime-isolation.md)
+owns the accepted replacement for that MCP placement.
 
 ## Context
 
@@ -73,6 +74,10 @@ representative operational evidence shows that the shared process cannot
 meet the agreed isolation or capacity needs.
 
 ## Target and synchronization
+
+[ADR-0016](0016-request-bound-mcp-runtime-isolation.md) supersedes the
+API placement. MCP remains an inbound adapter. The Gateway owns admission
+and business execution, and the isolated MCP runtime owns the protocol adapter.
 
 [SF-MCP-001](../../specifications/SF-MCP-001.md) is the approved behavioral
 target. Synchronize the [architecture overview](../overview.md),

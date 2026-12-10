@@ -50,8 +50,14 @@ local equivalents. Keep the PostgreSQL, Redis and Mailpit services
 available to the processes that use them.
 
 The API owns the Web origin, cookie/proxy settings and direct IAM mail URLs.
-API and OAuth share issuer, access-token and MCP configuration where enabled.
-Keep issuer-private configuration in OAuth. Supply a random `SECURITY_ENCRYPTION_KEY`
+API, OAuth and MCP Gateway share the public issuer and resource declarations
+where enabled. Supply access-token keys to OAuth and Gateway. Keep
+issuer-private configuration in OAuth. For Gateway and protocol hosting,
+follow the [backend operations configuration](backend-runtime-operations.md).
+Use the Compose `mcp` profile with the workload certificates and fixed network
+addresses from that guide. The `pnpm dev:mcp-gateway` and `pnpm dev:mcp` commands
+start the two source executables with their corresponding environment files.
+Supply a random `SECURITY_ENCRYPTION_KEY`
 of at least 32 characters. Rotating that key requires a controlled migration
 of existing MFA secrets. The web client defaults to
 `http://localhost:3000/v1`. Set `VITE_API_BASE_URL` to override it.
@@ -78,7 +84,9 @@ and preserves existing policy, queue and account state. See
 
 - Backend processes start at
   [API main](../../apps/api/src/main.ts), [OAuth main](../../apps/oauth/src/main.ts) and
-  [Worker main](../../apps/worker/src/main.ts).
+  [Worker main](../../apps/worker/src/main.ts). Optional MCP processes start at
+  [Gateway main](../../apps/mcp-gateway/src/main.ts) and
+  [protocol main](../../apps/mcp/src/main.ts).
 - Database preparation starts at
   [migrate-up](../../apps/api/src/scripts/migrate-up.ts).
 - Web starts at [Web main](../../apps/web/src/main.tsx).

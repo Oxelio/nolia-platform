@@ -58,7 +58,6 @@ describe("MCP application composition", () => {
     vi.stubEnv("MCP_CONFIG", undefined);
     const app = await buildApplicationModule();
     try {
-      expect(app.mcp).toBeUndefined();
       expect(state.buildIam.mock.calls[0]?.at(-1)).toMatchObject({
         delegatedResources: [],
       });
@@ -67,29 +66,21 @@ describe("MCP application composition", () => {
     }
   });
 
-  it("supplies the resource descriptor and access-token key ring to local admission", async () => {
+  it("supplies the resource descriptor without requiring an access-token key ring", async () => {
     const issuer = "https://issuer.example.test";
     const resource = issuer + "/mcp";
-    const key = Buffer.alloc(32, 1);
     vi.stubEnv("DELEGATED_OAUTH_ISSUER", issuer);
-    vi.stubEnv(
-      "DELEGATED_OAUTH_ACCESS_TOKEN_KEYS",
-      JSON.stringify([key.toString("base64url")]),
-    );
-    vi.stubEnv("TRUST_PROXY", "true");
+    vi.stubEnv("DELEGATED_OAUTH_ACCESS_TOKEN_KEYS", undefined);
     vi.stubEnv(
       "MCP_CONFIG",
       JSON.stringify({
         enabled: true,
         resource,
-        trustedProxyAddress: "192.0.2.1",
       }),
     );
     const app = await buildApplicationModule();
     try {
-      expect(app.mcp).toMatchObject({ issuer, resourceUri: resource });
       expect(state.buildIam.mock.calls[0]?.at(-1)).toMatchObject({
-        accessTokenKeys: [key],
         delegatedResources: [
           {
             id: "mcp",
@@ -121,7 +112,7 @@ describe("MCP application composition", () => {
   it("fails before opening dependencies when enabled configuration cannot be bound to OAuth", async () => {
     vi.stubEnv(
       "MCP_CONFIG",
-      '{"enabled":true,"resource":"https://issuer.example.test/mcp","trustedProxyAddress":"192.0.2.1"}',
+      '{"enabled":true,"resource":"https://issuer.example.test/mcp"}',
     );
     await expect(buildApplicationModule()).rejects.toThrow(
       "Invalid MCP configuration",
