@@ -2,7 +2,7 @@
 
 **Status:** Accepted
 
-**Content status:** Accepted structural target; not effective current architecture
+**Content status:** Canonical
 
 **Document type:** Architecture Decision Record
 
@@ -14,7 +14,7 @@
 defense-in-depth exploration of Work #258. Work #255 separated durable
 background execution; Work #256 separated OAuth issuance and private
 protocol credentials. At baseline `bf4e46ae1ba391941b66e8ec63f9456380d68b2b`,
-MCP remains hosted in the API and admission uses the provider-independent
+MCP was hosted in the API and admission used the provider-independent
 opaque access-token reader and authoritative IAM transaction.
 
 The adopted Method is `703051af50189a70399d82c82ca0f2b17c35f998`.
@@ -187,7 +187,9 @@ new functional approval or real-account activation.
 
 ## Relationship and synchronization
 
-When effective, this target supersedes the embedded MCP hosting in
+This decision became effective in the repository with the integration of
+[PR #301](https://github.com/Oxelio/nolia-platform/pull/301) at
+`d6b254954651bbae97e1d5de0ef10013050ab549`. It supersedes the embedded MCP hosting in
 [ADR-0013](0013-mcp-inbound-adapter-and-runtime-composition.md) and updates
 the resource-host placement and key custody in
 [ADR-0015](0015-independent-oauth-runtime-and-credential-isolation.md).
@@ -195,13 +197,17 @@ Their authorization and protocol rationale remains. The local composition
 and coordinated release principle of
 [ADR-0014](0014-modular-backend-runtime-composition.md) remains applicable;
 the new private network boundary is justified by trust separation, not
-code reuse. Existing decisions remain effective at the baseline.
+code reuse.
 
 [TD-MCP-RUNTIME-001](../../technical-designs/TD-MCP-RUNTIME-001.md) owns
 the scoped technical design. Approved
 [MCP](../../specifications/SF-MCP-001.md) and
 [delegated authorization](../../specifications/SF-DELEGATED-AUTHORIZATION-001.md)
-specifications own product behavior. Update current architecture overview,
-dependencies, packages, IAM security, runtime operations, testing, CI and
-manual validation when the accepted target becomes effective. Retain
-historical rationale and document any actual deployment separately.
+specifications own product behavior. The [architecture overview](../overview.md),
+[dependency rules](../dependency-rules.md), [packages](../packages.md),
+[IAM security](../iam-security.md), and
+[backend operations](../../development/backend-runtime-operations.md)
+describe the integrated source architecture and operational requirements.
+Integration does not establish deployment, hosted-client qualification or
+real-account activation. Those remaining obligations are tracked by
+[Work #302](https://github.com/Oxelio/nolia-platform/issues/302).

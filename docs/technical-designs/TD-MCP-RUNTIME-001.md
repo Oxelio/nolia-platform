@@ -4,16 +4,16 @@
 
 **Artifact status:** Proposed
 
-**Content status:** Proposed Target (accepted 3C+ structure; preparation feasibility resolved for the tested profile; not effective Current Truth)
+**Content status:** Proposed Target (retained implementation design; integrated source architecture owned by current architecture documentation)
 
 **Document type:** Technical Design
 
 **Domain:** MCP / IAM / Backend composition / Security
 
-## Work context and authority
+## Preparation context and authority
 
 [Work #254](https://github.com/Oxelio/nolia-platform/issues/254) — Architecture
-Change / Complex / Preparing. Baseline
+Change / Complex. Preparation baseline
 `bf4e46ae1ba391941b66e8ec63f9456380d68b2b`; adopted Method
 `703051af50189a70399d82c82ca0f2b17c35f998`.
 
@@ -33,13 +33,18 @@ as the target.
 This is the implementation-oriented Technical Design for the accepted 3C+
 target. Sections 3–5 incorporate the published feasibility and supplemental
 qualification; section 11 records their scope and downstream evidence.
-The Work still requires Task Planning and Readiness before implementation.
+Task Planning and Readiness were completed before implementation.
+[PR #301](https://github.com/Oxelio/nolia-platform/pull/301) integrated the
+accepted scope. This design retains the preparation context and is not the
+owner of current architecture. See the [architecture overview](../architecture/overview.md)
+for integrated source composition. Hosted-client qualification and deployed
+activation remain separate in [Work #302](https://github.com/Oxelio/nolia-platform/issues/302).
 The [structural acceptance](https://github.com/Oxelio/nolia-platform/issues/254#issuecomment-7524782442)
 and [scoped private adapter amendment acceptance](https://github.com/Oxelio/nolia-platform/issues/254#issuecomment-7537996611)
 permit preparation, not production implementation or Readiness.
 The [P1/P2 functional acceptance](https://github.com/Oxelio/nolia-platform/issues/254#issuecomment-7557544687)
-is incorporated in SF-MCP-001 on this branch. It changes only scoped
-compound-error precedence and its Audit consequences when delivered.
+was incorporated in SF-MCP-001 and integrated with PR #301. It changes only
+scoped compound-error precedence and its Audit consequences.
 
 ## 1. Scope and responsibilities
 

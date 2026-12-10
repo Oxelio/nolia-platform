@@ -16,8 +16,11 @@
 
 **Approval:** Human Functional Approval recorded on 2026-11-28;
 scoped compatibility amendment approved on 2026-12-09 (Work #254).
-The amendment is an approved target until delivered; the integrated
-baseline remains effective in the meantime.
+The scoped compatibility amendment was integrated with
+[PR #301](https://github.com/Oxelio/nolia-platform/pull/301). Integration
+does not establish hosted-client qualification or activation. AC-13 and
+applicable activation obligations remain outstanding in
+[Work #302](https://github.com/Oxelio/nolia-platform/issues/302).
 
 **Source Exploration:** [Work #214 functional baseline](https://github.com/Oxelio/architecture-web/issues/214#issuecomment-7245154124)
 
