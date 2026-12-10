@@ -17,6 +17,7 @@ import {
 } from "node:fs";
 import type { IncomingHttpHeaders, OutgoingHttpHeaders } from "node:http";
 import { request } from "node:https";
+import { createConnection } from "node:net";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { test } from "node:test";
@@ -40,6 +41,12 @@ const gatewayTlsDirectory = join(scratch, "gateway-tls");
 const protocolTlsDirectory = join(scratch, "protocol-tls");
 const workloadCa = join(scratch, "workload-ca.pem");
 const workloadCaKey = join(scratch, "workload-ca-key.pem");
+const developmentPorts = [
+  ["postgres", [5432]],
+  ["redis", [6379]],
+  ["api", [3000]],
+  ["mailpit", [1025, 8025]],
+] as const;
 const env = Object.fromEntries(
   Object.entries(process.env).filter(
     ([name]) => !/^(?:NOLIA_|DELEGATED_|COMPOSE_|MCP_)/iu.test(name),
@@ -122,10 +129,13 @@ function configureTLS() {
     override,
     [
       "services:",
-      ...["postgres", "redis", "api", "mailpit"].flatMap((service) => [
+      ...developmentPorts.flatMap(([service, ports]) => [
         "  " + service + ":",
-        "    ports: !reset []",
+        "    ports: !override " +
+          JSON.stringify(ports.map((port) => `127.0.0.1::${port}`)),
       ]),
+      "  mcp:",
+      '    extra_hosts: ["fixture-host-gateway:host-gateway"]',
       "  web:",
       '    ports: !override ["127.0.0.1::8443"]',
       "    volumes:",
@@ -731,7 +741,7 @@ function environmentNames(service: string) {
   return new Set(names.split(/\r?\n/u));
 }
 
-function checkMcpContainerIsolation() {
+async function checkMcpContainerIsolation() {
   const gateway = environmentNames("mcp-gateway");
   const host = environmentNames("mcp");
   check(
@@ -790,14 +800,8 @@ function checkMcpContainerIsolation() {
       "MCP container is exposed or missing limits",
     );
   }
-  const blocked = [
-    ["postgres", 5432],
-    ["redis", 6379],
-    ["api", 3000],
-    ["oauth", 3001],
-    ["mailpit", 1025],
-  ] as const;
-  const endpoints = blocked.flatMap(([service, port]) => {
+  const blocked = [...developmentPorts, ["oauth", [3001]]] as const;
+  const endpoints = blocked.flatMap(([service, ports]) => {
     const ips = dockerValue([
       "inspect",
       "--format",
@@ -807,8 +811,46 @@ function checkMcpContainerIsolation() {
       .split(/\r?\n/u)
       .filter(Boolean);
     check(ips.length > 0, "Missing runtime IP on disposable network");
-    return ips.map((ip) => [ip, port] as const);
+    return ips.flatMap((ip) => ports.map((port) => [ip, port] as const));
   });
+  const publishedPorts = developmentPorts.flatMap(([service, ports]) =>
+    ports.map((port) => {
+      const binding = dockerValue([
+        ...composeArgs,
+        "port",
+        service,
+        String(port),
+      ]);
+      const match = /^127\.0\.0\.1:(\d+)$/u.exec(binding);
+      check(
+        match,
+        `${service}:${port} was not published on disposable loopback`,
+      );
+      return Number(match[1]);
+    }),
+  );
+  await Promise.all(
+    publishedPorts.map(
+      (port) =>
+        new Promise<void>((complete, fail) => {
+          const socket = createConnection({
+            host: "127.0.0.1",
+            port,
+            signal: AbortSignal.timeout(1000),
+          });
+          socket.once("error", fail);
+          socket.once("connect", () => {
+            socket.destroy();
+            complete();
+          });
+        }),
+    ),
+  );
+  const hostPaths = [
+    "fixture-host-gateway",
+    "host.docker.internal",
+    "gateway.docker.internal",
+  ];
   check(
     dockerValue([
       "exec",
@@ -816,17 +858,30 @@ function checkMcpContainerIsolation() {
       "/nodejs/bin/node",
       "--eval",
       `const { createConnection } = require("node:net");
+       const { lookup } = require("node:dns/promises");
        const endpoints = JSON.parse(process.argv[1]);
-       Promise.all(endpoints.map(([host, port]) => new Promise(resolve => {
-         const socket = createConnection({ host, port }).setTimeout(500);
+       const assertHostGateway = lookup("fixture-host-gateway").then(() => true, () => false);
+       const probes = Promise.all(endpoints.map(([host, port]) => new Promise(resolve => {
+         const socket = createConnection({ host, port, signal: AbortSignal.timeout(500) });
          const finish = reachable => { socket.destroy(); resolve(reachable); };
          socket.once("connect", () => finish(true));
-         socket.once("timeout", () => finish(false));
          socket.once("error", () => finish(false));
-       }))).then(results => console.log(results.every(value => !value)));`,
-      JSON.stringify([...endpoints, [ingressGatewayIp, 3002]]),
-    ]) === "true",
-    "Protocol runtime could reach a disallowed disposable endpoint",
+       })));
+       Promise.all([assertHostGateway, probes]).then(([resolved, results]) => {
+         console.log(JSON.stringify({ resolved, reachable: endpoints.filter((_, index) => results[index]) }));
+       });`,
+      JSON.stringify([
+        ...endpoints,
+        [ingressGatewayIp, 3002],
+        ...hostPaths.flatMap((host) =>
+          publishedPorts.map((port) => [host, port]),
+        ),
+      ]),
+    ]) === '{"resolved":true,"reachable":[]}',
+    "Protocol runtime reached a disallowed endpoint or could not resolve the explicit Docker host-gateway alias",
+  );
+  console.log(
+    `MCP isolation verified reachable loopback publications (${publishedPorts.length}) and blocked access via ${hostPaths.join(", ")} from the protocol container`,
   );
 }
 
@@ -1043,7 +1098,7 @@ async function smoke() {
     !environmentNames("worker").has("DELEGATED_OAUTH_ACCESS_TOKEN_KEYS"),
     "Worker received OAuth keys",
   );
-  checkMcpContainerIsolation();
+  await checkMcpContainerIsolation();
   console.log(
     "Discovery, Web consent, Gateway metadata and first-party API share the HTTPS origin",
   );

@@ -248,12 +248,24 @@ issued credential or an authorized resource operation. Check the ingress
 path and runtime-specific readiness after each restart.
 
 Gateway requires valid workload configuration, restricted PostgreSQL
-preflight and published policy before opening listeners. Check its
-`/live` and `/ready` from the trusted ingress network. The protocol runtime
-checks the App artifact and workload certificate before listening. Probe its
-private `/ready` with the configured Gateway workload identity. A failed
-peer exchange can prevent a public tool response while both processes remain
-alive. Keep health probes separate from delegated admission.
+preflight and published policy before opening listeners. Check `/live` from
+the trusted ingress network for a responding Gateway listener. Gateway
+`/ready` returns 200 after startup checks and while accepting exchanges, and
+503 when drain starts and the listener can still answer. The protocol runtime
+checks the App artifact and workload certificate before listening. Its private
+`GET /ready` returns 204 to an authenticated Gateway while accepting requests,
+and 503 during drain if the listener can still answer. These local probes do
+not poll dependencies, measure available exchange slots or attest a usable
+end-to-end service after startup.
+
+For a bounded service check, send an unauthenticated MCP `ping` through Web
+with the supported protocol headers. Check PostgreSQL readiness separately
+on the private database network during diagnosis. A successful `ping`
+exercises Web routing, Gateway and private mTLS without invoking delegated
+admission or checking PostgreSQL. A PostgreSQL readiness check only establishes
+that the server accepts connections. Gateway's restricted-role schema,
+privileges and published policy are verified at startup. Diagnose failed peer
+or database checks separately from process restart policy.
 
 Each MCP process has a 15-second supervisor shutdown budget and Compose
 allows 20 seconds to stop. Drain external ingress before changing the pair.

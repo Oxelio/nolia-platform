@@ -8,9 +8,10 @@
 
 **Domain:** API composition and delegated account access
 
-For source trees containing Work #256, [ADR-0015](0015-independent-oauth-runtime-and-credential-isolation.md)
-owns the issuer placement and provider-independent admission path. MCP
-continues to use the API placement established here.
+In the pre-#254 architecture after Work #256, [ADR-0015](0015-independent-oauth-runtime-and-credential-isolation.md)
+owned the issuer placement and provider-independent admission path, and MCP
+used the API placement established here. [ADR-0016](0016-request-bound-mcp-runtime-isolation.md)
+owns the accepted replacement for that MCP placement.
 
 ## Context
 

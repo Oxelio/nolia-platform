@@ -258,6 +258,29 @@ it.skipIf(!integrationUrl)(
         kind: "ok",
         data: { channel: "email", enabled: false },
       });
+      await expect(invoke(setEmail(false), account.token)).resolves.toEqual({
+        kind: "ok",
+        data: { channel: "email", enabled: false },
+      });
+      await expect(invoke(preferences, account.token)).resolves.toEqual({
+        kind: "ok",
+        data: {
+          preferences: [
+            { channel: "email", enabled: false },
+            { channel: "slack", enabled: true },
+            { channel: "sms", enabled: true },
+          ],
+          canChange: true,
+        },
+      });
+      await expect(
+        owner
+          .selectFrom("notification_preferences")
+          .select(["user_id", "channel", "enabled"])
+          .execute(),
+      ).resolves.toEqual([
+        { user_id: account.accountId, channel: "email", enabled: false },
+      ]);
       await verifyExecutionFailures(
         owner,
         logins.mcpGateway.user,

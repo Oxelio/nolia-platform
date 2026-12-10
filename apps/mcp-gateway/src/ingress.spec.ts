@@ -1,6 +1,15 @@
-import { createServer, request } from "node:http";
+import { once } from "node:events";
+import {
+  createServer,
+  type IncomingMessage,
+  request,
+  type ServerResponse,
+} from "node:http";
 
-import type { ProtocolRequest } from "@architecture/mcp-execution-contract";
+import {
+  finiteResponseLimit,
+  type ProtocolRequest,
+} from "@architecture/mcp-execution-contract";
 import { afterEach, expect, it, vi } from "vitest";
 
 import { type GatewayConfig, metadataPath } from "./config.js";
@@ -48,12 +57,15 @@ async function setup(
     signal: AbortSignal,
   ) => Promise<PeerResponse>,
   isReady = () => true,
+  invocations = new Invocations("test"),
+  beforeResponse?: (request: IncomingMessage, response: ServerResponse) => void,
 ) {
-  const invocations = new Invocations("test");
   const exchange = vi.fn(respond);
-  const server = createServer(
-    createIngress(config, invocations, isReady, exchange),
-  );
+  const ingress = createIngress(config, invocations, isReady, exchange);
+  const server = createServer((request, response) => {
+    beforeResponse?.(request, response);
+    ingress(request, response);
+  });
   await listen(server, config.publicListen);
   cleanup.push(() => new Promise((resolve) => server.close(() => resolve())));
   const address = server.address();
@@ -69,6 +81,8 @@ async function setup(
       accept?: string;
       contentType?: string;
       raw?: string;
+      signal?: AbortSignal;
+      onHeaders?: (response: IncomingMessage) => void;
     } = {},
   ) =>
     new Promise<{
@@ -85,6 +99,7 @@ async function setup(
           path: options.path ?? "/mcp",
           method: options.method ?? "POST",
           agent: false,
+          signal: options.signal,
           headers: [
             "host",
             config.host,
@@ -100,6 +115,7 @@ async function setup(
           ],
         },
         (response) => {
+          options.onHeaders?.(response);
           const chunks: Buffer[] = [];
           response.on("data", (chunk: Buffer) => chunks.push(chunk));
           response.once("error", reject);
@@ -194,6 +210,119 @@ it("rejects an additional exchange while eight bounded responses are pending", a
     pendingResponse.resolve(ok);
     const responses = await Promise.all(pending);
     expect(responses.map(({ status }) => status)).toEqual(Array(8).fill(200));
+  }
+});
+
+it("releases a disconnected final write while a claimed execution still owns its quota", async () => {
+  const invocations = new Invocations("test", 1);
+  const dispose = new AbortController();
+  const headers = Promise.withResolvers<IncomingMessage>();
+  const heldWrite = Promise.withResolvers<ServerResponse>();
+  const pendingPeer = Promise.withResolvers<PeerResponse>();
+  const settleExecution = Promise.withResolvers<() => void>();
+  const write = {
+    ...fixture,
+    params: {
+      name: "set_notification_preference",
+      arguments: { channel: "email", enabled: false },
+    },
+  };
+  const ping = { jsonrpc: "2.0", id: 2, method: "ping" };
+  const { send, exchange } = await setup(
+    async ({ message, reference }) => {
+      if (message.id === ping.id) {
+        return pendingPeer.promise;
+      }
+      if (reference) {
+        const claim = invocations.claim(reference, config.peer.identity);
+        if (claim.kind !== "claimed") {
+          return { ...ok, status: 503 };
+        }
+        if (message.id === write.id) {
+          settleExecution.resolve(claim.settle);
+          return { ...ok, body: Buffer.alloc(finiteResponseLimit, 0x20) };
+        }
+        claim.settle();
+      }
+      return ok;
+    },
+    () => true,
+    invocations,
+    (request, response) => {
+      if (request.headers["x-hold-final-write"] !== "true") {
+        return;
+      }
+      const end = response.end.bind(response);
+      vi.spyOn(response, "end").mockImplementation((chunk?: unknown) => {
+        const socket = response.socket;
+        if (!socket) {
+          throw new Error("Missing response socket");
+        }
+        // Deliver the committed headers, then keep the real socket's body queued.
+        response.flushHeaders();
+        while (socket.writableCorked > 0) {
+          socket.uncork();
+        }
+        socket.cork();
+        const uncork = vi
+          .spyOn(socket, "uncork")
+          .mockImplementation(() => undefined);
+        response.once("close", () => uncork.mockRestore());
+        const result = end(chunk);
+        heldWrite.resolve(response);
+        return result;
+      });
+    },
+  );
+  const interrupted = send(write, ["x-hold-final-write", "true"], {
+    signal: dispose.signal,
+    onHeaders: headers.resolve,
+  }).then(
+    () => "complete",
+    () => "interrupted",
+  );
+  const pending: ReturnType<typeof send>[] = [];
+  try {
+    const closedEarly = interrupted.then(() => {
+      throw new Error(
+        "Response closed before the fixture observed the queued write",
+      );
+    });
+    const response = await Promise.race([heldWrite.promise, closedEarly]);
+    const closed = once(response, "close");
+    const rewriteStatus = vi.spyOn(response, "writeHead");
+    const clientResponse = await Promise.race([headers.promise, closedEarly]);
+    expect(clientResponse.statusCode).toBe(200);
+    expect(response.writableFinished).toBe(false);
+    expect(response.socket?.writableLength).toBeGreaterThan(0);
+    for (let index = 0; index < 7; index++) {
+      pending.push(send(ping));
+    }
+    await vi.waitFor(() => expect(exchange).toHaveBeenCalledTimes(8));
+    const next = { ...write, id: 3 };
+    expect((await send(next)).status).toBe(503);
+    expect(exchange).toHaveBeenCalledTimes(8);
+
+    clientResponse.socket.resetAndDestroy();
+    expect(await interrupted).toBe("interrupted");
+    await closed;
+    expect(response.writableFinished).toBe(false);
+    expect(response.statusCode).toBe(200);
+    expect(rewriteStatus).not.toHaveBeenCalled();
+    expect((await send(next)).status).toBe(503);
+    expect(exchange).toHaveBeenCalledTimes(9);
+
+    (await settleExecution.promise)();
+    expect((await send({ ...write, id: 4 })).status).toBe(200);
+    expect(
+      exchange.mock.calls.filter(
+        ([payload]) => payload.message.id === write.id,
+      ),
+    ).toHaveLength(1);
+  } finally {
+    dispose.abort();
+    pendingPeer.resolve(ok);
+    await Promise.allSettled([interrupted, ...pending]);
   }
 });
 
