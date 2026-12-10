@@ -845,6 +845,7 @@ async function checkMcpAppBudget(port: number, ca: Buffer) {
           ...(modern && {
             "mcp-protocol-version": version,
             "mcp-method": "resources/read",
+            "mcp-name": `=?base64?${Buffer.from(uri).toString("base64")}?=`,
           }),
         },
         body: JSON.stringify({

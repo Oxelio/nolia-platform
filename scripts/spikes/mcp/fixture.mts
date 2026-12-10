@@ -350,7 +350,12 @@ export async function startFixture(after: CloseHook, pilot?: PilotFixture) {
   const issuerProcess = await startOAuthFixture(resources, oauth);
   after(() => issuerProcess.close());
   const admission = await buildFixtureAdmission(
-    { ...config.database, ...gatewayLogin },
+    {
+      host: config.database.host,
+      port: config.database.port,
+      database: config.database.name,
+      ...gatewayLogin,
+    },
     oauth.DELEGATED_OAUTH_ACCESS_TOKEN_KEYS,
     resources,
   );
