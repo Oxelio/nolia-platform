@@ -66,7 +66,8 @@ records the original provider integration and IAM grant-authority decision.
 ADR-0015 updates issuer placement and credential isolation.
 
 [ADR-0013](0013-mcp-inbound-adapter-and-runtime-composition.md) records the
-accepted target for MCP adapter placement in the existing Fastify runtime.
+original MCP adapter placement in the existing Fastify runtime.
+ADR-0016 supersedes that placement.
 
 [ADR-0014](0014-modular-backend-runtime-composition.md) records the decision
 implemented by Work #255. It generalizes ADR-0003 and moves the recipient
@@ -83,10 +84,11 @@ source composition. [Backend operations](../../development/backend-runtime-opera
 describes deployment activation.
 
 [ADR-0016](0016-request-bound-mcp-runtime-isolation.md) records the
-accepted 3C+ request-bound MCP isolation target for Work #254. This decision
-is not effective current architecture until the scoped implementation is
-integrated; [TD-MCP-RUNTIME-001](../../technical-designs/TD-MCP-RUNTIME-001.md)
-remains in preparation.
+accepted 3C+ request-bound MCP isolation decision implemented by Work #254.
+[TD-MCP-RUNTIME-001](../../technical-designs/TD-MCP-RUNTIME-001.md) owns the
+scoped technical design; the [architecture overview](../overview.md)
+describes the integrated source architecture. Deployment and activation
+remain separate.
 
 ## Open decisions
 
