@@ -275,17 +275,27 @@ compiled Worker, restricted roles, independent liveness, concurrent claims
 and crash recovery through a loopback provider. The API security suite
 supplies Redis-boundary evidence.
 
-## Coordinated OAuth runtime
+## Coordinated OAuth and MCP runtimes
 
 Run `pnpm ci:test:oauth-runtime` with Docker Compose that supports `!reset`
 and `!override`, and with OpenSSL on `PATH`. Set `OAUTH_SMOKE_OPENSSL` to use
-a specific executable. The suite builds the API, OAuth, Worker and Web images,
-generates disposable TLS and OAuth material, binds fixture ports to loopback
+a specific executable. The suite builds the API, OAuth, Worker, Web, MCP Gateway
+and MCP protocol images, generates disposable TLS and OAuth material,
+binds fixture ports to loopback
 and removes its Compose project and volumes on exit. Through Web HTTPS, it
 checks sign-in and consent, token exchange and refresh while API is stopped,
 and MCP tool admission while OAuth is stopped. It also checks bounded failures
 and recovery during Redis and PostgreSQL outages, and verifies that Worker
 publishes a committed IAM fact.
+
+`pnpm --filter mcp-gateway test` exercises the shared binding, request
+accounting and HTTP relay. The Gateway's execution integration test uses
+the restricted PostgreSQL fixtures described above. Run
+`pnpm --filter mcp test` for the pinned SDK profile and response tests. Set
+`MCP_APP_BROWSER` and `MCP_WORKLOAD_OPENSSL` to the Chromium and OpenSSL
+executables for the App and loopback workload identity tests. Use
+`pnpm --filter mcp build` to verify the serialized App response budget for
+both supported protocol eras.
 
 ## Automatic release verification
 

@@ -26,9 +26,12 @@ The [Project Method Profile](../project/project-method-profile.md),
 [packages and public APIs](../architecture/packages.md) establish the owning
 context. The completed [Work #215](https://github.com/Oxelio/architecture-web/issues/215)
 provides the OAuth and IAM boundary in [ADR-0012](../architecture/decisions/0012-oauth-authorization-server-integration-and-grant-authority.md).
-For source trees containing Work #256, [TD-OAUTH-001](TD-OAUTH-001.md) owns
-the issuer placement and local admission composition. MCP remains hosted in
-the API under the functional contract and activation gates recorded here.
+[TD-OAUTH-001](TD-OAUTH-001.md) owns the issuer placement.
+[TD-MCP-RUNTIME-001](TD-MCP-RUNTIME-001.md) owns the separate Gateway and
+protocol runtime, including local admission, ingress and the finite transport
+profile. The approved [MCP specification](../specifications/SF-MCP-001.md)
+continues to govern the tool and App behavior, with the activation gates
+documented here.
 This design relies on the [Human Functional Approval](https://github.com/Oxelio/architecture-web/issues/214#issuecomment-7245223476)
 and evaluates the [existing technical exploration](https://github.com/Oxelio/architecture-web/issues/214#issuecomment-7245252497).
 The [maintainer's D01–D08 decision](https://github.com/Oxelio/architecture-web/issues/214#issuecomment-7249814824)

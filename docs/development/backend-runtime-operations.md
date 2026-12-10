@@ -1,29 +1,34 @@
 # Backend runtime operations
 
-Use this procedure for the coordinated API, OAuth, Worker and Web release.
+Use this procedure for the coordinated API, OAuth, Worker, Web, MCP Gateway
+and MCP protocol release.
 The [Worker design](../technical-designs/TD-WORKER-001.md) and
-[OAuth design](../technical-designs/TD-OAUTH-001.md) own their respective
-processing, isolation and operational requirements.
+[OAuth design](../technical-designs/TD-OAUTH-001.md) and
+[MCP runtime design](../technical-designs/TD-MCP-RUNTIME-001.md) own their
+respective processing, isolation and operational requirements.
 
 ## Preparation and runtime configuration
 
-Pin the API, OAuth, Worker and Web images to the same source candidate. Reuse the
+Pin all six images to the same source candidate. Reuse the
 API image for its one-shot `dist/scripts/migrate-up.mjs` preparation command.
 Serialize preparation and operator migration commands for the same database.
 Use the existing database owner for an existing volume and keep the volume
 in place.
 
 The preparation environment contains database host, port and name, the
-preparation login, and the `API_DATABASE_*`, `OAUTH_DATABASE_*` and
-`WORKER_DATABASE_*` user/password pairs. Each running service receives its own
-restricted credentials. In local Compose, `NOLIA_OAUTH_DATABASE_PASSWORD`
-supplies the same OAuth login password to preparation and OAuth. The
+preparation login, and the `API_DATABASE_*`, `OAUTH_DATABASE_*`,
+`WORKER_DATABASE_*` and `MCP_GATEWAY_DATABASE_*` user/password pairs.
+Each privileged runtime receives its own restricted credentials. In Compose,
+`NOLIA_OAUTH_DATABASE_PASSWORD` and `NOLIA_MCP_GATEWAY_DATABASE_PASSWORD`
+each supply matching credentials to preparation and the respective runtime. The
 [runtime access inventory](../../packages/shared/postgres-runtime/src/runtime-access.ts)
 defines the exact grants. OAuth has `UPDATE` on `iam_users.updated_at` to
 permit PostgreSQL's account row lock. Its other account capabilities are
 narrow reads for eligibility, session version and consent display. OAuth can
-finalize an IAM grant and append Outbox facts. The API reads access tokens and
-family lineage, with private protocol state accessible only to OAuth.
+finalize an IAM grant and append Outbox facts. The Gateway reads access tokens
+and family lineage and uses narrow grants for account summary, preferences and
+Audit acceptance. OAuth owns its private protocol state. The protocol image
+has no database identity.
 
 Supply secret values through the deployment environment and keep them out of
 terminal transcripts and logs. Runtime passwords must pass SASLprep and be
@@ -31,8 +36,9 @@ distinct after normalization.
 Preparation sends salted SCRAM-SHA-256 verifiers to PostgreSQL. Protect any
 database logs that capture preparation statements as credential material.
 
-Implementation uses an API pool of up to ten connections, OAuth and Worker
-pools of up to four connections per process, and a preparation pool of one. Preparation
+The API pool uses up to ten connections. OAuth, Worker and Gateway each use up
+to four, for 22 application connections in the single-instance topology.
+Preparation uses one connection and
 checks the runtime logins sequentially after closing its owner pool. Include
 reserved and operator connections in the deployment database capacity.
 Validate timing and capacity with representative data before increasing the
@@ -41,18 +47,19 @@ replica count.
 ## OAuth configuration and rotation
 
 Set `DELEGATED_OAUTH_ISSUER` to the canonical public HTTPS origin.
-API and OAuth receive `DELEGATED_OAUTH_ACCESS_TOKEN_KEYS` as the same JSON
-array of canonical base64url-encoded 32-byte keys. When enabled, both receive
-the same `MCP_CONFIG` with the issuer origin and `/mcp` as its `resource`.
-Set its `trustedProxyAddress` to the actual last-hop address seen by the API.
+OAuth and Gateway receive `DELEGATED_OAUTH_ACCESS_TOKEN_KEYS` as the same
+JSON array of canonical base64url-encoded 32-byte keys. API, OAuth and
+Gateway use the same resource-only `MCP_CONFIG`. When enabled, its keys are
+`enabled: true` and `resource` with the issuer origin followed by `/mcp`.
+When disabled, use `{"enabled":false}` or omit the setting consistently.
 Only OAuth receives `DELEGATED_OAUTH_CONFIG`, a private JSON object containing
 `artifactKeys`, `bindingKeys`, `cookieKeys` and the private ES256 `jwks`.
 The issuer origin is supplied separately. OAuth uses `OAUTH_REDIS_HOST` and
 `OAUTH_REDIS_PORT` for read-only first-party session resolution.
 
 Each symmetric ring has an active key and optionally one previous key. Writes
-use the first key and reads recognize both. Give API and OAuth replicas
-`[old, new]` before switching issuer writes to `[new, old]`, then align the API
+use the first key and reads recognize both. Give Gateway readers
+`[old, new]` before switching issuer writes to `[new, old]`, then align the Gateway
 order. Quiesce affected processes if configuration cannot be rolled out in
 that order. Use the same reader-first sequence within the issuer fleet for
 private rings. Keep the previous
@@ -65,8 +72,115 @@ local Compose stack can terminate TLS at Web with `NOLIA_TRUST_PROXY=true`,
 configuration. Mount a read-only Nginx snippet at `/etc/nginx/tls.d/*.conf`
 and the matching certificate and key. Configure it to listen on container port
 8443 and publish that port in a Compose override. Compose leaves the OAuth
-service on the internal network at port 3001. Route the first-party API and
-MCP through the existing Web ingress.
+service on the application network at port 3001. Web routes the exact two
+public MCP paths to Gateway and preserves the public Host and HTTPS scheme.
+
+## MCP network and workload configuration
+
+The Compose profile `mcp` includes the Gateway and protocol services.
+Enable the matching resource declarations and stage workload configuration and
+certificates before starting the profile. With the profile omitted, Web, API
+and OAuth can run without the MCP services.
+
+For the default Compose IPAM, use the following private addresses and JSON
+objects. The JSON can be serialized as one line for each environment setting.
+
+```json
+{
+  "trustedProxyAddress": "172.31.254.2",
+  "publicListen": { "address": "172.31.254.3", "port": 3002 },
+  "privateListen": { "address": "172.31.253.2", "port": 3003 },
+  "tls": {
+    "caFile": "/run/mcp-tls/ca.pem",
+    "certFile": "/run/mcp-tls/cert.pem",
+    "keyFile": "/run/mcp-tls/key.pem"
+  },
+  "peer": {
+    "identity": "mcp-protocol-1",
+    "endpoint": "https://mcp-protocol-1:3004/protocol"
+  }
+}
+```
+
+Set that object as `MCP_GATEWAY_CONFIG`. The public listener must bind its
+ingress interface, and the private listener its exchange interface. Align the
+trusted proxy address with Web's fixed IP on the ingress network. The
+protocol container joins the internal exchange network only. The Gateway
+reaches PostgreSQL on its own database network. The two MCP services publish
+no host ports. Compose publishes the existing development database, Redis,
+API and Mailpit ports on loopback.
+
+The `MCP_PROTOCOL_CONFIG` object for the same pair is
+
+```json
+{
+  "issuer": "https://nolia.example.test",
+  "listen": { "address": "172.31.253.3", "port": 3004 },
+  "tls": {
+    "caFile": "/run/mcp-tls/ca.pem",
+    "certFile": "/run/mcp-tls/cert.pem",
+    "keyFile": "/run/mcp-tls/key.pem"
+  },
+  "origins": [
+    {
+      "identity": "mcp-gateway-1",
+      "endpoint": "https://mcp-gateway-1:3003/consume"
+    }
+  ]
+}
+```
+
+Set the issuer to the same canonical HTTPS origin as OAuth and Gateway.
+Reserve non-overlapping subnets via `NOLIA_MCP_INGRESS_SUBNET` and
+`NOLIA_MCP_EXCHANGE_SUBNET` if deployment IPAM requires a change. Set the
+corresponding `NOLIA_MCP_WEB_IP`, `NOLIA_MCP_GATEWAY_PUBLIC_IP`,
+`NOLIA_MCP_GATEWAY_PRIVATE_IP` and `NOLIA_MCP_PROTOCOL_PRIVATE_IP`, and
+update the runtime JSON settings together. Use a Docker Engine with isolated
+bridge gateway mode for the exchange network. Before admitting production
+traffic, verify the protocol container cannot reach PostgreSQL, Redis,
+other application listeners, provider interfaces or host administration.
+
+### Workload certificate issuance and rotation
+
+Provision distinct P-256 key pairs and leaf certificates for the two peers.
+Their DNS SANs must match the configured identities exactly. Use a private CA.
+Keep its signing key in the operator's controlled signing environment.
+In that environment, the following commands generate and sign a Gateway leaf.
+Run the same sequence for `mcp-protocol-1` with a separate generated key.
+
+```bash
+set -eu
+umask 077
+name=mcp-gateway-1
+openssl req -new -newkey ec -pkeyopt ec_paramgen_curve:prime256v1 \
+  -noenc -subj "/CN=$name" -keyout "$name-key.pem" -out "$name.csr"
+cat > "$name.ext" <<EOF
+basicConstraints=critical,CA:FALSE
+keyUsage=critical,digitalSignature
+extendedKeyUsage=clientAuth,serverAuth
+subjectAltName=DNS:$name
+EOF
+openssl x509 -req -in "$name.csr" -CA workload-ca.pem -CAkey workload-ca-key.pem \
+  -set_serial "0x$(openssl rand -hex 16)" -days 90 -extfile "$name.ext" \
+  -out "$name-cert.pem"
+openssl verify -CAfile workload-ca.pem -verify_hostname "$name" "$name-cert.pem"
+```
+
+Stage each workload's `ca.pem`, `cert.pem` and `key.pem` in its own protected
+directory, readable by that container's non-root identity. Set
+`NOLIA_MCP_GATEWAY_TLS_DIR` and `NOLIA_MCP_PROTOCOL_TLS_DIR` to those
+directories. Compose mounts them read-only at `/run/mcp-tls` separately.
+
+Renew at least 30 days before expiry. Check each leaf with
+`openssl x509 -in cert.pem -noout -checkend 2592000`. For CA rollover,
+deploy bundles containing both trusted CA certificates, drain and recreate
+each process using its successor leaf, then verify both directions and retire
+the superseded trust anchor. Keep the previous valid coherent configuration
+available during the controlled transition. Remove a compromised identity
+from allowed peers, stop affected traffic and reissue it. Rotate trust if the
+CA signing key is compromised. Capacity and rollout verification use the
+actual candidate, including expired and wrong-identity peers, restart,
+backpressure and peer outage.
 
 ## Coordinated cutover
 
@@ -74,45 +188,46 @@ MCP through the existing Web ingress.
    published IAM policy revision and aggregate queue, IAM business and OAuth
    protocol counts. Keep credentials, destinations and payloads out of the
    record. Verify the Worker provider configuration and enabled channels.
-2. Stop the old issuer and all affected application runtimes, quiesce writes
-   and hold external deployment automation. Before an authorized populated
-   OAuth transition, take and verify a protected recoverable snapshot. Keep
-   database volumes and durable queue state intact.
-3. Run preparation and check its exit result. It verifies all three runtime
+2. Verify a protected, recoverable snapshot and stage the prior image, key
+   and privilege configuration. Provision the Gateway PostgreSQL login and
+   both MCP workload certificates. Quiesce affected runtimes and hold
+   external deployment automation during privilege and ingress changes.
+3. Run preparation and check its exit result. It verifies all four runtime
    logins using real connections after migration, IAM bootstrap and grant
-   reconciliation. Standard preparation refuses migration 015 when it finds
-   populated legacy OAuth protocol state. Investigate the result and obtain
-   explicit scope authorization before opting in.
-4. Verify the business, first-party session, Audit and Outbox state is
-   preserved. An authorized reset removes the old protocol credentials,
-   families and pending interactions. Clients must authorize again with
-   explicit consent. Check old-token rejection and fresh code exchange.
-5. Start OAuth, API and Worker with their release-specific credentials. Check
-   the public issuer and discovery, first-party login/consent, token exchange
-   and refresh, existing-token MCP admission and Worker settlement. Verify
-   independent restarts behind Web ingress before handing over traffic.
+   reconciliation. Preserve the existing schema, live OAuth credentials,
+   resource identifier, grants, first-party sessions and pending state in
+   the MCP transition.
+4. Start the new coherent runtime set. Verify first-party login and
+   consent, token exchange and refresh, existing-token MCP admission,
+   revocation and Worker settlement. Compare IAM, Audit and Outbox state.
+   Verify independent restarts behind Web ingress before restoring traffic.
 
-For fresh or empty protocol state, these local Compose commands stage
-preparation and startup after quiescence:
+These local Compose commands stage an enabled MCP deployment after
+quiescence and configuration:
 
 ```bash
-docker compose build api oauth worker web
+docker compose --profile mcp build api oauth worker web mcp-gateway mcp
 docker compose up -d --wait postgres redis mailpit
 docker compose up --force-recreate --no-deps --exit-code-from migrate migrate
-docker compose up -d --no-deps worker oauth api web
+docker compose --profile mcp up -d --no-deps worker oauth api web mcp-gateway mcp
 ```
 
-For the authorized non-production reset rehearsal on populated disposable
-state, use this one-off preparation command in place of the ordinary migration
-command above. Keep the flag out of persistent service configuration.
+Run all commands under the same Compose project and release configuration.
+
+### Historical OAuth storage migration
+
+Migration 015 is part of the earlier OAuth credential storage change.
+Standard preparation refuses the migration on a database with populated
+legacy OAuth protocol state. A separately authorized migration rehearsal on
+populated disposable legacy state uses the following one-off preparation
+command. The reset removes legacy credentials, families and pending
+interactions and requires explicit client consent again.
 
 ```bash
 docker compose run --rm -e OAUTH_ALLOW_PROTOCOL_RESET=true migrate
 ```
 
-Run all commands under the same Compose project and release configuration.
-
-## OAuth and ingress recovery
+## OAuth, MCP and ingress recovery
 
 OAuth checks PostgreSQL schema, identity, privileges and published policy
 before it registers issuer routes. It polls protocol expiry every 60 seconds.
@@ -125,11 +240,26 @@ shutdown diagnostics when the runtime fails.
 
 When API is down, token exchange and refresh remain available to clients with
 valid credentials. First-party sign-in and new consent may need API and
-Redis. When OAuth is down, API can admit existing MCP access tokens and serve
-its first-party routes. Web can keep serving its static application and
+Redis. The Gateway and protocol process can serve existing MCP credentials
+while API and OAuth are stopped, once ingress and PostgreSQL are available.
+Web can keep serving its static application and
 reconnect to a restarted backend. A PostgreSQL outage cannot yield a newly
 issued credential or an authorized resource operation. Check the ingress
 path and runtime-specific readiness after each restart.
+
+Gateway requires valid workload configuration, restricted PostgreSQL
+preflight and published policy before opening listeners. Check its
+`/live` and `/ready` from the trusted ingress network. The protocol runtime
+checks the App artifact and workload certificate before listening. Probe its
+private `/ready` with the configured Gateway workload identity. A failed
+peer exchange can prevent a public tool response while both processes remain
+alive. Keep health probes separate from delegated admission.
+
+Each MCP process has a 15-second supervisor shutdown budget and Compose
+allows 20 seconds to stop. Drain external ingress before changing the pair.
+Do not replay a failed MCP mutation. Its response can fail after admission or
+after a committed change. Verify existing authorization and resulting state
+after the replacement. Check Web's DNS refresh and private peer routing.
 
 ## Progress and incident recovery
 
@@ -183,6 +313,18 @@ lease recovery and its existing attempt budget to govern subsequent work.
 
 ## Rollback decision
 
+For an MCP-only rollback, stop new MCP traffic and drain the affected
+processes. Restore the previous coherent images, routing, configuration,
+and compatible PostgreSQL privileges together. The former API image
+requires its ordinary token and family read grants and reader key ring for
+the intentional rollback window. Reconcile those grants with the prior
+preparation image before admitting traffic. Disable login for the retired
+Gateway role after its database sessions drain. Re-enable its login explicitly
+before a subsequent forward preparation. Preserve existing token,
+issuer, IAM and Outbox state and verify admission, renewal, revocation
+and Worker progress on the restored release.
+
+The earlier OAuth storage migration has a separate recovery boundary.
 Migration 015 changes the migration inventory and credential representation.
 The previous images require their previous PostgreSQL schema and grants.
 While writes remain quiesced before activation, recover only by restoring the

@@ -130,4 +130,6 @@ The [overview](../overview.md), [dependency rules](../dependency-rules.md),
 [backend operations](../../development/backend-runtime-operations.md)
 describe the integrated architecture and its operational requirements.
 Integration and source release publication do not establish deployment or
-execution of the controlled cutover. #254 and #258 retain their own scopes.
+execution of the controlled cutover. [ADR-0016](0016-request-bound-mcp-runtime-isolation.md)
+supersedes API placement for MCP and transfers resource admission to the
+Gateway. The issuer-private storage and key isolation decisions still apply.

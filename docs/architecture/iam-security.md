@@ -65,8 +65,11 @@ and IAM freshness state. The credential family records the grant, resource and
 approved permission generations. Provider credentials are opaque. Access-token
 payloads have a dedicated table, HMAC indices and authenticated encryption.
 Issuer-private artifacts use an independent key ring and separate persistence.
-The API holds the access-token ring and reads the access-token records and
-family lineage needed for local MCP admission. Only the issuer holds the
+The MCP Gateway holds the access-token ring and reads the access-token records
+and family lineage needed for local MCP admission. The isolated protocol
+runtime receives a short-lived invocation reference over mutually
+authenticated TLS. Its callback can consume one bound operation at its originating
+Gateway. Only the issuer holds the
 private artifact, binding, cookie and signing keys.
 
 The authorization endpoint ignores unsupported query parameters, including
@@ -82,7 +85,7 @@ fence. The protocol adapter passes transaction-bound IAM readers and writers
 to the authority. Consent finalization, provider artifact writes, code
 consumption and refresh rotation release their successful responses after
 commit. A timeout or unavailable dependency fails closed. Final operation
-admission uses a transaction-bound access-token lookup in the API and checks
+admission uses a transaction-bound access-token lookup in the Gateway and checks
 active family lineage, audience, token scope and current IAM entitlement for
 the requested resource and permission. Credentials carrying a sender constraint
 are ineligible for the MCP Bearer admission path.
