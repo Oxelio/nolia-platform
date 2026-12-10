@@ -306,7 +306,7 @@ it("releases a disconnected final write while a claimed execution still owns its
     clientResponse.socket.resetAndDestroy();
     expect(await interrupted).toBe("interrupted");
     await closed;
-    expect(response.writableFinished).toBe(false);
+    expect(clientResponse.complete).toBe(false);
     expect(response.statusCode).toBe(200);
     expect(rewriteStatus).not.toHaveBeenCalled();
     expect((await send(next)).status).toBe(503);
