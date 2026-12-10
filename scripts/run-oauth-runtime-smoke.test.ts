@@ -38,6 +38,8 @@ const exchangeGatewayIp = smokeSubnet + ".18";
 const exchangeProtocolIp = smokeSubnet + ".19";
 const gatewayTlsDirectory = join(scratch, "gateway-tls");
 const protocolTlsDirectory = join(scratch, "protocol-tls");
+const workloadCa = join(scratch, "workload-ca.pem");
+const workloadCaKey = join(scratch, "workload-ca-key.pem");
 const env = Object.fromEntries(
   Object.entries(process.env).filter(
     ([name]) => !/^(?:NOLIA_|DELEGATED_|COMPOSE_|MCP_)/iu.test(name),
@@ -136,8 +138,6 @@ function configureTLS() {
 }
 
 function makeMcpWorkloadCertificates() {
-  const caCert = join(scratch, "workload-ca.pem");
-  const caKey = join(scratch, "workload-ca-key.pem");
   openssl([
     "req",
     "-new",
@@ -152,9 +152,9 @@ function makeMcpWorkloadCertificates() {
     "-subj",
     "/CN=Disposable MCP smoke CA",
     "-keyout",
-    caKey,
+    workloadCaKey,
     "-out",
-    caCert,
+    workloadCa,
     "-addext",
     "basicConstraints=critical,CA:TRUE",
     "-addext",
@@ -165,57 +165,61 @@ function makeMcpWorkloadCertificates() {
     [protocolIdentity, protocolTlsDirectory],
   ] as const) {
     mkdirSync(directory);
-    const requestFile = join(scratch, identity + ".csr");
-    const extFile = join(scratch, identity + ".ext");
-    const leafKey = join(directory, "key.pem");
-    writeFileSync(join(directory, "ca.pem"), readFileSync(caCert));
-    openssl([
-      "req",
-      "-new",
-      "-newkey",
-      "ec",
-      "-pkeyopt",
-      "ec_paramgen_curve:prime256v1",
-      "-nodes",
-      "-subj",
-      "/CN=" + identity,
-      "-keyout",
-      leafKey,
-      "-out",
-      requestFile,
-    ]);
-    writeFileSync(
-      extFile,
-      [
-        "basicConstraints=critical,CA:FALSE",
-        "keyUsage=critical,digitalSignature",
-        "extendedKeyUsage=clientAuth,serverAuth",
-        "subjectAltName=DNS:" + identity,
-        "",
-      ].join("\n"),
-    );
-    openssl([
-      "x509",
-      "-req",
-      "-in",
-      requestFile,
-      "-CA",
-      caCert,
-      "-CAkey",
-      caKey,
-      "-set_serial",
-      "0x" + randomBytes(16).toString("hex"),
-      "-days",
-      "1",
-      "-extfile",
-      extFile,
-      "-out",
-      join(directory, "cert.pem"),
-    ]);
-    // The test-only directory is private on the host. A different container
-    // UID needs to read its own bind-mounted disposable leaf key.
-    chmodSync(leafKey, 0o644);
+    writeFileSync(join(directory, "ca.pem"), readFileSync(workloadCa));
+    issueMcpLeaf(identity, directory);
   }
+}
+
+function issueMcpLeaf(identity: string, directory: string) {
+  const requestFile = join(scratch, identity + ".csr");
+  const extFile = join(scratch, identity + ".ext");
+  const leafKey = join(directory, "key.pem");
+  openssl([
+    "req",
+    "-new",
+    "-newkey",
+    "ec",
+    "-pkeyopt",
+    "ec_paramgen_curve:prime256v1",
+    "-nodes",
+    "-subj",
+    "/CN=" + identity,
+    "-keyout",
+    leafKey,
+    "-out",
+    requestFile,
+  ]);
+  writeFileSync(
+    extFile,
+    [
+      "basicConstraints=critical,CA:FALSE",
+      "keyUsage=critical,digitalSignature",
+      "extendedKeyUsage=clientAuth,serverAuth",
+      "subjectAltName=DNS:" + identity,
+      "",
+    ].join("\n"),
+  );
+  openssl([
+    "x509",
+    "-req",
+    "-in",
+    requestFile,
+    "-CA",
+    workloadCa,
+    "-CAkey",
+    workloadCaKey,
+    "-set_serial",
+    "0x" + randomBytes(16).toString("hex"),
+    "-days",
+    "1",
+    "-extfile",
+    extFile,
+    "-out",
+    join(directory, "cert.pem"),
+  ]);
+  // The test-only directory is private on the host. A different container
+  // UID needs to read its own bind-mounted disposable leaf key.
+  chmodSync(leafKey, 0o644);
 }
 
 function probe(
@@ -826,6 +830,67 @@ function checkMcpContainerIsolation() {
   );
 }
 
+async function checkMcpAppBudget(port: number, ca: Buffer) {
+  const uri = "ui://architecture-web/account-preferences.html";
+  const version = "2026-07-28";
+  for (const [label, modern, expectedType] of [
+    ["legacy SSE", false, "text/event-stream"],
+    ["modern JSON", true, "application/json"],
+  ] as const) {
+    const response = expectStatus(
+      await probe(port, "/mcp", ca, {
+        headers: {
+          "content-type": "application/json",
+          accept: "application/json, text/event-stream",
+          ...(modern && {
+            "mcp-protocol-version": version,
+            "mcp-method": "resources/read",
+          }),
+        },
+        body: JSON.stringify({
+          jsonrpc: "2.0",
+          id: 2,
+          method: "resources/read",
+          params: {
+            uri,
+            ...(modern && {
+              _meta: {
+                "io.modelcontextprotocol/protocolVersion": version,
+                "io.modelcontextprotocol/clientInfo": {
+                  name: "Compose smoke",
+                  version: "1.0.0",
+                },
+                "io.modelcontextprotocol/clientCapabilities": {},
+              },
+            }),
+          },
+        }),
+      }),
+      200,
+      "MCP App resource " + label,
+    );
+    const wire = json<{
+      result?: { contents?: { uri?: string; text?: string }[] };
+    }>(
+      /^data: (\{.*\})$/mu.exec(response.body)?.[1] ?? response.body,
+      "MCP App wire response",
+    );
+    const app = wire.result?.contents?.[0];
+    const bytes = Buffer.byteLength(response.body);
+    check(
+      response.headers["content-type"]?.startsWith(expectedType) &&
+        app?.uri === uri &&
+        typeof app.text === "string" &&
+        app.text.includes("<html") &&
+        bytes <= 1024 * 1024,
+      "MCP App response did not contain the expected artifact within budget",
+    );
+    console.log(
+      `MCP App ${label}: ${bytes} response bytes through Web ingress`,
+    );
+  }
+}
+
 async function smoke() {
   configureTLS();
   makeMcpWorkloadCertificates();
@@ -1081,8 +1146,30 @@ async function smoke() {
     "Peer failure returned an OAuth challenge",
   );
   env["MCP_GATEWAY_CONFIG"] = JSON.stringify(gatewaySettings);
-  await restartGateway();
+  await restartGateway(() => {
+    const leaf = join(gatewayTlsDirectory, "cert.pem");
+    const previous = readFileSync(leaf);
+    issueMcpLeaf(gatewayIdentity, gatewayTlsDirectory);
+    check(
+      !previous.equals(readFileSync(leaf)),
+      "Gateway did not receive a successor leaf",
+    );
+  });
   await journey.checkPreferences(rotated.access, false);
+  await checkMcpAppBudget(port, ca);
+  console.log(
+    "MCP containers after cold start and leaf rotation (CPU, memory, PIDs):",
+  );
+  console.log(
+    dockerValue([
+      "stats",
+      "--no-stream",
+      "--format",
+      "{{.Name}} {{.CPUPerc}} {{.MemUsage}} {{.PIDs}}",
+      container("mcp-gateway"),
+      container("mcp"),
+    ]),
+  );
   await replaceRuntime("api", currentApiContainer, capabilities);
   await replaceRuntime("oauth", oauthContainer, discovery);
   compose(["up", "-d", "--no-build", "--no-deps", "worker"]);
@@ -1164,9 +1251,10 @@ async function smoke() {
     );
   }
 
-  async function restartGateway() {
+  async function restartGateway(prepare?: () => void) {
     const original = container("mcp-gateway");
     compose(["stop", "mcp-gateway"]);
+    prepare?.();
     await replaceRuntime("mcp-gateway", original, mcpMetadata);
   }
 }
@@ -1186,8 +1274,8 @@ test("coordinated runtime images recover independently behind Web HTTPS", async 
         tlsConfig,
         certFile,
         keyFile,
-        join(scratch, "workload-ca.pem"),
-        join(scratch, "workload-ca-key.pem"),
+        workloadCa,
+        workloadCaKey,
         ...[gatewayIdentity, protocolIdentity].flatMap((identity) => [
           join(scratch, identity + ".csr"),
           join(scratch, identity + ".ext"),

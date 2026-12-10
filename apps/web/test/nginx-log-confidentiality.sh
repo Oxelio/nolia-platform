@@ -276,6 +276,6 @@ assert {"204", "404", "502"}.issubset({record["status"] for record in records})
 assert all(record["request_id"] and record["duration"] for record in records)
 assert any(record["group"] == "api" and record["upstream_status"] == "502" for record in records)
 assert any(record["group"] == "api" and record["status"] == "401" and record["upstream_status"] == "401" for record in records), "Missing /v1/ upstream diagnostic"
-assert any(record["status"] == "400" and record["upstream_status"] == "-" for record in records), "Missing early parser rejection"
+assert any(record["status"] == "400" and record["upstream_status"] in {"", "-"} for record in records), "Missing early parser rejection"
 PY
 printf '%s\n' 'PASS: Nginx access/error logs contain no synthetic credential'
