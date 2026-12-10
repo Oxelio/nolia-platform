@@ -42,16 +42,16 @@ engines or new approved operations.
 
 ## Alternatives considered
 
-| Alternative | Benefit | Limitation |
-| --- | --- | --- |
-| Keep MCP in API or extract package only | Simplicity | Shared failure and privilege boundary |
-| Independent direct composition (3A) | No network hop | Compromised host can bypass application subject checks using SQL privileges |
-| Direct composition with RLS or constrained SQL | Narrower data access | Requires non-forgeable subject; risks transferring business policy to SQL |
-| API mediation (3B) | Existing trusted host | MCP depends on API availability |
-| Private executor (3C) | No direct SQL or key custody in protocol host | Reusable bearer tokens observed by host can be misused |
+| Alternative                                                    | Benefit                                                                                        | Limitation                                                                                         |
+| -------------------------------------------------------------- | ---------------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------- |
+| Keep MCP in API or extract package only                        | Simplicity                                                                                     | Shared failure and privilege boundary                                                              |
+| Independent direct composition (3A)                            | No network hop                                                                                 | Compromised host can bypass application subject checks using SQL privileges                        |
+| Direct composition with RLS or constrained SQL                 | Narrower data access                                                                           | Requires non-forgeable subject; risks transferring business policy to SQL                          |
+| API mediation (3B)                                             | Existing trusted host                                                                          | MCP depends on API availability                                                                    |
+| Private executor (3C)                                          | No direct SQL or key custody in protocol host                                                  | Reusable bearer tokens observed by host can be misused                                             |
 | Request-bound Gateway/Executor and isolated protocol host (3D) | Removes reusable credential custody; independent protocol validation and wire-result integrity | Duplicated protocol interpretation and response construction; isolated SDK reduces to receipt/veto |
-| Finite trusted protocol implementation without SDK peer | Removes redundant peer | Owns evolving protocol implementation and broadens trusted protocol surface |
-| Request-bound Gateway/Executor with normal SDK lifecycle (3C+) | Retains credential and business execution isolation without a second protocol engine | Trusts SDK for complete protocol validity and external presentation; requires private callback |
+| Finite trusted protocol implementation without SDK peer        | Removes redundant peer                                                                         | Owns evolving protocol implementation and broadens trusted protocol surface                        |
+| Request-bound Gateway/Executor with normal SDK lifecycle (3C+) | Retains credential and business execution isolation without a second protocol engine           | Trusts SDK for complete protocol validity and external presentation; requires private callback     |
 
 ## Decision
 

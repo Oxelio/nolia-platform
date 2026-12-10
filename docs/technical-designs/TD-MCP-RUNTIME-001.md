@@ -43,14 +43,14 @@ compound-error precedence and its Audit consequences when delivered.
 
 ## 1. Scope and responsibilities
 
-| Boundary | Owns | Must not own |
-| --- | --- | --- |
-| Web ingress | Canonical HTTPS routing, last-hop identity | Business admission |
-| Gateway (working name `apps/mcp-gateway`) | Trusted credential, original business binding, local admission, application composition, actual outcome and Audit | Complete SDK lifecycle, OAuth issuance, first-party sessions, background processing |
-| Isolated protocol host (working name `apps/mcp`) | Runtime composition and lifecycle; SDK negotiation, dispatch and presentation through selected adapter | External bearer custody, SQL identity, OAuth keys, independent business execution |
-| API | First-party behavior, IAM administration and resource catalog | Embedded MCP host or ordinary access-token resolution |
-| OAuth | Issuer and existing protocol state/maintenance | MCP execution |
-| Worker | Existing durable effects | MCP synchronous dispatch |
+| Boundary                                         | Owns                                                                                                              | Must not own                                                                        |
+| ------------------------------------------------ | ----------------------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------- |
+| Web ingress                                      | Canonical HTTPS routing, last-hop identity                                                                        | Business admission                                                                  |
+| Gateway (working name `apps/mcp-gateway`)        | Trusted credential, original business binding, local admission, application composition, actual outcome and Audit | Complete SDK lifecycle, OAuth issuance, first-party sessions, background processing |
+| Isolated protocol host (working name `apps/mcp`) | Runtime composition and lifecycle; SDK negotiation, dispatch and presentation through selected adapter            | External bearer custody, SQL identity, OAuth keys, independent business execution   |
+| API                                              | First-party behavior, IAM administration and resource catalog                                                     | Embedded MCP host or ordinary access-token resolution                               |
+| OAuth                                            | Issuer and existing protocol state/maintenance                                                                    | MCP execution                                                                       |
+| Worker                                           | Existing durable effects                                                                                          | MCP synchronous dispatch                                                            |
 
 These are executable composition boundaries, not new bounded contexts.
 
@@ -114,12 +114,12 @@ The existing public resource URI, protected-resource metadata, bootstrap
 scope, tool names, partial consent, error classification and text/interactive
 parity remain governed by SF-MCP-001 and TD-MCP-001.
 
-| Trusted operation | Required permission | Input/result boundary |
-| --- | --- | --- |
-| Protected bootstrap (`initialize`, `server/discover`) | `notifications.preferences.read` | Admission only; existing negotiation, no business mutation |
-| `get_my_account` | `account.read` | Strict empty arguments; username or masked fallback, optional email verification state, creation date |
-| `get_notification_preferences` | `notifications.preferences.read` | Strict empty arguments; email/Slack/SMS effective states with enabled defaults, advisory `notifications.preferences.write` result |
-| `set_notification_preference` | `notifications.preferences.write` | Exactly one supported channel and desired boolean; confirmed state |
+| Trusted operation                                     | Required permission               | Input/result boundary                                                                                                             |
+| ----------------------------------------------------- | --------------------------------- | --------------------------------------------------------------------------------------------------------------------------------- |
+| Protected bootstrap (`initialize`, `server/discover`) | `notifications.preferences.read`  | Admission only; existing negotiation, no business mutation                                                                        |
+| `get_my_account`                                      | `account.read`                    | Strict empty arguments; username or masked fallback, optional email verification state, creation date                             |
+| `get_notification_preferences`                        | `notifications.preferences.read`  | Strict empty arguments; email/Slack/SMS effective states with enabled defaults, advisory `notifications.preferences.write` result |
+| `set_notification_preference`                         | `notifications.preferences.write` | Exactly one supported channel and desired boolean; confirmed state                                                                |
 
 Baseline `handlePost` serves `tools/list`, `resources/list`,
 `resources/read`, `ping` and `notifications/initialized` without
@@ -160,6 +160,7 @@ discovery or ping. Protected initialize/server-discover use a distinct
 admission-only slot.
 
 Apply approved SF-MCP-001 section 9 and AC-14/AC-15:
+
 - Tool admission occurs only when the normal registered tool callback
   consumes the bound invocation. Otherwise-bindable calls rejected before
   that callback return a sanitized protocol rejection (unsupported legacy
@@ -187,16 +188,16 @@ Use the qualified bounded projection from the
 [supplemental report](https://github.com/Oxelio/nolia-platform/blob/4bba42ab04dfffaa358a360d2c55b0b1cceffa99/scripts/spikes/mcp-runtime-3c-plus/supplemental-qualification.md),
 not a second SDK validator:
 
-| Wire surface | Qualified projection |
-| --- | --- |
-| Envelope | jsonrpc, id, method, params; one supported message |
-| Tool call | name, strict operation arguments, permitted _meta |
-| Legacy initialize / modern discovery | protocolVersion, clientInfo, capabilities and permitted _meta as applicable |
-| Resource read / list | uri / cursor respectively; permitted _meta |
-| Other supported public methods | No business arguments; applicable permitted _meta |
-| Standard _meta | io.modelcontextprotocol/protocolVersion, /clientInfo, /clientCapabilities, /logLevel and progressToken (same full namespace as the spike; progressToken is not a new progress capability) |
-| Client info | name, version and supported optional title, description, websiteUrl, icons (src, mimeType, sizes, theme) |
-| Client capabilities | roots.listChanged; sampling.context/tools object shape; elicitation.form.applyDefaults and url object shape; extensions.io.modelcontextprotocol/ui.mimeTypes; validation-relevant legacy task structure |
+| Wire surface                         | Qualified projection                                                                                                                                                                                    |
+| ------------------------------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Envelope                             | jsonrpc, id, method, params; one supported message                                                                                                                                                      |
+| Tool call                            | name, strict operation arguments, permitted _meta                                                                                                                                                       |
+| Legacy initialize / modern discovery | protocolVersion, clientInfo, capabilities and permitted _meta as applicable                                                                                                                             |
+| Resource read / list                 | uri / cursor respectively; permitted _meta                                                                                                                                                              |
+| Other supported public methods       | No business arguments; applicable permitted _meta                                                                                                                                                       |
+| Standard _meta                       | io.modelcontextprotocol/protocolVersion, /clientInfo, /clientCapabilities, /logLevel and progressToken (same full namespace as the spike; progressToken is not a new progress capability)               |
+| Client info                          | name, version and supported optional title, description, websiteUrl, icons (src, mimeType, sizes, theme)                                                                                                |
+| Client capabilities                  | roots.listChanged; sampling.context/tools object shape; elicitation.form.applyDefaults and url object shape; extensions.io.modelcontextprotocol/ui.mimeTypes; validation-relevant legacy task structure |
 
 The notation /clientInfo, /clientCapabilities and /logLevel in the table
 uses the io.modelcontextprotocol prefix. Preserve required modern
@@ -414,21 +415,21 @@ PostgreSQL login for Gateway, not protocol host. Source-grounded target
 inventory uses actual admission, preference and Audit query paths and
 the intended narrow IAM account projection.
 
-| Table | Target access / query purpose |
-| --- | --- |
-| iam_users | SELECT id, status, created_at; eligibility and minimal creation projection |
-| iam_login_identities | SELECT user_id, kind, normalized_value, verification_status; username and email presence/verification |
-| iam_delegated_clients | SELECT id, public_id, display_name, redirect_uris, enabled, revision, policies; existing reader hydrates client |
-| iam_delegated_grants | SELECT id, account_id, client_id, resource_id, authorized_at, permissions, revoked_at |
-| iam_delegated_account_epochs | SELECT account_id, epoch |
-| iam_delegated_tuple_epochs | SELECT account_id, client_id, resource_id, epoch |
-| iam_oauth_families | SELECT id, account_id, client_id, grant_id, authority, expires_at, revoked |
-| iam_oauth_access_tokens | SELECT id, account_id, family_id, payload, expires_at |
-| iam_security_config_revisions | SELECT existing configurationColumns inventory; published reader currently selects complete revision |
-| notification_preferences | SELECT and INSERT user_id, channel, enabled, updated_at; UPDATE enabled, updated_at only |
-| messaging_outbox | INSERT existing outboxColumns inventory; SELECT id only for conflict target/technical need; no payload reads, lease/update/delete |
-| kysely_migration | SELECT name for existing preflight |
-| All other tables and DDL | None |
+| Table                         | Target access / query purpose                                                                                                     |
+| ----------------------------- | --------------------------------------------------------------------------------------------------------------------------------- |
+| iam_users                     | SELECT id, status, created_at; eligibility and minimal creation projection                                                        |
+| iam_login_identities          | SELECT user_id, kind, normalized_value, verification_status; username and email presence/verification                             |
+| iam_delegated_clients         | SELECT id, public_id, display_name, redirect_uris, enabled, revision, policies; existing reader hydrates client                   |
+| iam_delegated_grants          | SELECT id, account_id, client_id, resource_id, authorized_at, permissions, revoked_at                                             |
+| iam_delegated_account_epochs  | SELECT account_id, epoch                                                                                                          |
+| iam_delegated_tuple_epochs    | SELECT account_id, client_id, resource_id, epoch                                                                                  |
+| iam_oauth_families            | SELECT id, account_id, client_id, grant_id, authority, expires_at, revoked                                                        |
+| iam_oauth_access_tokens       | SELECT id, account_id, family_id, payload, expires_at                                                                             |
+| iam_security_config_revisions | SELECT existing configurationColumns inventory; published reader currently selects complete revision                              |
+| notification_preferences      | SELECT and INSERT user_id, channel, enabled, updated_at; UPDATE enabled, updated_at only                                          |
+| messaging_outbox              | INSERT existing outboxColumns inventory; SELECT id only for conflict target/technical need; no payload reads, lease/update/delete |
+| kysely_migration              | SELECT name for existing preflight                                                                                                |
+| All other tables and DDL      | None                                                                                                                              |
 
 Use existing inventory symbols and mechanism. KyselyAccessTokenStore
 findAccessToken/findActiveFamily, KyselyDelegatedAuthorizationTransaction
@@ -525,6 +526,7 @@ validation and existing issuer/resource equality checks. No dual schema
 or fallback to obsolete MCP_CONFIG fields.
 
 Candidate environment contract following existing runtime naming:
+
 - MCP_GATEWAY_DATABASE_HOST/PORT/NAME/USER/PASSWORD supply the Gateway
   login (default role name architecture_mcp_gateway); preparation receives
   the matching MCP_GATEWAY_DATABASE_USER/PASSWORD in addition to the
@@ -626,19 +628,19 @@ dependency closures and secrets.
 
 These are conservative technical starting bounds, not measured capacity.
 
-| Bound | Initial value / policy |
-| --- | --- |
-| External body | Existing 32 KiB |
-| Gateway request deadline | Existing six seconds from Gateway transport processing, including its final upstream write/abort; not end-to-end client delivery |
-| Private projected request | 64 KiB including envelope/allowed headers, subject to valid-profile qualification |
-| Consume request / typed response | 256 bytes / 16 KiB, validate actual schemas |
-| Finite response | 1 MiB per exchange, separate bounded HTTP headers |
-| Public exchanges / slots per Gateway | 8 maximum; no unbounded waiting |
-| Protocol exchanges per host | 8 total across configured peers |
-| DB pool / concurrent trusted execution per Gateway | 4 / at most 4; bounded acquisition within deadline |
-| Transaction | Existing shared-fence caps clamped to remaining deadline |
-| Shutdown | Drain/cancel within 15-second supervisor budget; 20-second stop grace |
-| Container starting envelope | 1 CPU, 512 MiB memory, 128 PIDs each; validate actual workload |
+| Bound                                              | Initial value / policy                                                                                                           |
+| -------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------- |
+| External body                                      | Existing 32 KiB                                                                                                                  |
+| Gateway request deadline                           | Existing six seconds from Gateway transport processing, including its final upstream write/abort; not end-to-end client delivery |
+| Private projected request                          | 64 KiB including envelope/allowed headers, subject to valid-profile qualification                                                |
+| Consume request / typed response                   | 256 bytes / 16 KiB, validate actual schemas                                                                                      |
+| Finite response                                    | 1 MiB per exchange, separate bounded HTTP headers                                                                                |
+| Public exchanges / slots per Gateway               | 8 maximum; no unbounded waiting                                                                                                  |
+| Protocol exchanges per host                        | 8 total across configured peers                                                                                                  |
+| DB pool / concurrent trusted execution per Gateway | 4 / at most 4; bounded acquisition within deadline                                                                               |
+| Transaction                                        | Existing shared-fence caps clamped to remaining deadline                                                                         |
+| Shutdown                                           | Drain/cancel within 15-second supervisor budget; 20-second stop grace                                                            |
+| Container starting envelope                        | 1 CPU, 512 MiB memory, 128 PIDs each; validate actual workload                                                                   |
 
 Bound private connections, headers, parsing, body copies, diagnostics and
 final socket buffers. At eight exchanges, one 1 MiB copy each is 8 MiB
@@ -700,17 +702,17 @@ bound evidence, and separate Code, Architecture, Functional Compliance
 and security reviews. Preserve existing hosted-client limitations and
 real-account activation gates. Minimum evidence map:
 
-| Boundary | Evidence |
-| --- | --- |
-| Pre-Readiness profile closure | Published 3C+ delta and supplemental qualification at 4bba42a, approved P1/P2, qualified metadata/SDK predicates, pinned ingress and finite-response writer mechanism; source-grounded query/configuration design |
-| Request state | Race consumption, swap/forge/expire/cancel/restart; no repeated effect; bounded memory and time |
-| Functional | Existing three tools, partial grants, advisory permission, explicit desired state, approved projections, text/App parity, correct challenge/refusal/failure, P1/P2 including genuine denial Audit |
-| Security | Two synthetic accounts; invalid/expired/revoked/wrong audience credentials; current permission generations; both revocation orderings; malicious tool/argument/metadata changes; no held bearer or unapproved private data in protocol-host input/logs; document premature consumption and response forgery as residual |
-| Persistence | Real restricted logins and negative privilege tests; no API ordinary access-token reads; no protocol-host SQL/Outbox; erasure, revocation and Audit regression |
-| Transport | Actual peers/certificates and distinct Gateway instances, wrong peer/origin, restart/drain and stale route, ingress repeated Authorization, bounded finite response/commit and backpressure, effective network access; no generic proxy |
-| Operations | Cold startup with API/OAuth stopped, independently stop/restart/recreate MCP components, disabled mode, bounded overload, dependency loss, clean cutover retaining credentials, no legacy |
-| Dependency isolation | SDK-specific types and imports confined to private protocol adapter and focused tests; validate shared contract exports where applicable, no privileged packages in protocol runtime graph/image, no private cross-app imports; focused adapter contract tests |
-| Delivery | Workspace build/typechecks/lint/tests/coverage, applicable real integration tests and smoke, documentation links/format, coordinated image/release and architecture owner synchronization |
+| Boundary                      | Evidence                                                                                                                                                                                                                                                                                                                |
+| ----------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Pre-Readiness profile closure | Published 3C+ delta and supplemental qualification at 4bba42a, approved P1/P2, qualified metadata/SDK predicates, pinned ingress and finite-response writer mechanism; source-grounded query/configuration design                                                                                                       |
+| Request state                 | Race consumption, swap/forge/expire/cancel/restart; no repeated effect; bounded memory and time                                                                                                                                                                                                                         |
+| Functional                    | Existing three tools, partial grants, advisory permission, explicit desired state, approved projections, text/App parity, correct challenge/refusal/failure, P1/P2 including genuine denial Audit                                                                                                                       |
+| Security                      | Two synthetic accounts; invalid/expired/revoked/wrong audience credentials; current permission generations; both revocation orderings; malicious tool/argument/metadata changes; no held bearer or unapproved private data in protocol-host input/logs; document premature consumption and response forgery as residual |
+| Persistence                   | Real restricted logins and negative privilege tests; no API ordinary access-token reads; no protocol-host SQL/Outbox; erasure, revocation and Audit regression                                                                                                                                                          |
+| Transport                     | Actual peers/certificates and distinct Gateway instances, wrong peer/origin, restart/drain and stale route, ingress repeated Authorization, bounded finite response/commit and backpressure, effective network access; no generic proxy                                                                                 |
+| Operations                    | Cold startup with API/OAuth stopped, independently stop/restart/recreate MCP components, disabled mode, bounded overload, dependency loss, clean cutover retaining credentials, no legacy                                                                                                                               |
+| Dependency isolation          | SDK-specific types and imports confined to private protocol adapter and focused tests; validate shared contract exports where applicable, no privileged packages in protocol runtime graph/image, no private cross-app imports; focused adapter contract tests                                                          |
+| Delivery                      | Workspace build/typechecks/lint/tests/coverage, applicable real integration tests and smoke, documentation links/format, coordinated image/release and architecture owner synchronization                                                                                                                               |
 
 Run smallest sufficient affected checks during iteration and mandatory
 repository CI on exact candidate. Skipped tests are not evidence. Do not
@@ -736,11 +738,11 @@ sources, outputs and Git comparison, not an independent rerun or hash
 recomputation. Synthetic IAM, mutation and Audit sinks qualify mechanisms,
 not production security or functional compliance.
 
-| Blocker | Final preparation disposition |
-| --- | --- |
-| F1 | RESOLVED for preparation: qualified validation-preserving projection, private public-SDK predicates, approved P1/P2 and pinned ingress checks. |
-| F2 | RESOLVED for experimental mechanism: actual SDK callback, authenticated origin affinity and one-shot binding. |
-| F3 | RESOLVED for finite-response mechanism: SDK responses, final status before commit, byte and exchange caps, completion/abort accounting. |
+| Blocker | Final preparation disposition                                                                                                                  |
+| ------- | ---------------------------------------------------------------------------------------------------------------------------------------------- |
+| F1      | RESOLVED for preparation: qualified validation-preserving projection, private public-SDK predicates, approved P1/P2 and pinned ingress checks. |
+| F2      | RESOLVED for experimental mechanism: actual SDK callback, authenticated origin affinity and one-shot binding.                                  |
+| F3      | RESOLVED for finite-response mechanism: SDK responses, final status before commit, byte and exchange caps, completion/abort accounting.        |
 
 No remaining feasibility blocker identified for the tested profile.
 The Technical Design is sufficiently specified for Task Planning and
