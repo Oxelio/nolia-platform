@@ -46,11 +46,11 @@ export function toolResult(
 ): CallToolResult {
   let text: string;
   if ("identifier" in data) {
-    const emailState =
-      data.emailVerified === undefined
-        ? ""
-        : ` Email verification: ${data.emailVerified ? "verified" : "unverified"}.`;
-    text = `Account: ${data.identifier}. Created: ${data.creationDate}.${emailState}`;
+    text = `Account: ${data.identifier}. Created: ${data.creationDate}.`;
+    if (data.emailVerified !== undefined) {
+      const emailState = data.emailVerified ? "verified" : "unverified";
+      text += ` Email verification: ${emailState}.`;
+    }
   } else if ("preferences" in data) {
     const summary = data.preferences
       .map(

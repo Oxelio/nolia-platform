@@ -102,6 +102,74 @@ function projectedScalar(value: unknown) {
   return typeof value === "string" ? value : null;
 }
 
+function isRequestId(value: unknown): value is NonNullable<Id> {
+  return (
+    typeof value === "string" ||
+    (typeof value === "number" && Number.isFinite(value))
+  );
+}
+
+function projectParameter(
+  params: Message["params"],
+  projected: Record<string, unknown>,
+  name: string,
+  project: (value: unknown) => unknown,
+) {
+  if (params && Object.hasOwn(params, name)) {
+    projected[name] = project(params[name]);
+  }
+}
+
+function bindPreferenceChange(
+  message: Message,
+  projected: Record<string, unknown>,
+  input: unknown,
+): Binding {
+  const checked = preferenceState.safeParse(input);
+  if (!checked.success) {
+    const channel = checked.error.issues.some(
+      (issue) => issue.code === "invalid_value" && issue.path[0] === "channel",
+    );
+    return invalid(
+      message.id,
+      channel ? "Unsupported notification channel" : undefined,
+    );
+  }
+  const bound = Object.freeze(checked.data);
+  projected["arguments"] = bound;
+  return {
+    message,
+    intent: Object.freeze({
+      operation: "set_notification_preference",
+      arguments: bound,
+    }),
+  };
+}
+
+function bindToolCall(
+  message: Message,
+  projected: Record<string, unknown>,
+  params: Message["params"],
+): Binding {
+  const name = toolName.safeParse(params?.["name"]);
+  if (!name.success) {
+    return invalid(message.id);
+  }
+  const args = params?.["arguments"];
+  const input = args === undefined ? {} : args;
+  projected["name"] = name.data;
+  if (name.data === "set_notification_preference") {
+    return bindPreferenceChange(message, projected, input);
+  }
+  if (!emptyArguments.safeParse(input).success) {
+    return invalid(message.id);
+  }
+  if (args !== undefined) {
+    projected["arguments"] = {};
+  }
+  return { message, intent: Object.freeze({ operation: name.data }) };
+}
+
 export function bindRequest(body: unknown): Binding {
   if (
     !isObject(body) ||
@@ -111,12 +179,9 @@ export function bindRequest(body: unknown): Binding {
     return invalid();
   }
   const { id, method, params } = body;
-  if (
-    id === undefined
-      ? method !== "notifications/initialized"
-      : typeof id !== "string" &&
-        !(typeof id === "number" && Number.isFinite(id))
-  ) {
+  const notification =
+    id === undefined && method === "notifications/initialized";
+  if (!notification && !isRequestId(id)) {
     return invalid();
   }
   if (params !== undefined && !isObject(params)) {
@@ -124,102 +189,46 @@ export function bindRequest(body: unknown): Binding {
   }
 
   const projected: Record<string, unknown> = {};
-  if (params && Object.hasOwn(params, "_meta")) {
-    projected["_meta"] = metadata(params["_meta"]);
-  }
+  projectParameter(params, projected, "_meta", metadata);
   const messageFields = {
     jsonrpc: "2.0" as const,
-    ...(typeof id === "string" || typeof id === "number" ? { id } : {}),
+    ...(isRequestId(id) && { id }),
     ...(params && { params: projected }),
   };
-  const correlation = messageFields.id ?? null;
+  if (notification) {
+    return {
+      message: { ...messageFields, method: "notifications/initialized" },
+    };
+  }
   switch (method) {
-    case "tools/call": {
-      const name = toolName.safeParse(params?.["name"]);
-      if (!name.success) {
-        return invalid(correlation);
-      }
-      const args = params?.["arguments"];
-      const input = args === undefined ? {} : args;
-      projected["name"] = name.data;
-      if (name.data === "set_notification_preference") {
-        const checked = preferenceState.safeParse(input);
-        if (checked.success) {
-          const bound = Object.freeze(checked.data);
-          projected["arguments"] = bound;
-          return {
-            message: { ...messageFields, method },
-            intent: Object.freeze({ operation: name.data, arguments: bound }),
-          };
-        }
-        const channel = checked.error.issues.some(
-          (issue) =>
-            issue.code === "invalid_value" && issue.path[0] === "channel",
-        );
-        return invalid(
-          correlation,
-          channel ? "Unsupported notification channel" : undefined,
-        );
-      }
-      if (!emptyArguments.safeParse(input).success) {
-        return invalid(correlation);
-      }
-      if (args !== undefined) {
-        projected["arguments"] = {};
-      }
-      return {
-        message: { ...messageFields, method },
-        intent: Object.freeze({ operation: name.data }),
-      };
-    }
+    case "tools/call":
+      return bindToolCall({ ...messageFields, method }, projected, params);
     case "initialize":
     case "server/discover":
-      if (params && Object.hasOwn(params, "protocolVersion")) {
-        projected["protocolVersion"] = projectedScalar(
-          params["protocolVersion"],
-        );
-      }
-      if (params && Object.hasOwn(params, "clientInfo")) {
-        projected["clientInfo"] = clientInfo(params["clientInfo"]);
-      }
-      if (params && Object.hasOwn(params, "capabilities")) {
-        projected["capabilities"] = capabilities(
-          params["capabilities"],
-          method === "initialize",
-        );
-      }
+      projectParameter(params, projected, "protocolVersion", projectedScalar);
+      projectParameter(params, projected, "clientInfo", clientInfo);
+      projectParameter(params, projected, "capabilities", (value) =>
+        capabilities(value, method === "initialize"),
+      );
       return {
         message: { ...messageFields, method },
         intent: Object.freeze({ operation: "bootstrap" }),
       };
     case "resources/read":
-      if (params && Object.hasOwn(params, "uri")) {
-        projected["uri"] = projectedScalar(params["uri"]);
-      }
+      projectParameter(params, projected, "uri", projectedScalar);
       return { message: { ...messageFields, method } };
     case "resources/list":
     case "tools/list":
-      if (params && Object.hasOwn(params, "cursor")) {
-        projected["cursor"] = projectedScalar(params["cursor"]);
-      }
+      projectParameter(params, projected, "cursor", projectedScalar);
       return { message: { ...messageFields, method } };
     case "ping":
       return { message: { ...messageFields, method } };
-    case "notifications/initialized":
-      return id === undefined
-        ? { message: { ...messageFields, method } }
-        : {
-            status: 404,
-            code: -32601,
-            reason: "Unknown MCP method",
-            id: correlation,
-          };
     default:
       return {
         status: 404,
         code: -32601,
         reason: "Unknown MCP method",
-        id: correlation,
+        id: messageFields.id ?? null,
       };
   }
 }

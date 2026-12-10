@@ -13,7 +13,9 @@ export async function assertMcpAppResponseBudget(html: string) {
   const issuer = "https://app-build.invalid";
   const version = "2026-07-28";
   const info = { name: "App build", version: "1.0.0" };
-  for (const modern of [false, true]) {
+  await Promise.all([assertProfile(false), assertProfile(true)]);
+
+  async function assertProfile(modern: boolean) {
     const response = await serveProtocol(
       {
         message: {

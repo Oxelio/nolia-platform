@@ -7,7 +7,7 @@ const dnsLabel = "[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?";
 const dnsIdentity = z
   .string()
   .max(253)
-  .regex(new RegExp(`^${dnsLabel}(?:\\.${dnsLabel})*$`, "u"))
+  .regex(new RegExp(String.raw`^${dnsLabel}(?:\.${dnsLabel})*$`, "u"))
   .refine((value) => isIP(value) === 0);
 
 function isCanonicalHttpsUrl(value: string, path: string) {

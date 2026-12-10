@@ -29,12 +29,21 @@ import {
   writeJson,
 } from "./transport.js";
 
+type CorrelationId = NonNullable<ProtocolRequest["message"]["id"]> | null;
+
+interface ExchangeContext {
+  deadline: number;
+  signal: AbortSignal;
+  id: CorrelationId;
+  releaseSlot?: () => void;
+}
+
 function failure(
   response: ServerResponse,
   status: number,
   code: number,
   message: string,
-  id: string | number | null = null,
+  id: CorrelationId = null,
 ) {
   if (!response.headersSent && !response.destroyed) {
     writeJson(response, status, {
@@ -45,10 +54,7 @@ function failure(
   }
 }
 
-function unavailable(
-  response: ServerResponse,
-  id: string | number | null = null,
-) {
+function unavailable(response: ServerResponse, id: CorrelationId = null) {
   failure(response, 503, -32603, "Service temporarily unavailable", id);
 }
 
@@ -67,6 +73,34 @@ function isJsonRequest(value: string | undefined) {
   } catch {
     return false;
   }
+}
+
+function isTrustedRequest(request: IncomingMessage, config: GatewayConfig) {
+  const { headersDistinct: headers, socket } = request;
+  return (
+    socket.remoteAddress !== undefined &&
+    config.isTrustedProxy(socket.remoteAddress) &&
+    headers["host"]?.[0] === config.host &&
+    headers["x-forwarded-proto"]?.[0] === "https" &&
+    (headers["origin"] === undefined || headers["origin"][0] === config.issuer)
+  );
+}
+
+function serveMetadata(
+  request: IncomingMessage,
+  response: ServerResponse,
+  config: GatewayConfig,
+) {
+  if (request.method !== "GET" && request.method !== "HEAD") {
+    failure(response, 404, -32601, "Unknown MCP route");
+    return;
+  }
+  writeJson(response, 200, {
+    resource: config.resourceUri,
+    authorization_servers: [config.issuer],
+    scopes_supported: [mcpBootstrapPermission],
+    bearer_methods_supported: ["header"],
+  });
 }
 
 export function createIngress(
@@ -98,19 +132,15 @@ export function createIngress(
       failure(response, 404, -32601, "Unknown MCP route");
       return;
     }
-    const headers = request.headersDistinct;
-    if (
-      !request.socket.remoteAddress ||
-      !config.isTrustedProxy(request.socket.remoteAddress) ||
-      headers["host"]?.[0] !== config.host ||
-      headers["x-forwarded-proto"]?.[0] !== "https" ||
-      (headers["origin"] !== undefined &&
-        headers["origin"]?.[0] !== config.issuer)
-    ) {
+    if (!isTrustedRequest(request, config)) {
       failure(response, 403, -32000, "Forbidden");
       return;
     }
-    if (singletonHeaders.some((header) => (headers[header]?.length ?? 0) > 1)) {
+    if (
+      singletonHeaders.some(
+        (header) => (request.headersDistinct[header]?.length ?? 0) > 1,
+      )
+    ) {
       failure(response, 400, -32602, "Invalid MCP request");
       return;
     }
@@ -120,10 +150,22 @@ export function createIngress(
       return;
     }
 
+    const context = startExchange(response, deadline);
+    if (path === metadataPath) {
+      serveMetadata(request, response, config);
+      return;
+    }
+    await handlePost(request, response, context);
+  }
+
+  function startExchange(response: ServerResponse, deadline: number) {
     active++;
     const controller = new AbortController();
-    const correlation: { id: string | number | null } = { id: null };
-    let releaseSlot: (() => void) | undefined;
+    const context: ExchangeContext = {
+      deadline,
+      signal: controller.signal,
+      id: null,
+    };
     let released = false;
     const timer = setTimeout(
       () => {
@@ -132,7 +174,7 @@ export function createIngress(
           response.destroy();
         } else {
           response.setHeader("connection", "close");
-          unavailable(response, correlation.id);
+          unavailable(response, context.id);
         }
       },
       Math.max(1, Math.ceil(deadline - performance.now())),
@@ -145,24 +187,19 @@ export function createIngress(
       active--;
       clearTimeout(timer);
       controller.abort();
-      releaseSlot?.();
+      context.releaseSlot?.();
     };
     response.once("finish", finish);
     response.once("close", finish);
+    return context;
+  }
 
-    if (path === metadataPath) {
-      if (request.method !== "GET" && request.method !== "HEAD") {
-        failure(response, 404, -32601, "Unknown MCP route");
-        return;
-      }
-      writeJson(response, 200, {
-        resource: config.resourceUri,
-        authorization_servers: [config.issuer],
-        scopes_supported: [mcpBootstrapPermission],
-        bearer_methods_supported: ["header"],
-      });
-      return;
-    }
+  async function handlePost(
+    request: IncomingMessage,
+    response: ServerResponse,
+    context: ExchangeContext,
+  ) {
+    const headers = request.headersDistinct;
     if (request.method !== "POST") {
       response.setHeader("allow", "POST");
       failure(response, 405, -32000, "Method not allowed");
@@ -199,7 +236,7 @@ export function createIngress(
       );
       return;
     }
-    if (controller.signal.aborted) {
+    if (context.signal.aborted) {
       return;
     }
     const binding = bindRequest(original);
@@ -209,15 +246,27 @@ export function createIngress(
         binding.status,
         binding.code,
         binding.reason,
-        binding.id ?? null,
+        binding.id,
       );
       return;
     }
-    const id = binding.message.id ?? null;
-    correlation.id = id;
+    context.id = binding.message.id ?? null;
+    await forward(headers, response, context, binding);
+  }
+
+  async function forward(
+    headers: IncomingMessage["headersDistinct"],
+    response: ServerResponse,
+    context: ExchangeContext,
+    binding: Extract<
+      ReturnType<typeof bindRequest>,
+      { message: ProtocolRequest["message"] }
+    >,
+  ) {
+    const { deadline, id, signal } = context;
     const remainingMs = Math.floor(deadline - performance.now());
     if (remainingMs <= 0) {
-      unavailable(response, id ?? null);
+      unavailable(response, id);
       return;
     }
     let reference: string | undefined;
@@ -227,14 +276,14 @@ export function createIngress(
         credential: credential(headers["authorization"]?.[0]),
         peer: config.peer.identity,
         deadline,
-        signal: controller.signal,
+        signal,
       });
       if (!slot) {
-        unavailable(response, id ?? null);
+        unavailable(response, id);
         return;
       }
       reference = slot.reference;
-      releaseSlot = slot.release;
+      context.releaseSlot = slot.release;
     }
     const projectedHeaders: ProtocolRequest["headers"] = {
       accept: streamableAccept,
@@ -253,18 +302,18 @@ export function createIngress(
       remainingMs,
     });
     if (Buffer.byteLength(JSON.stringify(payload)) > projectedRequestLimit) {
-      unavailable(response, id ?? null);
+      unavailable(response, id);
       return;
     }
     try {
-      const peer = await exchange(payload, controller.signal);
-      releaseSlot?.();
+      const peer = await exchange(payload, signal);
+      context.releaseSlot?.();
       if (
-        controller.signal.aborted ||
+        signal.aborted ||
         performance.now() >= deadline ||
         !validateRelay(peer, config.issuer)
       ) {
-        unavailable(response, id ?? null);
+        unavailable(response, id);
         return;
       }
       response.writeHead(peer.status, {
@@ -274,8 +323,8 @@ export function createIngress(
       });
       response.end(peer.body);
     } catch {
-      releaseSlot?.();
-      unavailable(response, id ?? null);
+      context.releaseSlot?.();
+      unavailable(response, id);
     }
   }
 }

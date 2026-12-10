@@ -44,13 +44,15 @@ it("binds the configured routes and verifies the exact last-hop address", () => 
     environment({
       ...settings,
       trustedProxyAddress: "0:0:0:0:0:0:0:1",
+      privateListen: { ...settings.privateListen, address: "::ffff:127.0.0.2" },
     }),
   );
   expect(ipv6?.isTrustedProxy("::1")).toBe(true);
   expect(ipv6?.isTrustedProxy("::2")).toBe(false);
+  expect(ipv6?.privateListen.address).toBe("::ffff:127.0.0.2");
 });
 
-it.each(["0.0.0.0", "0:0:0:0:0:0:0:0", "::ffff:0.0.0.0"])(
+it.each(["0.0.0.0", "0:0:0:0:0:0:0:0", "::ffff:0.0.0.0", "::ffff:0:0"])(
   "refuses wildcard listener address %s",
   (address) => {
     expect(() =>
@@ -58,6 +60,14 @@ it.each(["0.0.0.0", "0:0:0:0:0:0:0:0", "::ffff:0.0.0.0"])(
         environment({
           ...settings,
           publicListen: { ...settings.publicListen, address },
+        }),
+      ),
+    ).toThrow("Invalid MCP listener configuration");
+    expect(() =>
+      loadGatewayConfig(
+        environment({
+          ...settings,
+          privateListen: { ...settings.privateListen, address },
         }),
       ),
     ).toThrow("Invalid MCP listener configuration");

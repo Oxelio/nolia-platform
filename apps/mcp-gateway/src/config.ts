@@ -9,6 +9,15 @@ import { mcpPath, parseMcpConfig } from "@architecture/mcp-resource";
 import { z } from "zod";
 
 export const metadataPath = "/.well-known/oauth-protected-resource/mcp";
+const wildcardAddresses = new BlockList();
+// Node also matches the IPv4 wildcard against its IPv4-mapped IPv6 forms.
+wildcardAddresses.addAddress("0.0.0.0", "ipv4");
+wildcardAddresses.addAddress("::", "ipv6");
+
+function addressFamily(address: string) {
+  return isIP(address) === 4 ? "ipv4" : "ipv6";
+}
+
 const address = z
   .string()
   .refine((value) => !value.includes("%") && isIP(value) !== 0)
@@ -16,7 +25,7 @@ const address = z
     (address) =>
       new SocketAddress({
         address,
-        family: isIP(address) === 4 ? "ipv4" : "ipv6",
+        family: addressFamily(address),
       }).address,
   );
 const port = z.int().min(1).max(65_535);
@@ -65,18 +74,19 @@ export function loadGatewayConfig(env: NodeJS.ProcessEnv = process.env) {
   const settings = gatewaySettings.parse(
     JSON.parse(env["MCP_GATEWAY_CONFIG"] ?? ""),
   );
-  const wildcard = new Set(["0.0.0.0", "::", "::ffff:0.0.0.0"]);
+  const { publicListen, privateListen } = settings;
   if (
-    settings.publicListen.port === settings.privateListen.port ||
-    wildcard.has(settings.publicListen.address) ||
-    wildcard.has(settings.privateListen.address)
+    publicListen.port === privateListen.port ||
+    [publicListen, privateListen].some(({ address }) =>
+      wildcardAddresses.check(address, addressFamily(address)),
+    )
   ) {
     throw new Error("Invalid MCP listener configuration");
   }
   const proxy = new BlockList();
   proxy.addAddress(
     settings.trustedProxyAddress,
-    isIP(settings.trustedProxyAddress) === 4 ? "ipv4" : "ipv6",
+    addressFamily(settings.trustedProxyAddress),
   );
   const database = z
     .strictObject({
@@ -101,7 +111,7 @@ export function loadGatewayConfig(env: NodeJS.ProcessEnv = process.env) {
     database,
     tokenKeys: parseAccessTokenKeys(env["DELEGATED_OAUTH_ACCESS_TOKEN_KEYS"]),
     isTrustedProxy: (address: string) =>
-      proxy.check(address, isIP(address) === 4 ? "ipv4" : "ipv6"),
+      proxy.check(address, addressFamily(address)),
   };
 }
 

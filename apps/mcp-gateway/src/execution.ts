@@ -2,6 +2,7 @@ import { AcceptAuditEntryUseCase } from "@architecture/audit/application";
 import { Sha256AuditPseudonymizerAdapter } from "@architecture/audit-sha256";
 import {
   DelegatedAdmissionErrors,
+  type DelegatedAdmissionOutput,
   DelegatedAuthorization,
   GetCurrentAccountSummaryUseCase,
 } from "@architecture/iam/application";
@@ -79,6 +80,25 @@ function isUnavailable(error: unknown) {
   );
 }
 
+function rejectedAdmission(
+  error: Extract<DelegatedAdmissionOutput, { success: false }>["error"],
+  permission: string,
+): Outcome {
+  switch (error.code) {
+    case DelegatedAdmissionErrors.missingCredential.code:
+      return { kind: "missing" };
+    case DelegatedAdmissionErrors.unusableCredential.code:
+      return { kind: "invalid" };
+    case DelegatedAdmissionErrors.insufficientPermission.code:
+      return {
+        kind:
+          error.recoveryPermission === permission ? "insufficient" : "denied",
+      };
+    default:
+      return { kind: "technical" };
+  }
+}
+
 export async function initializeExecution(config: GatewayConfig) {
   const db = createPostgresDatabase({
     ...config.database,
@@ -114,6 +134,62 @@ export async function initializeExecution(config: GatewayConfig) {
     const updatePreference = new UpdateNotificationPreferenceUseCase(
       preferences,
     );
+
+    const executeOperation = async (
+      intent: Intent,
+      admission: Extract<DelegatedAdmissionOutput, { success: true }>["value"],
+    ): Promise<Outcome> => {
+      const { accountId: actorUserId, advisoryPermissionGranted } = admission;
+      switch (intent.operation) {
+        case "bootstrap":
+          return { kind: "ok" };
+        case "get_my_account": {
+          const result = await account.execute({ actorUserId });
+          if (!result.success) {
+            return { kind: "accountUnavailable" };
+          }
+          const { username, emailVerified, createdAt } = result.value;
+          return {
+            kind: "ok",
+            data: {
+              identifier: username ?? "••••@••••",
+              ...(emailVerified === undefined ? {} : { emailVerified }),
+              creationDate: createdAt.slice(0, 10),
+            },
+          };
+        }
+        case "get_notification_preferences": {
+          const result = await getPreferences.execute({ actorUserId });
+          if (!result.success) {
+            return { kind: "operationTechnical" };
+          }
+          return {
+            kind: "ok",
+            data: {
+              preferences: notificationChannels.map((channel) => ({
+                channel,
+                enabled:
+                  result.value.find(
+                    (preference) => preference.channel === channel,
+                  )?.enabled ?? true,
+              })),
+              canChange: advisoryPermissionGranted === true,
+            },
+          };
+        }
+        case "set_notification_preference": {
+          const result = await updatePreference.execute({
+            actorUserId,
+            ...intent.arguments,
+          });
+          return result.success
+            ? { kind: "ok", data: intent.arguments }
+            : { kind: "operationTechnical" };
+        }
+        default:
+          return { kind: "technical" };
+      }
+    };
 
     const execute: Execute = async ({
       intent,
@@ -162,73 +238,11 @@ export async function initializeExecution(config: GatewayConfig) {
           deadline,
         });
         if (!admission.success) {
-          const error = admission.error;
-          switch (error.code) {
-            case DelegatedAdmissionErrors.missingCredential.code:
-              return { kind: "missing" };
-            case DelegatedAdmissionErrors.unusableCredential.code:
-              return { kind: "invalid" };
-            case DelegatedAdmissionErrors.insufficientPermission.code:
-              return {
-                kind:
-                  error.recoveryPermission === policy.permission
-                    ? "insufficient"
-                    : "denied",
-              };
-          }
-        } else {
-          accepted = true;
-          guard();
-          const actorUserId = admission.value.accountId;
-          switch (intent.operation) {
-            case "bootstrap":
-              return { kind: "ok" };
-            case "get_my_account": {
-              const result = await account.execute({ actorUserId });
-              if (!result.success) {
-                return { kind: "accountUnavailable" };
-              }
-              const { username, emailVerified, createdAt } = result.value;
-              return {
-                kind: "ok",
-                data: {
-                  identifier: username ?? "••••@••••",
-                  ...(emailVerified === undefined ? {} : { emailVerified }),
-                  creationDate: createdAt.slice(0, 10),
-                },
-              };
-            }
-            case "get_notification_preferences": {
-              const result = await getPreferences.execute({ actorUserId });
-              if (!result.success) {
-                return { kind: "operationTechnical" };
-              }
-              return {
-                kind: "ok",
-                data: {
-                  preferences: notificationChannels.map((channel) => ({
-                    channel,
-                    enabled:
-                      result.value.find(
-                        (preference) => preference.channel === channel,
-                      )?.enabled ?? true,
-                  })),
-                  canChange: admission.value.advisoryPermissionGranted === true,
-                },
-              };
-            }
-            case "set_notification_preference": {
-              const result = await updatePreference.execute({
-                actorUserId,
-                ...intent.arguments,
-              });
-              return result.success
-                ? { kind: "ok", data: intent.arguments }
-                : { kind: "operationTechnical" };
-            }
-          }
+          return rejectedAdmission(admission.error, policy.permission);
         }
-        return { kind: "technical" };
+        accepted = true;
+        guard();
+        return await executeOperation(intent, admission.value);
       } catch (error) {
         const unavailable = !current() || isUnavailable(error);
         console.error(
