@@ -1,9 +1,13 @@
-import { X509Certificate } from "node:crypto";
+import { createPrivateKey, X509Certificate } from "node:crypto";
 import { readFile } from "node:fs/promises";
 import type { IncomingMessage, ServerResponse } from "node:http";
 import { request } from "node:https";
 import type { Server as NetServer } from "node:net";
-import { checkServerIdentity, type TLSSocket } from "node:tls";
+import {
+  checkServerIdentity,
+  createSecureContext,
+  type TLSSocket,
+} from "node:tls";
 
 import {
   finiteResponseLimit,
@@ -11,6 +15,10 @@ import {
 } from "@architecture/mcp-execution-contract";
 
 import type { GatewayConfig } from "./config.js";
+
+const maximumLeafValidityMs = 90 * 24 * 60 * 60 * 1000;
+const clientAuth = "1.3.6.1.5.5.7.3.2";
+const serverAuth = "1.3.6.1.5.5.7.3.1";
 
 export const httpLimits = {
   maxHeaderSize: 8 * 1024,
@@ -59,22 +67,40 @@ export async function loadIdentity(settings: GatewayConfig["tls"]) {
     readFile(settings.certFile),
     readFile(settings.keyFile),
   ]);
+  const anchors = ca
+    .toString("utf8")
+    .match(/-----BEGIN CERTIFICATE-----[\s\S]+?-----END CERTIFICATE-----/gu);
   const leaf = new X509Certificate(cert);
+  const startsAt = leaf.validFromDate.getTime();
   const expires = leaf.validToDate;
   const now = Date.now();
-  if (leaf.validFromDate.getTime() > now || expires.getTime() <= now) {
+  if (
+    !anchors ||
+    anchors.some((anchor) => !new X509Certificate(anchor).ca) ||
+    leaf.ca ||
+    now < startsAt ||
+    now >= expires.getTime() ||
+    expires.getTime() - startsAt > maximumLeafValidityMs ||
+    !leaf.subjectAltName?.includes("DNS:") ||
+    leaf.publicKey.asymmetricKeyDetails?.namedCurve !== "prime256v1" ||
+    !leaf.keyUsage?.includes(clientAuth) ||
+    !leaf.keyUsage.includes(serverAuth) ||
+    !leaf.checkPrivateKey(createPrivateKey(key))
+  ) {
     throw new Error("Invalid MCP Gateway workload certificate");
   }
-  console.info("mcp_gateway.certificate_expiry", {
-    expires: expires.toISOString(),
-  });
-  return {
+  const options = {
     ca,
     cert,
     key,
     minVersion: "TLSv1.3",
     rejectUnauthorized: true,
   } as const;
+  createSecureContext(options);
+  console.info("mcp_gateway.certificate_expiry", {
+    expires: expires.toISOString(),
+  });
+  return options;
 }
 
 function exactDnsIdentity(certificate: X509Certificate, identity: string) {

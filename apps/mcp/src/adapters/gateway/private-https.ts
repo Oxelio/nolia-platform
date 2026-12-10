@@ -17,13 +17,16 @@ export async function loadWorkloadIdentity(files: ProtocolConfig["tls"]) {
     readFile(files.certFile),
     readFile(files.keyFile),
   ]);
-  const authority = new X509Certificate(ca);
+  const anchors = ca
+    .toString("utf8")
+    .match(/-----BEGIN CERTIFICATE-----[\s\S]+?-----END CERTIFICATE-----/gu);
   const leaf = new X509Certificate(cert);
   const now = Date.now();
   const startsAt = leaf.validFromDate.getTime();
   const endsAt = leaf.validToDate.getTime();
   if (
-    !authority.ca ||
+    !anchors ||
+    anchors.some((anchor) => !new X509Certificate(anchor).ca) ||
     leaf.ca ||
     now < startsAt ||
     now >= endsAt ||

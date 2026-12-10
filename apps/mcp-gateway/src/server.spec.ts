@@ -249,6 +249,112 @@ describe.runIf(opensslAvailable)("MCP gateway listeners", () => {
     }
   });
 
+  it.each([
+    {
+      profile: "long-validity",
+      days: "91",
+      ca: false,
+      usages: "clientAuth,serverAuth",
+    },
+    { profile: "single-usage", days: "2", ca: false, usages: "serverAuth" },
+    {
+      profile: "ca-leaf",
+      days: "2",
+      ca: true,
+      usages: "clientAuth,serverAuth",
+    },
+    {
+      profile: "wrong-curve",
+      days: "2",
+      ca: false,
+      usages: "clientAuth,serverAuth",
+    },
+  ])(
+    "rejects a trusted certificate with $profile",
+    async ({ profile, days, ca, usages }) => {
+      const run = (...args: string[]) =>
+        exec(openssl, args, {
+          cwd: directory,
+          windowsHide: true,
+          timeout: 5000,
+        });
+      const valid = files(gatewayIdentity);
+      const keyFile =
+        profile === "wrong-curve"
+          ? join(directory, profile + ".key")
+          : valid.keyFile;
+      const requestFile =
+        profile === "wrong-curve" ? profile + ".csr" : gatewayIdentity + ".csr";
+      if (profile === "wrong-curve") {
+        await run(
+          "req",
+          "-new",
+          "-newkey",
+          "ec",
+          "-pkeyopt",
+          "ec_paramgen_curve:secp384r1",
+          "-nodes",
+          "-subj",
+          "/CN=unused",
+          "-keyout",
+          keyFile,
+          "-out",
+          requestFile,
+        );
+      }
+      const certFile = join(directory, profile + ".crt");
+      const extensions = join(directory, profile + ".ext");
+      await writeFile(
+        extensions,
+        [
+          `subjectAltName=DNS:${gatewayIdentity}`,
+          `basicConstraints=critical,CA:${ca ? "TRUE" : "FALSE"}`,
+          `extendedKeyUsage=${usages}`,
+        ].join("\n"),
+      );
+      await run(
+        "x509",
+        "-req",
+        "-CA",
+        "ca.crt",
+        "-CAkey",
+        "ca.key",
+        "-in",
+        requestFile,
+        "-out",
+        certFile,
+        "-extfile",
+        extensions,
+        "-days",
+        days,
+        "-set_serial",
+        "100",
+      );
+      await expect(
+        loadIdentity({ caFile: valid.caFile, certFile, keyFile }),
+      ).rejects.toThrow("Invalid MCP Gateway workload certificate");
+    },
+  );
+
+  it("rejects a mismatched key and a non-CA certificate appended to the trust anchors", async () => {
+    const valid = files(gatewayIdentity);
+    const peer = files(protocolIdentity);
+    await expect(
+      loadIdentity({ ...valid, keyFile: peer.keyFile }),
+    ).rejects.toThrow("Invalid MCP Gateway workload certificate");
+    const caFile = join(directory, "invalid-trust-bundle.crt");
+    await writeFile(
+      caFile,
+      Buffer.concat([
+        await readFile(valid.caFile),
+        await readFile(peer.certFile),
+      ]),
+    );
+    await expect(loadIdentity({ ...valid, caFile })).rejects.toThrow(
+      "Invalid MCP Gateway workload certificate",
+    );
+  });
+
   async function setup(
     respond: Respond,
     execute: Execute,
