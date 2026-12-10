@@ -1,10 +1,10 @@
+import { fork } from "node:child_process";
 import { randomBytes, randomUUID } from "node:crypto";
+import { once } from "node:events";
+import { fileURLToPath } from "node:url";
 
 import { UserIdentifierValueObject } from "@architecture/iam/domain";
-import {
-  type IamDatabase,
-  KyselyDelegatedAuthorizationAdapter,
-} from "@architecture/iam-persistence-kysely";
+import type { IamDatabase } from "@architecture/iam-persistence-kysely";
 import {
   createAccessTokenCodec,
   KyselyAccessTokenStore,
@@ -14,10 +14,6 @@ import {
   mcpPermissions,
   mcpResourceId,
 } from "@architecture/mcp-resource";
-import {
-  KyselyOutboxWriterAdapter,
-  type MessagingDatabase,
-} from "@architecture/messaging-persistence-kysely";
 import { createPostgresDatabase } from "@architecture/postgres-runtime";
 import {
   prepareDatabase,
@@ -40,7 +36,7 @@ const auditTopic = "audit.entry-accepted";
 type Database = ReturnType<typeof createPostgresDatabase>;
 
 it.skipIf(!integrationUrl)(
-  "uses the restricted Gateway login for real IAM admission, operations, Audit, and revocation ordering",
+  "uses the restricted Gateway login for IAM, Audit, and cross-process revocation ordering",
   async () => {
     const adminUrl = new URL(integrationUrl ?? "");
     if (adminUrl.pathname !== "/iam_refactor_test") {
@@ -63,16 +59,18 @@ it.skipIf(!integrationUrl)(
     const owner = createPostgresDatabase({
       connectionString: databaseUrl.href,
     });
-    function connect({ user, password }: RuntimeLogin) {
+    function connectionUrl({ user, password }: RuntimeLogin) {
       const url = new URL(databaseUrl);
       url.username = user;
       url.password = password;
-      return createPostgresDatabase({ connectionString: url.href });
+      return url.href;
     }
-    const api = connect(logins.api);
-    const oauth = connect(logins.oauth);
+    const oauth = createPostgresDatabase({
+      connectionString: connectionUrl(logins.oauth),
+    });
     const tokenKeys = [randomBytes(32)] as const;
     let gateway: Awaited<ReturnType<typeof initializeExecution>> | undefined;
+    let revoker: Awaited<ReturnType<typeof startRevoker>> | undefined;
     try {
       await sql`create database ${sql.id(database)}`.execute(admin);
       await prepareDatabase(owner, logins);
@@ -228,17 +226,8 @@ it.skipIf(!integrationUrl)(
         kind: "ok",
         data: { channel: "email", enabled: false },
       });
-      const apiStore = new KyselyDelegatedAuthorizationAdapter(
-        api.$pickTables<keyof IamDatabase>(),
-        (transaction) =>
-          new KyselyOutboxWriterAdapter(
-            transaction
-              .$extendTables<{
-                messaging_outbox: MessagingDatabase["messaging_outbox"];
-              }>()
-              .$pickTables<keyof MessagingDatabase>(),
-          ),
-      );
+      const peer = await startRevoker(connectionUrl(logins.api), account);
+      revoker = peer;
       // Hold the preference row so the admitted exchange cannot finish before revocation commits.
       const { completion } = await owner
         .transaction()
@@ -260,19 +249,13 @@ it.skipIf(!integrationUrl)(
             },
             { interval: 10, timeout: 400 },
           );
-          await apiStore.write(account.accountId, async (writer) => {
-            const grant = await writer.grant(
-              account.accountId,
-              account.grantId,
-            );
-            if (!grant) {
-              throw new Error("Missing synthetic grant");
-            }
-            await writer.saveGrantRestriction(
-              grant.revoke(new Date()),
-              "revocation",
-            );
-          });
+          await peer.revoke();
+          const revoked = await transaction
+            .selectFrom("iam_delegated_grants")
+            .select("revoked_at")
+            .where("id", "=", account.grantId)
+            .executeTakeFirstOrThrow();
+          expect(revoked.revoked_at).toBeInstanceOf(Date);
           return { completion };
         });
       await expect(completion).resolves.toEqual({
@@ -291,7 +274,7 @@ it.skipIf(!integrationUrl)(
     } finally {
       await Promise.allSettled([
         gateway?.close(),
-        api.destroy(),
+        revoker?.close(),
         oauth.destroy(),
         owner.destroy(),
       ]);
@@ -306,6 +289,60 @@ it.skipIf(!integrationUrl)(
   },
   45_000,
 );
+
+async function startRevoker(
+  databaseUrl: string,
+  { accountId, grantId }: { accountId: string; grantId: string },
+) {
+  const peer = fork(
+    fileURLToPath(new URL("../test/revoke-iam-fixture.ts", import.meta.url)),
+    [],
+    {
+      cwd: fileURLToPath(new URL("../", import.meta.url)),
+      execArgv: ["--import", "tsx"],
+      env: {
+        PATH: process.env["PATH"],
+        SystemRoot: process.env["SystemRoot"],
+        MCP_REVOCATION_FIXTURE_DATABASE_URL: databaseUrl,
+        MCP_REVOCATION_FIXTURE_ACCOUNT: accountId,
+        MCP_REVOCATION_FIXTURE_GRANT: grantId,
+      },
+      stdio: ["ignore", "ignore", "ignore", "ipc"],
+    },
+  );
+  const exited = new Promise<void>((resolve) =>
+    peer.once("close", () => resolve()),
+  );
+  async function receive() {
+    const [message] = await Promise.race([
+      once(peer, "message", { signal: AbortSignal.timeout(10_000) }),
+      exited.then(() => {
+        throw new Error("Revocation peer exited before acknowledgement");
+      }),
+    ]);
+    return message as unknown;
+  }
+  async function close() {
+    if (peer.exitCode === null && peer.signalCode === null) {
+      peer.kill();
+    }
+    await exited;
+  }
+  try {
+    expect(await receive()).toEqual({ type: "ready", pid: peer.pid });
+    expect(peer.pid).not.toBe(process.pid);
+    return {
+      async revoke() {
+        peer.send("revoke");
+        expect(await receive()).toBe("revoked");
+      },
+      close,
+    };
+  } catch (error) {
+    await close();
+    throw error;
+  }
+}
 
 async function seedConnection(
   owner: Database,
