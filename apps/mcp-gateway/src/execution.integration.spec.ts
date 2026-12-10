@@ -6,6 +6,7 @@ import { fileURLToPath } from "node:url";
 import { UserIdentifierValueObject } from "@architecture/iam/domain";
 import type { IamDatabase } from "@architecture/iam-persistence-kysely";
 import {
+  type AccessTokenClaims,
   createAccessTokenCodec,
   KyselyAccessTokenStore,
 } from "@architecture/iam-persistence-kysely/oauth-credentials";
@@ -24,7 +25,7 @@ import { expect, it, vi } from "vitest";
 
 import type { Intent } from "./binding.js";
 import { loadGatewayConfig } from "./config.js";
-import { initializeExecution } from "./execution.js";
+import { type Execute, initializeExecution } from "./execution.js";
 
 const integrationUrl = process.env["IAM_INTEGRATION_DATABASE_URL"];
 const issuer = "https://issuer.example.test";
@@ -99,6 +100,12 @@ it.skipIf(!integrationUrl)(
       if (!config) {
         throw new Error("Expected an enabled Gateway fixture");
       }
+      await expect(
+        initializeExecution({
+          ...config,
+          database: { ...config.database, ...logins.api },
+        }),
+      ).rejects.toThrow("runtime_privileges");
       const execution = await initializeExecution(config);
       gateway = execution;
       const account = await seedConnection(
@@ -107,7 +114,13 @@ it.skipIf(!integrationUrl)(
         tokenKeys,
         "fixture.username",
       );
-      const emailOnly = await seedConnection(owner, oauth, tokenKeys, null);
+      const emailOnly = await seedConnection(
+        owner,
+        oauth,
+        tokenKeys,
+        null,
+        false,
+      );
       const invoke = (intent: Intent, credential?: string) =>
         execution.execute({
           intent,
@@ -159,16 +172,33 @@ it.skipIf(!integrationUrl)(
       await expect(invoke(summary, randomUUID())).resolves.toEqual({
         kind: "invalid",
       });
+      for (const credential of [
+        account.expiredToken,
+        account.wrongAudienceToken,
+      ]) {
+        await expect(invoke(setEmail(false), credential)).resolves.toEqual({
+          kind: "invalid",
+        });
+      }
       await expect(
         invoke(setEmail(false), account.readOnlyToken),
       ).resolves.toEqual({ kind: "insufficient" });
+      await expect(invoke(setEmail(false), emailOnly.token)).resolves.toEqual({
+        kind: "denied",
+      });
+      await expect(
+        owner
+          .selectFrom("notification_preferences")
+          .select("user_id")
+          .execute(),
+      ).resolves.toEqual([]);
       const denied = await owner
         .selectFrom("messaging_outbox")
         .select(["payload", "context"])
         .select(sql<string>`context->>'actorType'`.as("actor_type"))
         .where("topic", "=", auditTopic)
         .execute();
-      expect(denied).toHaveLength(3);
+      expect(denied).toHaveLength(6);
       expect(denied).toEqual(
         expect.arrayContaining([
           expect.objectContaining({
@@ -186,12 +216,14 @@ it.skipIf(!integrationUrl)(
       );
       expect(
         denied.filter(({ actor_type }) => actor_type === "anonymous"),
-      ).toHaveLength(2);
+      ).toHaveLength(4);
       const audit = JSON.stringify(denied);
       for (const privateValue of [
         email,
         account.token,
         account.readOnlyToken,
+        account.expiredToken,
+        account.wrongAudienceToken,
         emailOnly.token,
       ]) {
         expect(audit).not.toContain(privateValue);
@@ -214,7 +246,7 @@ it.skipIf(!integrationUrl)(
           .select("id")
           .where("topic", "=", auditTopic)
           .execute();
-        expect(persisted).toHaveLength(3);
+        expect(persisted).toHaveLength(denied.length);
       } finally {
         report.mockRestore();
         await sql`grant insert (context) on messaging_outbox to ${sql.id(logins.mcpGateway.user)}`.execute(
@@ -226,6 +258,13 @@ it.skipIf(!integrationUrl)(
         kind: "ok",
         data: { channel: "email", enabled: false },
       });
+      await verifyExecutionFailures(
+        owner,
+        logins.mcpGateway.user,
+        execution.execute,
+        account,
+        denied.length,
+      );
       const peer = await startRevoker(connectionUrl(logins.api), account);
       revoker = peer;
       // Hold the preference row so the admitted exchange cannot finish before revocation commits.
@@ -290,6 +329,101 @@ it.skipIf(!integrationUrl)(
   45_000,
 );
 
+async function verifyExecutionFailures(
+  owner: Database,
+  gatewayUser: string,
+  execute: Execute,
+  { accountId, token }: { accountId: string; token: string },
+  deniedCount: number,
+) {
+  const role = sql.id(gatewayUser);
+  const summary = { operation: "get_my_account" } as const;
+  const setEmail = {
+    operation: "set_notification_preference",
+    arguments: { channel: "email", enabled: true },
+  } as const;
+  const invoke = (intent: Intent, signal = new AbortController().signal) =>
+    execute({
+      intent,
+      credential: token,
+      signal,
+      deadline: performance.now() + 6_000,
+    });
+  const report = vi.spyOn(console, "error").mockImplementation(() => undefined);
+  try {
+    await expect(invoke(setEmail, AbortSignal.abort())).resolves.toEqual({
+      kind: "unavailable",
+    });
+
+    await owner.transaction().execute(async (transaction) => {
+      // This is the IAM administrative fence shared by admission and lifecycle changes.
+      await sql`select pg_advisory_xact_lock(728194002)`.execute(transaction);
+      await expect(invoke(setEmail)).resolves.toEqual({ kind: "unavailable" });
+    });
+
+    await sql`revoke select (payload) on iam_oauth_access_tokens from ${role}`.execute(
+      owner,
+    );
+    try {
+      await expect(invoke(setEmail)).resolves.toEqual({ kind: "technical" });
+    } finally {
+      await sql`grant select (payload) on iam_oauth_access_tokens to ${role}`.execute(
+        owner,
+      );
+    }
+
+    await sql`revoke select (created_at) on iam_users from ${role}`.execute(
+      owner,
+    );
+    try {
+      await expect(invoke(summary)).resolves.toEqual({
+        kind: "operationTechnical",
+      });
+    } finally {
+      await sql`grant select (created_at) on iam_users to ${role}`.execute(
+        owner,
+      );
+    }
+
+    await owner.transaction().execute(async (transaction) => {
+      await transaction
+        .selectFrom("notification_preferences")
+        .select("user_id")
+        .where("user_id", "=", accountId)
+        .where("channel", "=", "email")
+        .forUpdate()
+        .executeTakeFirstOrThrow();
+      await expect(invoke(setEmail)).resolves.toEqual({
+        kind: "operationUnavailable",
+      });
+    });
+
+    expect(report.mock.calls).toEqual([
+      ["mcp_gateway.execution_unavailable"],
+      ["mcp_gateway.execution_unavailable"],
+      ["mcp_gateway.execution_failed"],
+      ["mcp_gateway.execution_failed"],
+      ["mcp_gateway.execution_unavailable"],
+    ]);
+    const auditRows = await owner
+      .selectFrom("messaging_outbox")
+      .select("id")
+      .where("topic", "=", auditTopic)
+      .execute();
+    expect(auditRows).toHaveLength(deniedCount);
+    await expect(
+      owner
+        .selectFrom("notification_preferences")
+        .select(["user_id", "channel", "enabled"])
+        .execute(),
+    ).resolves.toEqual([
+      { user_id: accountId, channel: "email", enabled: false },
+    ]);
+  } finally {
+    report.mockRestore();
+  }
+}
+
 async function startRevoker(
   databaseUrl: string,
   { accountId, grantId }: { accountId: string; grantId: string },
@@ -349,13 +483,18 @@ async function seedConnection(
   oauth: Database,
   keys: readonly [Buffer],
   username: string | null,
+  allowWrite = true,
 ) {
   const accountId = UserIdentifierValueObject.generate().value;
   const clientId = randomUUID();
   const publicClientId = `fixture-${clientId}`;
   const grantId = randomUUID();
   const familyId = randomUUID();
-  const scope = Object.values(mcpPermissions);
+  const optionalPermissions = [
+    mcpPermissions.accountRead,
+    ...(allowWrite ? [mcpPermissions.notificationPreferencesWrite] : []),
+  ];
+  const scope = [mcpBootstrapPermission, ...optionalPermissions];
   const entitlements = scope.map((code) => ({
     code,
     generation: randomUUID(),
@@ -400,10 +539,7 @@ async function seedConnection(
         {
           resourceId: mcpResourceId,
           required: [mcpBootstrapPermission],
-          optional: [
-            mcpPermissions.accountRead,
-            mcpPermissions.notificationPreferencesWrite,
-          ],
+          optional: optionalPermissions,
         },
       ]),
     })
@@ -440,26 +576,30 @@ async function seedConnection(
       })
       .execute();
     const store = new KyselyAccessTokenStore(transaction);
-    async function issue(tokenScope: readonly string[]) {
+    async function issue(
+      tokenScope: readonly string[],
+      overrides: Partial<
+        Pick<AccessTokenClaims, "audience" | "issuedAt" | "expiresAt">
+      > = {},
+    ) {
       const token = randomBytes(32).toString("base64url");
       const index = codec.index(token);
+      const claims: AccessTokenClaims = {
+        accountId,
+        familyId,
+        publicClientId,
+        audience,
+        scope: tokenScope.join(" "),
+        issuedAt,
+        expiresAt,
+        ...overrides,
+      };
       await store.saveAccessToken({
         index,
         accountId,
         familyId,
-        expiresAt: expiry,
-        payload: codec.seal(
-          {
-            accountId,
-            familyId,
-            publicClientId,
-            audience,
-            scope: tokenScope.join(" "),
-            issuedAt,
-            expiresAt,
-          },
-          index,
-        ),
+        expiresAt: new Date(claims.expiresAt * 1000),
+        payload: codec.seal(claims, index),
       });
       return token;
     }
@@ -468,6 +608,13 @@ async function seedConnection(
       grantId,
       token: await issue(scope),
       readOnlyToken: await issue([mcpBootstrapPermission]),
+      expiredToken: await issue(scope, {
+        issuedAt: issuedAt - 120,
+        expiresAt: issuedAt - 60,
+      }),
+      wrongAudienceToken: await issue(scope, {
+        audience: `${issuer}/different-resource`,
+      }),
     };
   });
 }

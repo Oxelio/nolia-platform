@@ -135,6 +135,59 @@ describe("original MCP request binding", () => {
     ).toBe(false);
   });
 
+  it("keeps resource routing arguments and public notifications outside admission", () => {
+    const resource = "ui://architecture-web/account-preferences.html";
+    expect(
+      bindRequest({
+        jsonrpc: "2.0",
+        id: 2,
+        method: "resources/read",
+        params: { uri: resource, ignored: "discarded" },
+      }),
+    ).toEqual({
+      message: {
+        jsonrpc: "2.0",
+        id: 2,
+        method: "resources/read",
+        params: { uri: resource },
+      },
+    });
+    expect(
+      bindRequest({
+        jsonrpc: "2.0",
+        id: 3,
+        method: "resources/list",
+        params: { cursor: "fixture-page" },
+      }),
+    ).toHaveProperty("message.params.cursor", "fixture-page");
+    const initialized = { jsonrpc: "2.0", method: "notifications/initialized" };
+    expect(bindRequest(initialized)).toEqual({ message: initialized });
+    expect(bindRequest({ ...initialized, id: 4 })).toMatchObject({
+      status: 404,
+    });
+    expect(bindRequest({ ...initialized, method: "ping" })).toMatchObject({
+      status: 400,
+    });
+  });
+
+  it("returns the supported channel error without creating an invocation", () => {
+    const reply = bindRequest({
+      jsonrpc: "2.0",
+      id: 5,
+      method: "tools/call",
+      params: {
+        name: "set_notification_preference",
+        arguments: { channel: "other", enabled: true },
+      },
+    });
+    expect(reply).toMatchObject({
+      status: 400,
+      code: -32602,
+      reason: "Unsupported notification channel",
+    });
+    expect(reply).not.toHaveProperty("intent");
+  });
+
   it.each([
     [
       "initialize",

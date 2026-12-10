@@ -58,3 +58,30 @@ it("permits only the private exchange header allowlist and finite budget", () =>
     }).success,
   ).toBe(false);
 });
+
+it("keeps every channel distinct in the combined preference outcome", () => {
+  const result = {
+    kind: "ok",
+    data: {
+      preferences: [
+        { channel: "email", enabled: true },
+        { channel: "slack", enabled: false },
+        { channel: "sms", enabled: true },
+      ],
+      canChange: false,
+    },
+  };
+  const snapshot = operationOutcomes.get_notification_preferences;
+  expect(snapshot.safeParse(result).success).toBe(true);
+  const duplicate = {
+    ...result,
+    data: {
+      ...result.data,
+      preferences: result.data.preferences.map((preference) => ({
+        ...preference,
+        channel: "email",
+      })),
+    },
+  };
+  expect(snapshot.safeParse(duplicate).success).toBe(false);
+});

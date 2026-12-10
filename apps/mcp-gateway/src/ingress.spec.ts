@@ -3,7 +3,7 @@ import { createServer, request } from "node:http";
 import type { ProtocolRequest } from "@architecture/mcp-execution-contract";
 import { afterEach, expect, it, vi } from "vitest";
 
-import type { GatewayConfig } from "./config.js";
+import { type GatewayConfig, metadataPath } from "./config.js";
 import { createIngress } from "./ingress.js";
 import { Invocations } from "./invocations.js";
 import { listen, type PeerResponse } from "./transport.js";
@@ -47,11 +47,12 @@ async function setup(
     payload: ProtocolRequest,
     signal: AbortSignal,
   ) => Promise<PeerResponse>,
+  isReady = () => true,
 ) {
   const invocations = new Invocations("test");
   const exchange = vi.fn(respond);
   const server = createServer(
-    createIngress(config, invocations, () => true, exchange),
+    createIngress(config, invocations, isReady, exchange),
   );
   await listen(server, config.publicListen);
   cleanup.push(() => new Promise((resolve) => server.close(() => resolve())));
@@ -59,19 +60,30 @@ async function setup(
   if (!address || typeof address === "string") {
     throw new Error("Missing test listener");
   }
-  const send = (payload: unknown, additional: string[] = []) =>
+  const send = (
+    payload: unknown,
+    additional: string[] = [],
+    options: {
+      method?: string;
+      path?: string;
+      accept?: string;
+      contentType?: string;
+      raw?: string;
+    } = {},
+  ) =>
     new Promise<{
       status: number | undefined;
       challenge: string | undefined;
+      allow: string | undefined;
       body: string;
     }>((resolve, reject) => {
-      const body = JSON.stringify(payload);
+      const body = options.raw ?? JSON.stringify(payload) ?? "";
       const outgoing = request(
         {
           host: "127.0.0.1",
           port: address.port,
-          path: "/mcp",
-          method: "POST",
+          path: options.path ?? "/mcp",
+          method: options.method ?? "POST",
           agent: false,
           headers: [
             "host",
@@ -79,9 +91,9 @@ async function setup(
             "x-forwarded-proto",
             "https",
             "accept",
-            "application/json, text/event-stream",
+            options.accept ?? "application/json, text/event-stream",
             "content-type",
-            "application/json",
+            options.contentType ?? "application/json",
             "content-length",
             String(Buffer.byteLength(body)),
             ...additional,
@@ -95,6 +107,7 @@ async function setup(
             resolve({
               status: response.statusCode,
               challenge: response.headers["www-authenticate"],
+              allow: response.headers.allow,
               body: Buffer.concat(chunks).toString("utf8"),
             }),
           );
@@ -181,5 +194,82 @@ it("rejects an additional exchange while eight bounded responses are pending", a
     pendingResponse.resolve(ok);
     const responses = await Promise.all(pending);
     expect(responses.map(({ status }) => status)).toEqual(Array(8).fill(200));
+  }
+});
+
+it("serves protected resource metadata locally and reports drain separately from liveness", async () => {
+  let ready = true;
+  const { send, exchange } = await setup(
+    async () => ok,
+    () => ready,
+  );
+  const metadata = await send(undefined, [], {
+    method: "GET",
+    path: metadataPath,
+  });
+  expect(metadata.status).toBe(200);
+  expect(JSON.parse(metadata.body)).toEqual({
+    resource: issuer + "/mcp",
+    authorization_servers: [issuer],
+    scopes_supported: ["notifications.preferences.read"],
+    bearer_methods_supported: ["header"],
+  });
+  ready = false;
+  expect(
+    (await send(undefined, [], { method: "GET", path: "/live" })).status,
+  ).toBe(200);
+  expect(
+    (await send(undefined, [], { method: "GET", path: "/ready" })).status,
+  ).toBe(503);
+  expect((await send(fixture)).status).toBe(503);
+  expect(exchange).not.toHaveBeenCalled();
+});
+
+it("rejects untrusted origins, unsupported media and malformed or oversized requests locally", async () => {
+  const { send, exchange } = await setup(async () => ok);
+  expect(
+    (await send(fixture, ["Origin", "https://different.test"])).status,
+  ).toBe(403);
+  expect(await send(undefined, [], { method: "GET" })).toMatchObject({
+    status: 405,
+    allow: "POST",
+  });
+  expect((await send(fixture, [], { path: metadataPath })).status).toBe(404);
+  expect((await send(fixture, [], { path: "/other" })).status).toBe(404);
+  expect((await send(fixture, [], { contentType: "text/plain" })).status).toBe(
+    415,
+  );
+  expect((await send(fixture, [], { accept: "application/json" })).status).toBe(
+    406,
+  );
+  expect((await send(null, [], { raw: "{ invalid" })).status).toBe(400);
+  expect(
+    (await send(null, [], { raw: " ".repeat(32 * 1024 + 1) })).status,
+  ).toBe(413);
+  expect((await send({ ...fixture, params: { name: "unknown" } })).status).toBe(
+    400,
+  );
+  expect(exchange).not.toHaveBeenCalled();
+});
+
+it("expires the original request budget before returning a late peer response", async () => {
+  vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout", "performance"] });
+  try {
+    const entered = Promise.withResolvers<AbortSignal>();
+    const { send } = await setup(async (_payload, signal) => {
+      entered.resolve(signal);
+      return new Promise<PeerResponse>((resolve) => {
+        signal.addEventListener("abort", () => resolve(ok), { once: true });
+      });
+    });
+    const response = send(fixture);
+    const signal = await entered.promise;
+    await vi.advanceTimersByTimeAsync(6000);
+    const result = await response;
+    expect(result).toMatchObject({ status: 503, challenge: undefined });
+    expect(JSON.parse(result.body)).toMatchObject({ id: 254 });
+    expect(signal.aborted).toBe(true);
+  } finally {
+    vi.useRealTimers();
   }
 });
