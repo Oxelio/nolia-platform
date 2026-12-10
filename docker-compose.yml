@@ -4,6 +4,18 @@ x-api-image: &api-image
     context: .
     dockerfile: apps/api/Dockerfile
 
+x-mcp-runtime: &mcp-runtime
+  profiles: [mcp]
+  restart: on-failure
+  stop_grace_period: 20s
+  read_only: true
+  cap_drop: [ALL]
+  security_opt: [no-new-privileges:true]
+  cpus: 1
+  mem_limit: 512m
+  pids_limit: 128
+  tmpfs: ["/tmp:size=16m,mode=1777,noexec,nosuid,nodev"]
+
 services:
   postgres:
     image: postgres:18.4-alpine3.24
@@ -13,7 +25,8 @@ services:
       POSTGRES_USER: architecture
       POSTGRES_PASSWORD: ${NOLIA_PREPARATION_DATABASE_PASSWORD:-architecture}
     ports:
-      - "${NOLIA_POSTGRES_PORT:-5432}:5432"
+      - "127.0.0.1:${NOLIA_POSTGRES_PORT:-5432}:5432"
+    networks: [default, mcp-database]
     volumes:
       - postgres-data:/var/lib/postgresql
     healthcheck:
@@ -26,7 +39,7 @@ services:
     image: redis:8.8.1-alpine3.23
     restart: unless-stopped
     ports:
-      - "${NOLIA_REDIS_PORT:-6379}:6379"
+      - "127.0.0.1:${NOLIA_REDIS_PORT:-6379}:6379"
     volumes:
       - redis-data:/data
     command: ["redis-server", "--appendonly", "yes"]
@@ -70,10 +83,9 @@ services:
       # controlled MFA secret migration.
       SECURITY_ENCRYPTION_KEY: ${NOLIA_API_ENCRYPTION_KEY:-local-development-key-change-me-32chars}
       DELEGATED_OAUTH_ISSUER:
-      DELEGATED_OAUTH_ACCESS_TOKEN_KEYS:
       MCP_CONFIG:
     ports:
-      - "${NOLIA_API_PORT:-3000}:3000"
+      - "127.0.0.1:${NOLIA_API_PORT:-3000}:3000"
 
   migrate:
     <<: *api-image
@@ -92,6 +104,8 @@ services:
       WORKER_DATABASE_PASSWORD: ${NOLIA_WORKER_DATABASE_PASSWORD:-architecture-local-worker}
       OAUTH_DATABASE_USER: architecture_oauth
       OAUTH_DATABASE_PASSWORD: ${NOLIA_OAUTH_DATABASE_PASSWORD:-architecture-local-oauth}
+      MCP_GATEWAY_DATABASE_USER: architecture_mcp_gateway
+      MCP_GATEWAY_DATABASE_PASSWORD: ${NOLIA_MCP_GATEWAY_DATABASE_PASSWORD:-architecture-local-mcp-gateway}
     command: ["dist/scripts/migrate-up.mjs"]
 
   oauth:
@@ -118,6 +132,62 @@ services:
       DELEGATED_OAUTH_ACCESS_TOKEN_KEYS:
       DELEGATED_OAUTH_CONFIG:
       MCP_CONFIG:
+
+  mcp-gateway:
+    <<: *mcp-runtime
+    image: architecture-web-mcp-gateway:${NOLIA_IMAGE_TAG:-latest}
+    build:
+      context: .
+      dockerfile: apps/mcp-gateway/Dockerfile
+    depends_on:
+      migrate:
+        condition: service_completed_successfully
+    environment:
+      NODE_ENV: production
+      MCP_CONFIG:
+      MCP_GATEWAY_CONFIG:
+      MCP_GATEWAY_DATABASE_HOST: postgres
+      MCP_GATEWAY_DATABASE_PORT: 5432
+      MCP_GATEWAY_DATABASE_NAME: architecture
+      MCP_GATEWAY_DATABASE_USER: architecture_mcp_gateway
+      MCP_GATEWAY_DATABASE_PASSWORD: ${NOLIA_MCP_GATEWAY_DATABASE_PASSWORD:-architecture-local-mcp-gateway}
+      DELEGATED_OAUTH_ISSUER:
+      DELEGATED_OAUTH_ACCESS_TOKEN_KEYS:
+    networks:
+      mcp-ingress:
+        ipv4_address: ${NOLIA_MCP_GATEWAY_PUBLIC_IP:-172.31.254.3}
+      mcp-exchange:
+        ipv4_address: ${NOLIA_MCP_GATEWAY_PRIVATE_IP:-172.31.253.2}
+        aliases: [mcp-gateway-1]
+      mcp-database:
+    volumes:
+      - type: bind
+        source: ${NOLIA_MCP_GATEWAY_TLS_DIR:-./.env.mcp-gateway}
+        target: /run/mcp-tls
+        read_only: true
+        bind:
+          create_host_path: false
+
+  mcp:
+    <<: *mcp-runtime
+    image: architecture-web-mcp:${NOLIA_IMAGE_TAG:-latest}
+    build:
+      context: .
+      dockerfile: apps/mcp/Dockerfile
+    environment:
+      NODE_ENV: production
+      MCP_PROTOCOL_CONFIG:
+    networks:
+      mcp-exchange:
+        ipv4_address: ${NOLIA_MCP_PROTOCOL_PRIVATE_IP:-172.31.253.3}
+        aliases: [mcp-protocol-1]
+    volumes:
+      - type: bind
+        source: ${NOLIA_MCP_PROTOCOL_TLS_DIR:-./.env.mcp-protocol}
+        target: /run/mcp-tls
+        read_only: true
+        bind:
+          create_host_path: false
 
   worker:
     image: architecture-web-worker:${NOLIA_IMAGE_TAG:-latest}
@@ -153,15 +223,35 @@ services:
     restart: unless-stopped
     environment:
       NODE_ENV: production
+    networks:
+      default:
+      mcp-ingress:
+        ipv4_address: ${NOLIA_MCP_WEB_IP:-172.31.254.2}
     ports:
       - "${NOLIA_WEB_PORT:-5173}:8080"
 
   mailpit:
     image: axllent/mailpit:v1.30.5
     ports:
-      - "${NOLIA_SMTP_PORT:-1025}:1025" # SMTP
-      - "${NOLIA_MAILPIT_PORT:-8025}:8025" # UI web
+      - "127.0.0.1:${NOLIA_SMTP_PORT:-1025}:1025" # SMTP
+      - "127.0.0.1:${NOLIA_MAILPIT_PORT:-8025}:8025" # UI web
 
 volumes:
   postgres-data:
   redis-data:
+
+networks:
+  mcp-ingress:
+    internal: true
+    ipam:
+      config:
+        - subnet: ${NOLIA_MCP_INGRESS_SUBNET:-172.31.254.0/28}
+  mcp-exchange:
+    internal: true
+    driver_opts:
+      com.docker.network.bridge.gateway_mode_ipv4: isolated
+    ipam:
+      config:
+        - subnet: ${NOLIA_MCP_EXCHANGE_SUBNET:-172.31.253.0/28}
+  mcp-database:
+    internal: true

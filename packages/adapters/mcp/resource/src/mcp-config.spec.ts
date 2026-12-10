@@ -5,7 +5,6 @@ import { parseMcpConfig } from "./mcp-config.js";
 const enabled = {
   enabled: true,
   resource: "https://issuer.example.test/mcp",
-  trustedProxyAddress: "192.0.2.1",
 };
 
 describe("parseMcpConfig", () => {
@@ -14,14 +13,9 @@ describe("parseMcpConfig", () => {
     expect(parseMcpConfig('{"enabled":false}')).toBeUndefined();
   });
 
-  it.each(["192.0.2.1", "2001:db8::1"])(
-    "preserves the enabled settings with proxy address %s",
-    (trustedProxyAddress) => {
-      const settings = { ...enabled, trustedProxyAddress };
-
-      expect(parseMcpConfig(JSON.stringify(settings))).toEqual(settings);
-    },
-  );
+  it("preserves the enabled resource declaration", () => {
+    expect(parseMcpConfig(JSON.stringify(enabled))).toEqual(enabled);
+  });
 
   it.each([
     ["malformed JSON", '{"enabled":true'],
@@ -29,12 +23,8 @@ describe("parseMcpConfig", () => {
     ["unknown fields", '{"enabled":false,"extra":"canary"}'],
     ["missing resource", JSON.stringify({ ...enabled, resource: undefined })],
     [
-      "a scoped proxy address",
-      JSON.stringify({ ...enabled, trustedProxyAddress: "fe80::1%eth0" }),
-    ],
-    [
-      "a proxy address range",
-      JSON.stringify({ ...enabled, trustedProxyAddress: "192.0.2.0/24" }),
+      "the obsolete shared proxy field",
+      JSON.stringify({ ...enabled, trustedProxyAddress: "192.0.2.1" }),
     ],
   ])("rejects %s without exposing the configuration", (_name, raw) => {
     expect(() => parseMcpConfig(raw)).toThrow(/^Invalid MCP configuration$/u);

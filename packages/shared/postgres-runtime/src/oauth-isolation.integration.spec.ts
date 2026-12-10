@@ -53,6 +53,7 @@ it.skipIf(!integrationUrl)(
     const logins = {
       api: { user: `api_${suffix}`, password: randomUUID() },
       oauth: { user: `oauth_${suffix}`, password: randomUUID() },
+      mcpGateway: { user: `mcp_gateway_${suffix}`, password: randomUUID() },
       worker: { user: `worker_${suffix}`, password: randomUUID() },
     };
     const admin = createPostgresDatabase({ connectionString: adminUrl.href });
@@ -67,6 +68,7 @@ it.skipIf(!integrationUrl)(
     }
     const api = runtime(logins.api);
     const oauth = runtime(logins.oauth);
+    const gateway = runtime(logins.mcpGateway);
     const worker = runtime(logins.worker);
     try {
       await sql`create database ${sql.id(database)}`.execute(admin);
@@ -114,6 +116,11 @@ it.skipIf(!integrationUrl)(
       await verifyRuntimeDatabase(api, "api", logins.api.user);
       await verifyRuntimeDatabase(worker, "worker", logins.worker.user);
       await verifyRuntimeDatabase(oauth, "oauth", logins.oauth.user);
+      await verifyRuntimeDatabase(
+        gateway,
+        "mcpGateway",
+        logins.mcpGateway.user,
+      );
       await expect(
         verifyRuntimeDatabase(oauth, "api", logins.oauth.user),
       ).rejects.toThrow("runtime_privileges");
@@ -121,6 +128,8 @@ it.skipIf(!integrationUrl)(
       for (const statement of [
         sql`select id from iam_oauth_artifacts`,
         sql`select id from iam_oauth_pending`,
+        sql`select id from iam_oauth_families`,
+        sql`select id from iam_oauth_access_tokens`,
         sql`update iam_oauth_families set revoked = true`,
         sql`delete from iam_oauth_access_tokens`,
       ]) {
@@ -179,7 +188,7 @@ it.skipIf(!integrationUrl)(
       });
 
       const { token, index, expiry, resolve } = await exerciseAccessTokens(
-        api,
+        gateway,
         oauth,
         fixture,
       );
@@ -258,12 +267,13 @@ it.skipIf(!integrationUrl)(
       await Promise.all([
         api.destroy(),
         oauth.destroy(),
+        gateway.destroy(),
         worker.destroy(),
         owner.destroy(),
       ]);
       try {
         await sql`drop database if exists ${sql.id(database)}`.execute(admin);
-        await sql`drop role if exists ${sql.id(logins.api.user)}, ${sql.id(logins.oauth.user)}, ${sql.id(logins.worker.user)}`.execute(
+        await sql`drop role if exists ${sql.id(logins.api.user)}, ${sql.id(logins.oauth.user)}, ${sql.id(logins.worker.user)}, ${sql.id(logins.mcpGateway.user)}`.execute(
           admin,
         );
       } finally {
@@ -532,7 +542,7 @@ async function protocolCounts(owner: TestDatabase) {
 }
 
 async function exerciseAccessTokens(
-  api: TestDatabase,
+  gateway: TestDatabase,
   oauth: TestDatabase,
   fixture: Awaited<ReturnType<typeof seedLegacyState>>,
 ) {
@@ -584,15 +594,14 @@ async function exerciseAccessTokens(
       ).toBeUndefined();
       await store.purgeExpiredAccessTokens(new Date(), 10);
     });
+  const store = new KyselyDelegatedAuthorizationAdapter(
+    gateway.$pickTables<keyof IamDatabase>(),
+  );
   const resolve = (bearer: string) =>
-    api
-      .$pickTables<keyof IamDatabase>()
-      .transaction()
-      .setAccessMode("read only")
-      .execute((tx) =>
-        createAccessTokenResolver(new KyselyAccessTokenStore(tx), rotating, [
-          { id: fixture.resourceId, uri: claims.audience },
-        ])(bearer),
-      );
+    store.boundedTransaction("shared", performance.now() + 6_000, (tx) =>
+      createAccessTokenResolver(new KyselyAccessTokenStore(tx), rotating, [
+        { id: fixture.resourceId, uri: claims.audience },
+      ])(bearer),
+    );
   return { token, index, expiry, resolve };
 }

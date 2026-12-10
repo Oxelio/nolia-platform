@@ -4,13 +4,14 @@ import { fileURLToPath } from "node:url";
 
 import { build } from "esbuild";
 
-import { mcpAppAsset } from "./src/adapters/mcp/mcp-app-resource.js";
+import { assertMcpAppResponseBudget } from "./src/adapters/protocol/app-budget.js";
+import { mcpAppAsset } from "./src/adapters/protocol/mcp-app-resource.js";
 
 export default async function buildMcpApp() {
   const { outputFiles } = await build({
     entryPoints: [
       fileURLToPath(
-        new URL("./src/adapters/mcp/view/main.tsx", import.meta.url),
+        new URL("./src/adapters/protocol/view/main.tsx", import.meta.url),
       ),
     ],
     bundle: true,
@@ -54,6 +55,7 @@ export default async function buildMcpApp() {
 </body>
 </html>
 `;
+  await assertMcpAppResponseBudget(html);
   const outDir = new URL("./dist/", import.meta.url);
   await mkdir(outDir, { recursive: true });
   await writeFile(new URL(mcpAppAsset, outDir), html, "utf8");

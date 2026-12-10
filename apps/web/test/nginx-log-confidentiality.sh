@@ -7,11 +7,13 @@ network="http-log-canary-network-$$"
 api="http-log-canary-api-$$"
 oauth="http-log-canary-oauth-$$"
 replacement="http-log-canary-oauth-replacement-$$"
+gateway="http-log-canary-mcp-gateway-$$"
+gateway_replacement="http-log-canary-mcp-gateway-replacement-$$"
 web="http-log-canary-web-$$"
 scratch="$(mktemp -d)"
 
 cleanup() {
-  docker rm -f "$web" "$api" "$oauth" "$replacement" >/dev/null 2>&1 || true
+  docker rm -f "$web" "$api" "$oauth" "$replacement" "$gateway" "$gateway_replacement" >/dev/null 2>&1 || true
   docker network rm "$network" >/dev/null 2>&1 || true
   rm -rf "$scratch"
 }
@@ -19,11 +21,11 @@ trap cleanup EXIT
 diagnose_failure() {
   local exit_code="$?"
   printf 'Nginx smoke aborted at line %s, exit code %s\n' "${BASH_LINENO[0]}" "$exit_code" >&2
-  docker inspect --format '{{.Name}} running={{.State.Running}} exit={{.State.ExitCode}} oom={{.State.OOMKilled}}' "$api" "$oauth" "$replacement" "$web" >&2 || true
+  docker inspect --format '{{.Name}} running={{.State.Running}} exit={{.State.ExitCode}} oom={{.State.OOMKilled}}' "$api" "$oauth" "$replacement" "$gateway" "$gateway_replacement" "$web" >&2 || true
 }
 trap diagnose_failure ERR
 
-echo "Nginx smoke: start Web on an isolated network with both upstreams absent"
+echo "Nginx smoke: start Web on an isolated network with all upstreams absent"
 docker network create "$network" >/dev/null
 docker run --detach --name "$web" --network "$network" \
   --publish 127.0.0.1::8080 "$image" >/dev/null
@@ -48,12 +50,30 @@ http {
         listen 3000;
         location = /api/health { return 204; }
         location = /v1/iam/me { return 401; }
+        location / { return 404; }
+    }
+}
+NGINX
+}
+
+start_gateway() {
+  local name="$1"
+  start_mock "$name" mcp-gateway <<'NGINX'
+pid /tmp/mock-nginx.pid;
+error_log /dev/null crit;
+events {}
+http {
+    access_log off;
+    server {
+        listen 3002;
         location = /mcp {
             if ($http_host != "issuer.example.test:8443") { return 412; }
             if ($http_x_forwarded_proto != "http") { return 412; }
             return 204;
         }
         location = /.well-known/oauth-protected-resource/mcp { return 204; }
+        location = /consume { return 418; }
+        location = /protocol { return 418; }
         location / { return 404; }
     }
 }
@@ -135,14 +155,21 @@ check() {
 }
 
 discovery="/.well-known/oauth-authorization-server"
+mcp_metadata="/.well-known/oauth-protected-resource/mcp"
 wait_for_status 200 "/"
 check 502 "/api/health?token=$canary"
 check 502 "$discovery"
 start_api
 wait_for_status 204 "/api/health"
 check 502 "$discovery"
+check 502 "/mcp"
+check 502 "$mcp_metadata"
+check 400 "/mcp" --header "aUtHoRiZaTiOn: Bearer $canary-duplicate" --data '{}'
+check 400 "$mcp_metadata" --header "Authorization: Bearer $canary"
 start_oauth "$oauth"
 wait_for_status 204 "$discovery"
+start_gateway "$gateway"
+wait_for_status 204 "$mcp_metadata"
 
 echo "Nginx smoke: exercise ordinary and upstream HTTP requests"
 check 200 "/verify?token=$canary"
@@ -165,8 +192,10 @@ check 204 "/oauth/consent/$canary/decision" --data "consent=$canary"
 check 204 "/token" --data "code=$canary"
 check 200 "/token/$canary"
 check 204 "/mcp?token=$canary"
-check 204 "/.well-known/oauth-protected-resource/mcp"
+check 204 "$mcp_metadata"
 check 200 "/mcp/$canary"
+check 200 "/consume"
+check 200 "/protocol"
 # POST payloads are visible to the proxy but must not enter its access/error logs.
 check 204 "/api/health?token=$canary" --data "password=$canary"
 check 404 "/api/missing/$canary?token=$canary"
@@ -184,7 +213,16 @@ check 204 "/auth"
 docker exec "$api" sh -c 'kill -TERM "$(cat /tmp/mock-nginx.pid)"'
 wait_for_status 502 "/api/health?token=$canary"
 check 204 "$discovery"
+check 204 "$mcp_metadata"
 check 200 "/"
+docker exec "$gateway" sh -c 'kill -TERM "$(cat /tmp/mock-nginx.pid)"'
+wait_for_status 502 "$mcp_metadata"
+check 502 "/mcp" --data '{}'
+check 204 "$discovery"
+start_gateway "$gateway_replacement"
+docker rm -f "$gateway" >/dev/null
+wait_for_status 204 "$mcp_metadata"
+check 204 "/mcp"
 
 echo "Nginx smoke: exercise malformed early-parser requests"
 # Raw TCP deliberately reaches Nginx's early HTTP parser rather than curl's parser.
@@ -238,5 +276,6 @@ assert {"204", "404", "502"}.issubset({record["status"] for record in records})
 assert all(record["request_id"] and record["duration"] for record in records)
 assert any(record["group"] == "api" and record["upstream_status"] == "502" for record in records)
 assert any(record["group"] == "api" and record["status"] == "401" and record["upstream_status"] == "401" for record in records), "Missing /v1/ upstream diagnostic"
+assert any(record["status"] == "400" and record["upstream_status"] == "-" for record in records), "Missing early parser rejection"
 PY
 printf '%s\n' 'PASS: Nginx access/error logs contain no synthetic credential'

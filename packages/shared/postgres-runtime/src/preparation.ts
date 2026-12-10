@@ -42,15 +42,17 @@ export function validateRuntimeLogins(
   owner?: RuntimeLogin,
 ): Readonly<Record<RuntimeKind, string>> {
   const entries = runtimeKinds.map((runtime) => logins[runtime]);
-  const api = scramPassword(logins.api.password);
-  const worker = scramPassword(logins.worker.password);
-  const oauth = scramPassword(logins.oauth.password);
+  const passwords = runtimeKinds.map((runtime) => {
+    const password = scramPassword(logins[runtime].password);
+    if (!password) {
+      throw new Error("Invalid runtime login configuration");
+    }
+    return [runtime, password] as const;
+  });
   const ownerPassword = owner ? scramPassword(owner.password) : null;
   if (
-    !api ||
-    !worker ||
-    !oauth ||
-    new Set([api, worker, oauth]).size !== runtimeKinds.length ||
+    new Set(passwords.map(([, password]) => password)).size !==
+      runtimeKinds.length ||
     new Set(entries.map(({ user }) => user)).size !== runtimeKinds.length ||
     entries.some(
       ({ user }) =>
@@ -60,17 +62,13 @@ export function validateRuntimeLogins(
         user === "none",
     ) ||
     (owner &&
-      (entries.some(
-        ({ user, password }) =>
-          user === owner.user || password === owner.password,
-      ) ||
-        api === ownerPassword ||
-        worker === ownerPassword ||
-        oauth === ownerPassword))
+      (!ownerPassword ||
+        entries.some(({ user }) => user === owner.user) ||
+        passwords.some(([, password]) => password === ownerPassword)))
   ) {
     throw new Error("Invalid runtime login configuration");
   }
-  return { api, worker, oauth };
+  return Object.fromEntries(passwords) as Record<RuntimeKind, string>;
 }
 
 function scramVerifier(password: string): string {

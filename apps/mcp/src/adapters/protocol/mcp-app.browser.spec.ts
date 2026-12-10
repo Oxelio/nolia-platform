@@ -1,29 +1,25 @@
-import { DelegatedAdmissionErrors } from "@architecture/iam/application";
-import { mcpPath } from "@architecture/mcp-resource";
+import {
+  notificationChannels,
+  type Preference,
+  preferenceState,
+} from "@architecture/mcp-execution-contract";
 import {
   type CallToolResult,
   isCallToolResult,
 } from "@modelcontextprotocol/server";
 import { build } from "esbuild";
-import Fastify from "fastify";
 import { chromium } from "playwright-core";
 import { expect, it, vi } from "vitest";
 import { z } from "zod";
 
-import { buildMcpRoutes } from "./mcp.routes.js";
 import { loadMcpApp, mcpAppUri } from "./mcp-app-resource.js";
-import type { McpAdmit } from "./mcp-authorization.js";
-import { buildMcpTools } from "./mcp-tools.js";
+import { serveProtocol } from "./protocol.js";
 
 const executablePath = process.env["MCP_APP_BROWSER"];
 const hostUrl = "http://synthetic-mcp-host.test/";
 const issuer = "https://synthetic-mcp-issuer.test";
 const credential = "host-side-synthetic-token";
-const permissions = {
-  read: "notifications.preferences.read",
-  write: "notifications.preferences.write",
-  account: "account.read",
-};
+const reference = "1".repeat(64);
 
 async function browserHostScript() {
   const { outputFiles } = await build({
@@ -86,9 +82,8 @@ function asToolResult(value: unknown): CallToolResult {
 }
 
 it.runIf(Boolean(executablePath))(
-  "runs the bundled view in a sandboxed Chromium frame over the official bridge and production MCP routes",
+  "runs the bundled view in a sandboxed Chromium frame over the official bridge and private SDK adapter",
   async () => {
-    const app = Fastify();
     const browser = await chromium.launch(
       executablePath ? { executablePath } : {},
     );
@@ -98,90 +93,75 @@ it.runIf(Boolean(executablePath))(
       let dropWriteResponse = false;
       let pendingWrite: Promise<void> | undefined;
       let pendingRead: Promise<void> | undefined;
-      const admit = vi.fn<McpAdmit>(async (input) => {
-        expect(input.token).toBe(credential);
-        if (input.permission === permissions.write && !canWrite) {
-          return {
-            success: false,
-            error: DelegatedAdmissionErrors.insufficientPermission,
-          };
-        }
-        return {
-          success: true,
-          value: {
-            accountId: "internal-fixture-id",
-            advisoryPermissionGranted: canWrite,
-          },
-        };
-      });
-      const update = vi.fn(async ({ actorUserId, channel, enabled }) => {
-        expect(actorUserId).toBe("internal-fixture-id");
+      const update = vi.fn(({ channel, enabled }: Preference) => {
         expect(channel).toBe("email");
         emailEnabled = enabled;
-        return { success: true as const, value: undefined };
       });
-      const tools = buildMcpTools(
-        {
-          execute: async () => ({
-            success: true,
-            value: {
-              userId: "internal-fixture-id",
-              email: "private@example.test",
-              isEmailVerified: true,
-              createdAt: "2026-11-28T16:00:00.000Z",
-              updatedAt: "2026-11-29T16:00:00.000Z",
-              role: "admin",
-              loginIdentifiers: [],
-            },
-          }),
-        },
-        {
-          getPreferences: {
-            execute: async () => ({
-              success: true,
-              value: [{ channel: "email", enabled: emailEnabled }],
-            }),
-          },
-          updatePreference: { execute: update },
-        },
-      );
-      await app.register(
-        buildMcpRoutes(
-          {
-            issuer,
-            host: new URL(issuer).host,
-            resourceUri: issuer + mcpPath,
-            isTrustedProxy: (address) => address === "127.0.0.1",
-          },
-          admit,
-          2_000,
-          tools,
-          await loadMcpApp(),
-        ),
-      );
+      const onDispatch = vi.fn();
+      const artifact = await loadMcpApp();
 
       async function post(
-        method: string,
-        params: unknown,
+        method: "tools/call" | "resources/read",
+        params: Record<string, unknown>,
         protectedCall = false,
       ) {
-        const response = await app.inject({
-          method: "POST",
-          url: mcpPath,
-          remoteAddress: "127.0.0.1",
-          headers: {
-            host: new URL(issuer).host,
-            "x-forwarded-proto": "https",
-            "content-type": "application/json",
-            accept: "application/json, text/event-stream",
-            ...(protectedCall && { authorization: `Bearer ${credential}` }),
+        const response = await serveProtocol(
+          {
+            message: { jsonrpc: "2.0", id: 1, method, params },
+            headers: {
+              "content-type": "application/json",
+              accept: "application/json, text/event-stream",
+            },
+            ...(protectedCall && { reference }),
+            remainingMs: 2000,
           },
-          payload: { jsonrpc: "2.0", id: 1, method, params },
-        });
-        const body: unknown = JSON.parse(
-          /^data: (\{.*\})$/mu.exec(response.body)?.[1] ?? response.body,
+          {
+            issuer,
+            html: artifact,
+            consume: async (actualReference, operation) => {
+              expect(actualReference).toBe(reference);
+              onDispatch(operation);
+              switch (operation) {
+                case "get_my_account":
+                  return {
+                    kind: "ok",
+                    data: {
+                      identifier: "••••@••••",
+                      emailVerified: true,
+                      creationDate: "2026-11-28",
+                    },
+                  };
+                case "get_notification_preferences":
+                  return {
+                    kind: "ok",
+                    data: {
+                      preferences: notificationChannels.map((channel) => ({
+                        channel,
+                        enabled: channel === "email" ? emailEnabled : true,
+                      })),
+                      canChange: canWrite,
+                    },
+                  };
+                case "set_notification_preference": {
+                  if (!canWrite) {
+                    return { kind: "denied" };
+                  }
+                  const desired = preferenceState.parse(params["arguments"]);
+                  update(desired);
+                  return { kind: "ok", data: desired };
+                }
+                case "bootstrap":
+                  throw new Error("Unexpected bootstrap");
+              }
+            },
+          },
+          AbortSignal.timeout(2000),
         );
-        return { status: response.statusCode, ...envelope.parse(body) };
+        const text = response.body.toString("utf8");
+        const body: unknown = JSON.parse(
+          /^data: (\{.*\})$/mu.exec(text)?.[1] ?? text,
+        );
+        return { status: response.status, ...envelope.parse(body) };
       }
       const initial = await post(
         "tools/call",
@@ -307,7 +287,9 @@ it.runIf(Boolean(executablePath))(
         .poll(() => status.textContent())
         .toBe("The current connection does not allow this operation.");
       expect(update).not.toHaveBeenCalled();
-      expect(admit.mock.calls.at(-1)?.[0].permission).toBe(permissions.write);
+      expect(onDispatch).toHaveBeenLastCalledWith(
+        "set_notification_preference",
+      );
       expect(await disableEmail.count()).toBe(0);
       expect
         .soft(await focusedControl(), "focus after write refusal")
@@ -337,7 +319,6 @@ it.runIf(Boolean(executablePath))(
       await enableEmail.and(view.locator(":focus")).waitFor();
       expect(await email.textContent()).toContain("Email — Disabled");
       expect(update).toHaveBeenCalledExactlyOnceWith({
-        actorUserId: "internal-fixture-id",
         channel: "email",
         enabled: false,
       });
@@ -467,7 +448,7 @@ it.runIf(Boolean(executablePath))(
       ).toBe(false);
       expect(networkRequests).toEqual([]);
     } finally {
-      await Promise.all([browser.close(), app.close()]);
+      await browser.close();
     }
   },
   30_000,

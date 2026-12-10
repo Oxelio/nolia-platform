@@ -20,6 +20,7 @@ import { createDatabase } from "../../../apps/api/src/composition-root/database.
 import { createRedis } from "../../../apps/api/src/composition-root/redis.module.js";
 import { loadConfig } from "../../../apps/api/src/config/app.config.js";
 import { buildServer } from "../../../apps/api/src/server.js";
+import { buildFixtureAdmission } from "../../../apps/api/test/manual-oauth/admission.js";
 import {
   routeFixtureBackends,
   startOAuthFixture,
@@ -63,6 +64,7 @@ function configure(issuer: string) {
   };
   const apiLogin = { user: "mcp_spike_api", password: key() };
   const oauthLogin = { user: "mcp_spike_oauth", password: key() };
+  const gatewayLogin = { user: "mcp_spike_mcp_gateway", password: key() };
   const oauthDatabase = {
     OAUTH_DATABASE_USER: oauthLogin.user,
     OAUTH_DATABASE_PASSWORD: oauthLogin.password,
@@ -75,6 +77,8 @@ function configure(issuer: string) {
     API_DATABASE_PASSWORD: apiLogin.password,
     WORKER_DATABASE_USER: "mcp_spike_worker",
     WORKER_DATABASE_PASSWORD: key(),
+    MCP_GATEWAY_DATABASE_USER: gatewayLogin.user,
+    MCP_GATEWAY_DATABASE_PASSWORD: gatewayLogin.password,
     ...oauthDatabase,
     OAUTH_ALLOW_PROTOCOL_RESET: "false",
   };
@@ -106,7 +110,7 @@ function configure(issuer: string) {
   Object.assign(process.env, {
     ...database,
     ...redis,
-    ...publicOAuth,
+    DELEGATED_OAUTH_ISSUER: issuer,
     DATABASE_USER: apiLogin.user,
     DATABASE_PASSWORD: apiLogin.password,
     SMTP_HOST: "127.0.0.1",
@@ -123,7 +127,7 @@ function configure(issuer: string) {
     TRUST_PROXY: "false",
     MCP_CONFIG: JSON.stringify({ enabled: false }),
   });
-  return { preparation, oauth, oauthLogin };
+  return { preparation, oauth, oauthLogin, gatewayLogin };
 }
 
 export type CloseHook = (callback: () => unknown) => void;
@@ -186,7 +190,7 @@ export async function startFixture(after: CloseHook, pilot?: PilotFixture) {
   if (!address || typeof address === "string")
     throw new Error("Expected a loopback listener");
   const issuer = pilot?.issuer ?? "https://127.0.0.1:" + String(address.port);
-  const { preparation, oauth, oauthLogin } = configure(issuer);
+  const { preparation, oauth, oauthLogin, gatewayLogin } = configure(issuer);
   Reflect.deleteProperty(process.env, "MCP_SPIKE_PG_PASSWORD");
   try {
     await promisify(execFile)(
@@ -345,16 +349,20 @@ export async function startFixture(after: CloseHook, pilot?: PilotFixture) {
   const resources = [resource, other];
   const issuerProcess = await startOAuthFixture(resources, oauth);
   after(() => issuerProcess.close());
+  const admission = await buildFixtureAdmission(
+    { ...config.database, ...gatewayLogin },
+    oauth.DELEGATED_OAUTH_ACCESS_TOKEN_KEYS,
+    resources,
+  );
+  after(() => admission.close());
   const module = await buildApplicationModule(resources);
   const api = await buildServer(() => Promise.resolve(module));
   after(() => api.close());
-  if (!module.admitResource)
-    throw new Error("Expected the API admission capability in the spike");
   return {
     account,
     api,
     expireAccessTokens,
-    module: { ...module, admitResource: module.admitResource },
+    module: { ...module, admitResource: admission.admit },
     routing: routeFixtureBackends(api.routing, issuerProcess.routing),
     server,
     temporary,

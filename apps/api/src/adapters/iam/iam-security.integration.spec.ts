@@ -107,6 +107,10 @@ describe.skipIf(!enabled)("IAM PostgreSQL/Redis security boundaries", () => {
   const apiLogin = { user: `api_${suffix}`, password: randomUUID() };
   const workerLogin = { user: `worker_${suffix}`, password: randomUUID() };
   const oauthLogin = { user: `oauth_${suffix}`, password: randomUUID() };
+  const gatewayLogin = {
+    user: `mcp_gateway_${suffix}`,
+    password: randomUUID(),
+  };
   const usersCreated: string[] = [];
   const tokens = new NodeSecurityTokensAdapter(),
     hasher = new Argon2PasswordHasherAdapter();
@@ -314,6 +318,7 @@ describe.skipIf(!enabled)("IAM PostgreSQL/Redis security boundaries", () => {
       api: apiLogin,
       worker: workerLogin,
       oauth: oauthLogin,
+      mcpGateway: gatewayLogin,
     });
     url.username = apiLogin.user;
     url.password = apiLogin.password;
@@ -391,7 +396,7 @@ describe.skipIf(!enabled)("IAM PostgreSQL/Redis security boundaries", () => {
         await sql`drop database if exists ${sql.id(testDatabase)}`.execute(
           owner,
         );
-        await sql`drop role if exists ${sql.id(workerLogin.user)}, ${sql.id(apiLogin.user)}, ${sql.id(oauthLogin.user)}`.execute(
+        await sql`drop role if exists ${sql.id(workerLogin.user)}, ${sql.id(apiLogin.user)}, ${sql.id(oauthLogin.user)}, ${sql.id(gatewayLogin.user)}`.execute(
           owner,
         );
       } finally {

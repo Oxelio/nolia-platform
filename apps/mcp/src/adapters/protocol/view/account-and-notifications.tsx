@@ -1,19 +1,18 @@
 import {
-  useCallback,
-  useEffect,
-  useLayoutEffect,
-  useRef,
-  useState,
-} from "react";
-
-import {
   type AccountSummary,
   accountSummary,
   type Preference,
   type PreferenceSnapshot,
   preferenceSnapshot,
   preferenceState,
-} from "#adapters/mcp/mcp-tool-contract";
+} from "@architecture/mcp-execution-contract";
+import {
+  useCallback,
+  useEffect,
+  useLayoutEffect,
+  useRef,
+  useState,
+} from "react";
 
 import type { ViewBridge } from "./host-bridge.js";
 import { messages, viewLanguage } from "./messages.js";

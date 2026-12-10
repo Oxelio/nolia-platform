@@ -33,7 +33,6 @@ export default defineConfig({
   },
   test: {
     environment: "node",
-    globalSetup: ["./mcp-app.build.ts"],
     exclude: ["**/dist/**", "**/node_modules/**"],
     coverage: {
       provider: "v8",
@@ -42,7 +41,6 @@ export default defineConfig({
       allowExternal: true,
       include: [
         "src/**/*.ts",
-        "src/adapters/mcp/view/**/*.tsx",
         "test/manual-oauth/**/*.ts",
         "../../packages/adapters/audit/persistence-kysely/src/**/*.ts",
         "../../packages/adapters/iam/persistence-kysely/src/**/*.ts",

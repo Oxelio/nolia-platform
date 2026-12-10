@@ -120,7 +120,10 @@ jobs:
             assert.ok(fs.existsSync("dist/main.mjs"));
             assert.ok(fs.existsSync("dist/scripts/migrate-up.mjs"));
             const packages = fs.readdirSync("node_modules/.pnpm");
-            assert.ok(!packages.some(name => name.startsWith("oidc-provider@")));
+            assert.ok(!fs.existsSync("dist/mcp-app.html"));
+            for (const prefix of ["oidc-provider@", "@modelcontextprotocol+"]) {
+              assert.ok(!packages.some(name => name.startsWith(prefix)), prefix);
+            }
           '
           docker run --rm --network none architecture-web-oauth:validation --eval '
             const assert = require("node:assert/strict");
@@ -136,7 +139,36 @@ jobs:
             }
           '
 
-      - name: Verify coordinated OAuth runtime and HTTPS ingress recovery
+      - name: Verify trusted Gateway and isolated protocol production images
+        shell: bash
+        run: |
+          docker build --file apps/mcp-gateway/Dockerfile --tag architecture-web-mcp-gateway:validation .
+          docker build --file apps/mcp/Dockerfile --tag architecture-web-mcp:validation .
+          docker run --rm --network none architecture-web-mcp-gateway:validation --eval '
+            const assert = require("node:assert/strict");
+            const fs = require("node:fs");
+            assert.notEqual(process.getuid(), 0);
+            assert.ok(fs.existsSync("dist/main.mjs"));
+            assert.doesNotThrow(() => require.resolve("pg"));
+            const packages = fs.readdirSync("node_modules/.pnpm");
+            for (const prefix of ["@modelcontextprotocol+", "oidc-provider@", "ioredis@", "redis@", "nodemailer@", "@architecture+iam-session-redis@"]) {
+              assert.ok(!packages.some(name => name.startsWith(prefix)), prefix);
+            }
+          '
+          docker run --rm --network none architecture-web-mcp:validation --eval '
+            const assert = require("node:assert/strict");
+            const fs = require("node:fs");
+            assert.notEqual(process.getuid(), 0);
+            assert.ok(fs.existsSync("dist/main.mjs"));
+            assert.ok(fs.existsSync("dist/mcp-app.html"));
+            assert.doesNotThrow(() => require.resolve("@modelcontextprotocol/server"));
+            const packages = fs.readdirSync("node_modules/.pnpm");
+            for (const prefix of ["pg@", "kysely@", "oidc-provider@", "ioredis@", "redis@", "nodemailer@", "@architecture+iam-persistence-", "@architecture+postgres-runtime@", "@architecture+messaging-persistence-"]) {
+              assert.ok(!packages.some(name => name.startsWith(prefix)), prefix);
+            }
+          '
+
+      - name: Verify coordinated OAuth and MCP runtimes and HTTPS ingress recovery
         run: pnpm ci:test:oauth-runtime
 
       - name: Preview release version without publishing

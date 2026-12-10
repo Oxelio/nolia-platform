@@ -8,6 +8,7 @@ import {
 import {
   chmodSync,
   existsSync,
+  mkdirSync,
   mkdtempSync,
   readFileSync,
   rmdirSync,
@@ -28,9 +29,18 @@ const envFile = join(scratch, "empty.env");
 const tlsConfig = join(scratch, "https.conf");
 const certFile = join(scratch, "cert.pem");
 const keyFile = join(scratch, "key.pem");
+const gatewayIdentity = "mcp-gateway-1";
+const protocolIdentity = "mcp-protocol-1";
+const smokeSubnet = "172.30." + randomBytes(1)[0];
+const ingressWebIp = smokeSubnet + ".2";
+const ingressGatewayIp = smokeSubnet + ".3";
+const exchangeGatewayIp = smokeSubnet + ".18";
+const exchangeProtocolIp = smokeSubnet + ".19";
+const gatewayTlsDirectory = join(scratch, "gateway-tls");
+const protocolTlsDirectory = join(scratch, "protocol-tls");
 const env = Object.fromEntries(
   Object.entries(process.env).filter(
-    ([name]) => !/^(?:NOLIA_|DELEGATED_|COMPOSE_|MCP_CONFIG$)/iu.test(name),
+    ([name]) => !/^(?:NOLIA_|DELEGATED_|COMPOSE_|MCP_)/iu.test(name),
   ),
 );
 const composeArgs = [
@@ -63,28 +73,30 @@ function inputKey() {
   return randomBytes(32).toString("base64url");
 }
 
+function openssl(args: string[]) {
+  execFileSync(process.env["OAUTH_SMOKE_OPENSSL"] ?? "openssl", args, {
+    stdio: "ignore",
+  });
+}
+
 function configureTLS() {
-  execFileSync(
-    process.env["OAUTH_SMOKE_OPENSSL"] ?? "openssl",
-    [
-      "req",
-      "-x509",
-      "-newkey",
-      "rsa:2048",
-      "-nodes",
-      "-days",
-      "1",
-      "-subj",
-      "/CN=127.0.0.1",
-      "-addext",
-      "subjectAltName=IP:127.0.0.1",
-      "-keyout",
-      keyFile,
-      "-out",
-      certFile,
-    ],
-    { stdio: "ignore" },
-  );
+  openssl([
+    "req",
+    "-x509",
+    "-newkey",
+    "rsa:2048",
+    "-nodes",
+    "-days",
+    "1",
+    "-subj",
+    "/CN=127.0.0.1",
+    "-addext",
+    "subjectAltName=IP:127.0.0.1",
+    "-keyout",
+    keyFile,
+    "-out",
+    certFile,
+  ]);
   // The disposable listener uses a distinct non-root UID in the Web image.
   chmodSync(keyFile, 0o644);
   writeFileSync(
@@ -121,6 +133,89 @@ function configureTLS() {
       "",
     ].join("\n"),
   );
+}
+
+function makeMcpWorkloadCertificates() {
+  const caCert = join(scratch, "workload-ca.pem");
+  const caKey = join(scratch, "workload-ca-key.pem");
+  openssl([
+    "req",
+    "-new",
+    "-x509",
+    "-newkey",
+    "ec",
+    "-pkeyopt",
+    "ec_paramgen_curve:prime256v1",
+    "-nodes",
+    "-days",
+    "1",
+    "-subj",
+    "/CN=Disposable MCP smoke CA",
+    "-keyout",
+    caKey,
+    "-out",
+    caCert,
+    "-addext",
+    "basicConstraints=critical,CA:TRUE",
+    "-addext",
+    "keyUsage=critical,keyCertSign,cRLSign",
+  ]);
+  for (const [identity, directory] of [
+    [gatewayIdentity, gatewayTlsDirectory],
+    [protocolIdentity, protocolTlsDirectory],
+  ] as const) {
+    mkdirSync(directory);
+    const requestFile = join(scratch, identity + ".csr");
+    const extFile = join(scratch, identity + ".ext");
+    const leafKey = join(directory, "key.pem");
+    writeFileSync(join(directory, "ca.pem"), readFileSync(caCert));
+    openssl([
+      "req",
+      "-new",
+      "-newkey",
+      "ec",
+      "-pkeyopt",
+      "ec_paramgen_curve:prime256v1",
+      "-nodes",
+      "-subj",
+      "/CN=" + identity,
+      "-keyout",
+      leafKey,
+      "-out",
+      requestFile,
+    ]);
+    writeFileSync(
+      extFile,
+      [
+        "basicConstraints=critical,CA:FALSE",
+        "keyUsage=critical,digitalSignature",
+        "extendedKeyUsage=clientAuth,serverAuth",
+        "subjectAltName=DNS:" + identity,
+        "",
+      ].join("\n"),
+    );
+    openssl([
+      "x509",
+      "-req",
+      "-in",
+      requestFile,
+      "-CA",
+      caCert,
+      "-CAkey",
+      caKey,
+      "-set_serial",
+      "0x" + randomBytes(16).toString("hex"),
+      "-days",
+      "1",
+      "-extfile",
+      extFile,
+      "-out",
+      join(directory, "cert.pem"),
+    ]);
+    // The test-only directory is private on the host. A different container
+    // UID needs to read its own bind-mounted disposable leaf key.
+    chmodSync(leafKey, 0o644);
+  }
 }
 
 function probe(
@@ -287,7 +382,11 @@ function browserSession(port: number, issuer: string, ca: Buffer) {
 const redirect = "https://client.example.test/callback";
 const clientId = "runtime-smoke-client";
 const username = "oauthsmoke";
-const scopes = ["notifications.preferences.read", "account.read"] as const;
+const scopes = [
+  "notifications.preferences.read",
+  "account.read",
+  "notifications.preferences.write",
+] as const;
 
 function postgres(statement: string) {
   return dockerValue([
@@ -311,7 +410,7 @@ function postgres(statement: string) {
 
 function seedOAuthClient() {
   const policies = JSON.stringify([
-    { resourceId: "mcp", required: [scopes[0]], optional: [scopes[1]] },
+    { resourceId: "mcp", required: [scopes[0]], optional: scopes.slice(1) },
   ]);
   postgres(`insert into iam_delegated_clients (id, public_id, display_name, redirect_uris, enabled, revision, policies)
     values ('${randomUUID()}', '${clientId}', 'Runtime smoke client', array['${redirect}'], true, 1, '${policies}')`);
@@ -508,7 +607,11 @@ function oauthJourney(port: number, issuer: string, ca: Buffer) {
   function refreshRequest(refresh: string) {
     return token({ grant_type: "refresh_token", refresh_token: refresh });
   }
-  function mcpRequest(access: string) {
+  function mcpRequest(
+    access: string,
+    name = "get_my_account",
+    args?: Record<string, unknown>,
+  ) {
     return probe(port, "/mcp", ca, {
       headers: {
         "content-type": "application/json",
@@ -519,9 +622,18 @@ function oauthJourney(port: number, issuer: string, ca: Buffer) {
         jsonrpc: "2.0",
         id: 1,
         method: "tools/call",
-        params: { name: "get_my_account" },
+        params: { name, ...(args && { arguments: args }) },
       }),
     });
+  }
+  function mcpResult<T>(response: IngressResponse, subject: string) {
+    expectStatus(response, 200, subject);
+    const wire = json<{ result?: { structuredContent?: T } }>(
+      /^data: (\{.*\})$/mu.exec(response.body)?.[1] ?? response.body,
+      subject,
+    );
+    check(wire.result?.structuredContent, `${subject} returned no result`);
+    return wire.result.structuredContent;
   }
   return {
     issueCode,
@@ -551,16 +663,49 @@ function oauthJourney(port: number, issuer: string, ca: Buffer) {
     refreshRequest,
     mcpRequest,
     checkMcp: async (access: string, subject: string) => {
-      const response = expectStatus(await mcpRequest(access), 200, subject);
-      const wire = json<{
-        result?: { structuredContent?: { identifier?: string } };
-      }>(
-        /^data: (\{.*\})$/mu.exec(response.body)?.[1] ?? response.body,
+      const summary = mcpResult<{ identifier?: string }>(
+        await mcpRequest(access),
         subject,
       );
       check(
-        wire.result?.structuredContent?.identifier === username,
+        summary.identifier === username,
         `${subject} did not resolve the token's account`,
+      );
+    },
+    setEmailPreference: async (access: string, enabled: boolean) => {
+      const preference = mcpResult<{ channel?: string; enabled?: boolean }>(
+        await mcpRequest(access, "set_notification_preference", {
+          channel: "email",
+          enabled,
+        }),
+        "Desired notification preference",
+      );
+      check(
+        preference.channel === "email" && preference.enabled === enabled,
+        "MCP did not confirm the requested preference",
+      );
+    },
+    checkPreferences: async (access: string, emailEnabled: boolean) => {
+      const snapshot = mcpResult<{
+        canChange?: boolean;
+        preferences?: { channel: string; enabled: boolean }[];
+      }>(
+        await mcpRequest(access, "get_notification_preferences"),
+        "Read preferences",
+      );
+      check(
+        snapshot.canChange === true &&
+          snapshot.preferences?.length === 3 &&
+          snapshot.preferences.some(
+            ({ channel, enabled }) =>
+              channel === "email" && enabled === emailEnabled,
+          ) &&
+          ["slack", "sms"].every((expected) =>
+            snapshot.preferences?.some(
+              ({ channel, enabled }) => channel === expected && enabled,
+            ),
+          ),
+        "MCP preferences were missing or differed from the confirmed state",
       );
     },
   };
@@ -582,19 +727,144 @@ function environmentNames(service: string) {
   return new Set(names.split(/\r?\n/u));
 }
 
+function checkMcpContainerIsolation() {
+  const gateway = environmentNames("mcp-gateway");
+  const host = environmentNames("mcp");
+  check(
+    gateway.has("MCP_GATEWAY_DATABASE_PASSWORD") &&
+      gateway.has("DELEGATED_OAUTH_ACCESS_TOKEN_KEYS") &&
+      !gateway.has("DELEGATED_OAUTH_CONFIG") &&
+      !gateway.has("PREPARATION_DATABASE_PASSWORD") &&
+      !gateway.has("REDIS_HOST") &&
+      !gateway.has("SMTP_PASSWORD"),
+    "Gateway environment exceeded its credential boundary",
+  );
+  check(
+    host.has("MCP_PROTOCOL_CONFIG") &&
+      [...host].every(
+        (name) =>
+          !/DATABASE|DELEGATED|REDIS|SMTP|TOKEN_KEYS|PREPARATION|MCP_GATEWAY/iu.test(
+            name,
+          ),
+      ),
+    "Protocol runtime received a privileged credential or service setting",
+  );
+  const hostId = container("mcp");
+  const gatewayId = container("mcp-gateway");
+  const networks = JSON.parse(
+    dockerValue([
+      "inspect",
+      "--format",
+      "{{json .NetworkSettings.Networks}}",
+      hostId,
+    ]),
+  ) as Record<string, { NetworkID: string }>;
+  const exchange = networks[project + "_mcp-exchange"];
+  check(
+    Object.keys(networks).length === 1 && exchange,
+    "Protocol runtime joined a network beyond its private exchange",
+  );
+  check(
+    dockerValue([
+      "network",
+      "inspect",
+      "--format",
+      "{{.Internal}}",
+      exchange.NetworkID,
+    ]) === "true",
+    "MCP exchange network permits external routing",
+  );
+  for (const id of [gatewayId, hostId]) {
+    const hardened = dockerValue([
+      "inspect",
+      "--format",
+      "{{.HostConfig.ReadonlyRootfs}}/{{len .HostConfig.PortBindings}}/{{.HostConfig.PidsLimit}}",
+      id,
+    ]);
+    check(
+      hardened === "true/0/128",
+      "MCP container is exposed or missing limits",
+    );
+  }
+  const blocked = [
+    ["postgres", 5432],
+    ["redis", 6379],
+    ["api", 3000],
+    ["oauth", 3001],
+    ["mailpit", 1025],
+  ] as const;
+  const endpoints = blocked.flatMap(([service, port]) => {
+    const ips = dockerValue([
+      "inspect",
+      "--format",
+      "{{range .NetworkSettings.Networks}}{{println .IPAddress}}{{end}}",
+      container(service),
+    ])
+      .split(/\r?\n/u)
+      .filter(Boolean);
+    check(ips.length > 0, "Missing runtime IP on disposable network");
+    return ips.map((ip) => [ip, port] as const);
+  });
+  check(
+    dockerValue([
+      "exec",
+      hostId,
+      "/nodejs/bin/node",
+      "--eval",
+      `const { createConnection } = require("node:net");
+       const endpoints = JSON.parse(process.argv[1]);
+       Promise.all(endpoints.map(([host, port]) => new Promise(resolve => {
+         const socket = createConnection({ host, port }).setTimeout(500);
+         const finish = reachable => { socket.destroy(); resolve(reachable); };
+         socket.once("connect", () => finish(true));
+         socket.once("timeout", () => finish(false));
+         socket.once("error", () => finish(false));
+       }))).then(results => console.log(results.every(value => !value)));`,
+      JSON.stringify([...endpoints, [ingressGatewayIp, 3002]]),
+    ]) === "true",
+    "Protocol runtime could reach a disallowed disposable endpoint",
+  );
+}
+
 async function smoke() {
   configureTLS();
+  makeMcpWorkloadCertificates();
   Object.assign(env, {
     NOLIA_IMAGE_TAG: project,
     NOLIA_PREPARATION_DATABASE_PASSWORD: inputKey(),
     NOLIA_API_DATABASE_PASSWORD: inputKey(),
     NOLIA_OAUTH_DATABASE_PASSWORD: inputKey(),
     NOLIA_WORKER_DATABASE_PASSWORD: inputKey(),
+    NOLIA_MCP_GATEWAY_DATABASE_PASSWORD: inputKey(),
     NOLIA_API_ENCRYPTION_KEY: inputKey(),
     NOLIA_COOKIE_SECURE: "true",
     NOLIA_TRUST_PROXY: "true",
+    NOLIA_MCP_INGRESS_SUBNET: smokeSubnet + ".0/28",
+    NOLIA_MCP_EXCHANGE_SUBNET: smokeSubnet + ".16/28",
+    NOLIA_MCP_WEB_IP: ingressWebIp,
+    NOLIA_MCP_GATEWAY_PUBLIC_IP: ingressGatewayIp,
+    NOLIA_MCP_GATEWAY_PRIVATE_IP: exchangeGatewayIp,
+    NOLIA_MCP_PROTOCOL_PRIVATE_IP: exchangeProtocolIp,
+    NOLIA_MCP_GATEWAY_TLS_DIR: gatewayTlsDirectory,
+    NOLIA_MCP_PROTOCOL_TLS_DIR: protocolTlsDirectory,
+    COMPOSE_PROFILES: "mcp",
   });
-  compose(["build", "api", "oauth", "worker", "web"]);
+  compose(["build", "api", "oauth", "worker", "web", "mcp-gateway", "mcp"]);
+  for (const [image, message] of [
+    ["mcp-gateway", "mcp_gateway.disabled"],
+    ["mcp", "mcp.disabled"],
+  ] as const) {
+    check(
+      dockerValue([
+        "run",
+        "--rm",
+        "--network",
+        "none",
+        `architecture-web-${image}:${project}`,
+      ]) === message,
+      "MCP image did not disable cleanly with empty configuration",
+    );
+  }
   compose(["up", "-d", "--no-build", "--no-deps", "web"]);
 
   const ca = readFileSync(certFile);
@@ -605,12 +875,21 @@ async function smoke() {
   );
   check(Number.isInteger(port) && port > 0, "Missing Web TLS port");
   const issuer = `https://127.0.0.1:${port}`;
-  const trustedProxyAddress = dockerValue([
-    "inspect",
-    "--format",
-    "{{range .NetworkSettings.Networks}}{{.IPAddress}}{{end}}",
-    container("web"),
-  ]);
+  const tls = {
+    caFile: "/run/mcp-tls/ca.pem",
+    certFile: "/run/mcp-tls/cert.pem",
+    keyFile: "/run/mcp-tls/key.pem",
+  };
+  const gatewaySettings = {
+    trustedProxyAddress: ingressWebIp,
+    publicListen: { address: ingressGatewayIp, port: 3002 },
+    privateListen: { address: exchangeGatewayIp, port: 3003 },
+    tls,
+    peer: {
+      identity: protocolIdentity,
+      endpoint: `https://${protocolIdentity}:3004/protocol`,
+    },
+  };
   const { privateKey } = generateKeyPairSync("ec", { namedCurve: "P-256" });
   Object.assign(env, {
     NOLIA_WEB_ORIGIN: issuer,
@@ -634,13 +913,34 @@ async function smoke() {
     MCP_CONFIG: JSON.stringify({
       enabled: true,
       resource: issuer + "/mcp",
-      trustedProxyAddress,
+    }),
+    MCP_GATEWAY_CONFIG: JSON.stringify(gatewaySettings),
+    MCP_PROTOCOL_CONFIG: JSON.stringify({
+      issuer,
+      listen: { address: exchangeProtocolIp, port: 3004 },
+      tls,
+      origins: [
+        {
+          identity: gatewayIdentity,
+          endpoint: `https://${gatewayIdentity}:3003/consume`,
+        },
+      ],
     }),
   });
   await waitForRoute(port, "/", ca);
   console.log("Web serves HTTPS before either HTTP backend starts");
 
-  compose(["up", "-d", "--no-build", "api", "oauth", "worker"]);
+  compose([
+    "up",
+    "-d",
+    "--no-build",
+    "api",
+    "oauth",
+    "worker",
+    "mailpit",
+    "mcp-gateway",
+    "mcp",
+  ]);
   const discovery = "/.well-known/oauth-authorization-server";
   const mcpMetadata = "/.well-known/oauth-protected-resource/mcp";
   const capabilities = "/v1/iam/capabilities";
@@ -659,9 +959,9 @@ async function smoke() {
   const api = environmentNames("api");
   const oauth = environmentNames("oauth");
   check(
-    api.has("DELEGATED_OAUTH_ACCESS_TOKEN_KEYS") &&
+    !api.has("DELEGATED_OAUTH_ACCESS_TOKEN_KEYS") &&
       oauth.has("DELEGATED_OAUTH_ACCESS_TOKEN_KEYS"),
-    "Access-token ring was not shared",
+    "API or OAuth received incorrect access-token key custody",
   );
   check(
     !api.has("DELEGATED_OAUTH_CONFIG") && oauth.has("DELEGATED_OAUTH_CONFIG"),
@@ -677,8 +977,9 @@ async function smoke() {
     !environmentNames("worker").has("DELEGATED_OAUTH_ACCESS_TOKEN_KEYS"),
     "Worker received OAuth keys",
   );
+  checkMcpContainerIsolation();
   console.log(
-    "Discovery, Web consent, local MCP metadata and first-party API share the HTTPS origin",
+    "Discovery, Web consent, Gateway metadata and first-party API share the HTTPS origin",
   );
 
   seedOAuthClient();
@@ -721,21 +1022,72 @@ async function smoke() {
     exchanged.refresh,
     "Refresh with API stopped",
   );
+  await journey.checkPreferences(rotated.access, true);
+  await journey.setEmailPreference(rotated.access, false);
+  await journey.checkPreferences(rotated.access, false);
   await replaceRuntime("api", apiContainer, capabilities);
   console.log(
     "OAuth exchanged the PKCE code and rotated its refresh token while API was stopped",
   );
 
   const oauthContainer = container("oauth");
+  const currentApiContainer = container("api");
+  const gatewayContainer = container("mcp-gateway");
+  const protocolContainer = container("mcp");
   compose(["stop", "oauth"]);
   await waitForRoute(port, discovery, ca, [502, 504]);
   await waitForRoute(port, capabilities, ca);
   await waitForRoute(port, "/", ca);
   await waitForRoute(port, consentPage, ca);
-  await journey.checkMcp(rotated.access, "MCP tools/call with OAuth stopped");
+  compose(["stop", "api", "mcp", "mcp-gateway", "worker"]);
+  await waitForRoute(port, capabilities, ca, [502, 504]);
+  await waitForRoute(port, mcpMetadata, ca, [502, 504]);
+  compose(["rm", "-f", "mcp", "mcp-gateway"]);
+  compose([
+    "up",
+    "--no-deps",
+    "--force-recreate",
+    "--exit-code-from",
+    "migrate",
+    "migrate",
+  ]);
+  compose(["up", "-d", "--no-build", "--no-deps", "mcp-gateway", "mcp"]);
+  check(
+    container("mcp-gateway") !== gatewayContainer &&
+      container("mcp") !== protocolContainer,
+    "MCP pair did not cold-start as independent replacements",
+  );
+  await waitForResponse(
+    () => journey.mcpRequest(rotated.access),
+    "Existing token after cold MCP start with API and OAuth stopped",
+  );
+  await journey.checkMcp(
+    rotated.access,
+    "MCP tools/call with API and OAuth stopped",
+  );
+  await journey.checkPreferences(rotated.access, false);
+  env["MCP_GATEWAY_CONFIG"] = JSON.stringify({
+    ...gatewaySettings,
+    peer: { ...gatewaySettings.peer, identity: "mcp-other-protocol" },
+  });
+  await restartGateway();
+  const wrongPeer = expectStatus(
+    await journey.mcpRequest(rotated.access),
+    503,
+    "Gateway verification of a peer with a different certificate SAN",
+  );
+  check(
+    !wrongPeer.headers["www-authenticate"],
+    "Peer failure returned an OAuth challenge",
+  );
+  env["MCP_GATEWAY_CONFIG"] = JSON.stringify(gatewaySettings);
+  await restartGateway();
+  await journey.checkPreferences(rotated.access, false);
+  await replaceRuntime("api", currentApiContainer, capabilities);
   await replaceRuntime("oauth", oauthContainer, discovery);
+  compose(["up", "-d", "--no-build", "--no-deps", "worker"]);
   console.log(
-    "MCP tools/call admitted the existing credential while OAuth was stopped",
+    "Recreated MCP runtimes admitted the existing credential while API and OAuth were both stopped",
   );
 
   compose(["stop", "redis"]);
@@ -811,6 +1163,12 @@ async function smoke() {
       `Web recovered ${service} after an independent container replacement`,
     );
   }
+
+  async function restartGateway() {
+    const original = container("mcp-gateway");
+    compose(["stop", "mcp-gateway"]);
+    await replaceRuntime("mcp-gateway", original, mcpMetadata);
+  }
 }
 
 test("coordinated runtime images recover independently behind Web HTTPS", async () => {
@@ -822,8 +1180,28 @@ test("coordinated runtime images recover independently behind Web HTTPS", async 
         compose(["down", "--volumes", "--remove-orphans"]);
       }
     } finally {
-      for (const path of [override, envFile, tlsConfig, certFile, keyFile]) {
+      for (const path of [
+        override,
+        envFile,
+        tlsConfig,
+        certFile,
+        keyFile,
+        join(scratch, "workload-ca.pem"),
+        join(scratch, "workload-ca-key.pem"),
+        ...[gatewayIdentity, protocolIdentity].flatMap((identity) => [
+          join(scratch, identity + ".csr"),
+          join(scratch, identity + ".ext"),
+        ]),
+      ]) {
         rmSync(path, { force: true });
+      }
+      for (const directory of [gatewayTlsDirectory, protocolTlsDirectory]) {
+        for (const filename of ["key.pem", "cert.pem", "ca.pem"]) {
+          rmSync(join(directory, filename), { force: true });
+        }
+        if (existsSync(directory)) {
+          rmdirSync(directory);
+        }
       }
       rmdirSync(scratch);
     }

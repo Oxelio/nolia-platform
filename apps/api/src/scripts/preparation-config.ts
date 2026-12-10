@@ -35,7 +35,12 @@ export function loadRuntimeLogins(env: NodeJS.ProcessEnv = process.env) {
     password: z.string().min(1),
   });
   const result = z
-    .object({ api: credential, worker: credential, oauth: credential })
+    .object({
+      api: credential,
+      worker: credential,
+      oauth: credential,
+      mcpGateway: credential,
+    })
     .safeParse({
       api: {
         user: env["API_DATABASE_USER"],
@@ -48,6 +53,10 @@ export function loadRuntimeLogins(env: NodeJS.ProcessEnv = process.env) {
       oauth: {
         user: env["OAUTH_DATABASE_USER"],
         password: env["OAUTH_DATABASE_PASSWORD"],
+      },
+      mcpGateway: {
+        user: env["MCP_GATEWAY_DATABASE_USER"],
+        password: env["MCP_GATEWAY_DATABASE_PASSWORD"],
       },
     });
   if (!result.success) {

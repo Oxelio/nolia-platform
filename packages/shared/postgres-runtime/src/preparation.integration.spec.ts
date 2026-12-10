@@ -7,6 +7,7 @@ import {
 import {
   type IamDatabase,
   KyselyAccountRecipientReader,
+  KyselyAccountSummaryReader,
   KyselyDeliveryEligibilityReader,
   KyselyPublishedConfigurationReader,
 } from "@architecture/iam-persistence-kysely";
@@ -15,6 +16,10 @@ import {
   KyselyOutboxWriterAdapter,
   type MessagingDatabase,
 } from "@architecture/messaging-persistence-kysely";
+import {
+  KyselyNotificationPreferenceRepositoryAdapter,
+  type NotificationDatabase,
+} from "@architecture/notifications-persistence-kysely";
 import { Kysely, PostgresDialect, sql } from "kysely";
 import { Pool } from "pg";
 import { expect, it } from "vitest";
@@ -52,7 +57,11 @@ it.skipIf(!integrationUrl)(
       password: `a\u0301\u00a0'\\\u00ad\u200b${randomUUID()}`,
     };
     const oauth = { user: `oauth_${suffix}`, password: randomUUID() };
-    const logins = { api, worker, oauth };
+    const mcpGateway = {
+      user: `mcp_gateway_${suffix}`,
+      password: randomUUID(),
+    };
+    const logins = { api, worker, oauth, mcpGateway };
     const admin = createPostgresDatabase({
       connectionString: adminUrl.href,
       max: 1,
@@ -81,6 +90,7 @@ it.skipIf(!integrationUrl)(
     const apiDb = runtime(api);
     const workerDb = runtime(worker);
     const oauthDb = runtime(oauth);
+    const gatewayDb = runtime(mcpGateway);
     try {
       await sql`create database ${sql.id(database)}`.execute(admin);
       await expect(
@@ -90,19 +100,21 @@ it.skipIf(!integrationUrl)(
       const passwordStatements = ownerStatements.filter((statement) =>
         /alter role .* password /i.test(statement),
       );
-      expect(passwordStatements).toHaveLength(3);
+      expect(passwordStatements).toHaveLength(4);
       expect(
         passwordStatements.every(
           (statement) =>
             statement.includes("SCRAM-SHA-256$") &&
             !statement.includes(api.password) &&
             !statement.includes(oauth.password) &&
+            !statement.includes(mcpGateway.password) &&
             !statement.includes(worker.password.slice(-36)),
         ),
       ).toBe(true);
       await verifyRuntimeDatabase(apiDb, "api", api.user);
       await verifyRuntimeDatabase(workerDb, "worker", worker.user);
       await verifyRuntimeDatabase(oauthDb, "oauth", oauth.user);
+      await verifyRuntimeDatabase(gatewayDb, "mcpGateway", mcpGateway.user);
       await sql`alter role ${sql.id(worker.user)} createrole`.execute(owner);
       await expect(
         assertRuntimeRolesProvisionable(owner, logins),
@@ -152,6 +164,7 @@ it.skipIf(!integrationUrl)(
       }
       claim.message.markPublished();
       expect(await consumer.finalize(claim)).toBe(true);
+      await verifyGatewayQueries(owner, gatewayDb);
 
       const workerIam = workerDb.$pickTables<keyof IamDatabase>();
       const recipient = randomUUID();
@@ -329,11 +342,12 @@ it.skipIf(!integrationUrl)(
         apiDb.destroy(),
         workerDb.destroy(),
         oauthDb.destroy(),
+        gatewayDb.destroy(),
         owner.destroy(),
       ]);
       try {
         await sql`drop database if exists ${sql.id(database)}`.execute(admin);
-        await sql`drop role if exists ${sql.id(worker.user)}, ${sql.id(api.user)}, ${sql.id(oauth.user)}`.execute(
+        await sql`drop role if exists ${sql.id(worker.user)}, ${sql.id(api.user)}, ${sql.id(oauth.user)}, ${sql.id(mcpGateway.user)}`.execute(
           admin,
         );
       } finally {
@@ -343,3 +357,120 @@ it.skipIf(!integrationUrl)(
   },
   30_000,
 );
+
+async function verifyGatewayQueries(
+  owner: Kysely<RuntimeDatabase>,
+  gateway: Kysely<RuntimeDatabase>,
+) {
+  const accountId = randomUUID();
+  const createdAt = new Date("2026-01-02T03:04:05.000Z");
+  await owner
+    .insertInto("iam_users")
+    .values({
+      id: accountId,
+      role: "user",
+      status: "active",
+      session_version: 0,
+      created_at: createdAt,
+      updated_at: createdAt,
+    })
+    .execute();
+  const reader = new KyselyAccountSummaryReader(
+    gateway.$pickTables<keyof IamDatabase>(),
+  );
+  await expect(reader.findAccountSummary(accountId)).resolves.toEqual({
+    createdAt,
+  });
+  await owner
+    .insertInto("iam_login_identities")
+    .values([
+      {
+        id: randomUUID(),
+        user_id: accountId,
+        kind: "username",
+        normalized_value: "fixture.username",
+        verification_status: "not_required",
+        verified_at: null,
+        created_at: createdAt,
+        updated_at: createdAt,
+      },
+      {
+        id: randomUUID(),
+        user_id: accountId,
+        kind: "email",
+        normalized_value: "fixture@example.test",
+        verification_status: "pending",
+        verified_at: null,
+        created_at: createdAt,
+        updated_at: createdAt,
+      },
+    ])
+    .execute();
+  await expect(reader.findAccountSummary(accountId)).resolves.toEqual({
+    username: "fixture.username",
+    emailVerified: false,
+    createdAt,
+  });
+  await expect(reader.findAccountSummary(randomUUID())).resolves.toBeNull();
+
+  const preference = {
+    user_id: accountId,
+    channel: "email" as const,
+    enabled: false,
+    updated_at: createdAt,
+  };
+  await gateway
+    .insertInto("notification_preferences")
+    .values(preference)
+    .execute();
+  const preferences = new KyselyNotificationPreferenceRepositoryAdapter(
+    gateway.$pickTables<keyof NotificationDatabase>(),
+  );
+  const stored = await preferences.find(accountId, "email");
+  if (!stored) {
+    throw new Error("Missing notification preference fixture");
+  }
+  expect(stored.update(true)).toBe(true);
+  await preferences.save(stored);
+  await expect(preferences.listForRecipient(accountId)).resolves.toMatchObject([
+    { enabled: true },
+  ]);
+
+  const writer = new KyselyOutboxWriterAdapter(
+    gateway.$pickTables<keyof MessagingDatabase>(),
+  );
+  const eventId = randomUUID();
+  await writer.append([
+    {
+      eventId,
+      topic: "fixture.gateway",
+      version: 1,
+      aggregateId: accountId,
+      occurredAt: createdAt,
+      payload: {},
+      context: {},
+    },
+  ]);
+  await expect(
+    owner
+      .selectFrom("messaging_outbox")
+      .select("topic")
+      .where("id", "=", eventId)
+      .executeTakeFirst(),
+  ).resolves.toEqual({ topic: "fixture.gateway" });
+
+  for (const statement of [
+    sql`select role from iam_users where id = ${accountId}`,
+    sql`select password_hash from iam_password_authenticators`,
+    sql`update iam_users set status = 'active' where id = ${accountId}`,
+    sql`select payload from iam_oauth_artifacts`,
+    sql`select payload from messaging_outbox where id = ${eventId}`,
+    sql`update messaging_outbox set status = 'processing' where id = ${eventId}`,
+    sql`delete from audit_events where subject_id = ${accountId}`,
+    sql`create table public.forbidden_by_gateway (id integer)`,
+  ]) {
+    await expect(statement.execute(gateway)).rejects.toMatchObject({
+      code: "42501",
+    });
+  }
+}
