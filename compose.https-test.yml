@@ -1,0 +1,35 @@
+services:
+  caddy:
+    image: caddy:2.11.9-alpine
+    profiles:
+      - tunnel
+    restart: unless-stopped
+    depends_on:
+      - web
+    volumes:
+      - ./Caddyfile:/etc/caddy/Caddyfile:ro
+      - caddy-data:/data
+      - caddy-config:/config
+    networks:
+      tunnel-ingress:
+        aliases:
+          - nolia-web.internal
+      caddy-web:
+
+  web:
+    networks: !override
+      default:
+      mcp-ingress:
+        ipv4_address: ${NOLIA_MCP_WEB_IP:-172.31.254.2}
+      caddy-web:
+
+    ports: !override
+      - "127.0.0.1:${NOLIA_WEB_PORT:-5173}:8080"
+
+volumes:
+  caddy-data:
+  caddy-config:
+
+networks:
+  caddy-web:
+    internal: true

@@ -1,0 +1,30 @@
+
+{
+    auto_https disable_redirects
+    skip_install_trust
+
+    servers {
+        protocols h1 h2
+    }
+}
+
+nolia-web.internal {
+    tls internal
+
+    handle /__tls-test {
+        respond "Nolia HTTPS test OK" 200
+    }
+
+    @frontend {
+        method GET HEAD
+        path / /assets/* /favicon.ico /favicon.svg /vite.svg
+    }
+
+    handle @frontend {
+        reverse_proxy web:8080
+    }
+
+    handle {
+        respond "Not available during HTTPS qualification" 403
+    }
+}
