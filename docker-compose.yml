@@ -17,6 +17,17 @@ x-mcp-runtime: &mcp-runtime
   tmpfs: ["/tmp:size=16m,mode=1777,noexec,nosuid,nodev"]
 
 services:
+  cloudflared:
+    image: cloudflare/cloudflared:2026.12.0
+    profiles:
+      - tunnel
+    restart: unless-stopped
+    command: tunnel --no-autoupdate run
+    environment:
+      TUNNEL_TOKEN: ${CLOUDFLARE_TUNNEL_TOKEN:-}
+    networks:
+      - tunnel-ingress
+
   postgres:
     image: postgres:18.4-alpine3.24
     restart: unless-stopped
@@ -227,6 +238,9 @@ services:
       default:
       mcp-ingress:
         ipv4_address: ${NOLIA_MCP_WEB_IP:-172.31.254.2}
+      tunnel-ingress:
+        aliases:
+          - nolia-web.internal
     ports:
       - "${NOLIA_WEB_PORT:-5173}:8080"
 
@@ -241,11 +255,15 @@ volumes:
   redis-data:
 
 networks:
+  tunnel-ingress:
+    driver: bridge
+
   mcp-ingress:
     internal: true
     ipam:
       config:
         - subnet: ${NOLIA_MCP_INGRESS_SUBNET:-172.31.254.0/28}
+
   mcp-exchange:
     internal: true
     driver_opts:
@@ -253,5 +271,6 @@ networks:
     ipam:
       config:
         - subnet: ${NOLIA_MCP_EXCHANGE_SUBNET:-172.31.253.0/28}
+
   mcp-database:
     internal: true
