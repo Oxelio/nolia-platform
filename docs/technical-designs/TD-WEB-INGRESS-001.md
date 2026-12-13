@@ -2,7 +2,7 @@
 
 **Identifier:** TD-WEB-INGRESS-001
 
-**Artifact status:** In preparation — focused feasibility findings open
+**Artifact status:** In preparation — operational design refined; feasibility findings unresolved
 
 **Content status:** Proposed Target (implements an Accepted structural scope;
 not effective Current Truth)
@@ -94,6 +94,41 @@ actual image/Compose qualification); do not run privileged or fall back
 to root. Support HTTP/1.1 and HTTP/2 inbound initially; do not enable HTTP/3
 or TLS early data for this scope. No public ACME or public hostnames.
 
+### Compose composition and mode selection
+
+Use a base Compose model for the standard local stack and explicit,
+small, additive overrides for HTTPS and private remote access. The
+private override builds on the HTTPS override, not on the plaintext
+configuration. Keep one Web service and one shared routing configuration;
+do not introduce a second Caddy service or duplicate the whole stack.
+The connector and tunnel network belong exclusively to the private
+override, not to the base model. Selecting the private override is the
+explicit opt-in; a redundant tunnel profile is not needed. Keep the
+existing independent MCP profile.
+
+| Composition | Intended use |
+| --- | --- |
+| Base only | Existing local development and CI default |
+| Base + HTTPS override | Local secure mode |
+| Base + HTTPS + private override | Controlled private remote mode |
+
+Use descriptive filenames consistent with repository conventions; the
+exact names are local implementation choices. Do not retain the
+experimental compose.https-test.yml as another supported mode.
+The resolved private model must be rejected if its required HTTPS
+settings are absent or inconsistent. Explicitly replace or remove port
+mappings rather than accidentally append another listener. Compose
+interpolates values before merging files, so required remote-only
+configuration belongs in the opt-in override; the base model must
+remain usable without remote secrets. See
+[Compose merge rules](https://docs.docker.com/reference/compose-file/merge/)
+and [interpolation](https://docs.docker.com/reference/compose-file/interpolation/).
+Use the same Compose project identity and selected file set throughout
+a given environment's lifecycle. A mode switch must explicitly stop
+the previous connector before changing the configuration; selecting a
+different file set is not proof that an old container stopped.
+Do not render secret-bearing configuration into terminal logs or CI.
+
 Keep the existing single origin semantics. In HTTPS mode align Web origin,
 OAuth issuer/resource configuration when enabled, secure cookies, email
 landing URLs, frontend relative API routes and trusted proxy settings.
@@ -118,6 +153,33 @@ revocation-check bypass. Qualify Windows/browser trust, leaf renewal across
 restart/recreation, backup/recovery and CA replacement/removal. Do not
 reuse this CA for MCP workload identity.
 
+### Configuration and persisted state
+
+Treat the externally visible Web origin as an operator-selected value
+for the whole environment. The internal listener and published host
+port are deployment details, not alternate application origins.
+Use existing NOLIA_WEB_ORIGIN semantics for email URLs and the browser
+API origin; derive related settings consistently rather than maintain
+independent host strings. Preserve existing explicit issuer and MCP
+configuration requirements. Do not regenerate credentials or enable
+delegated authorization as a side effect of selecting HTTPS.
+
+Keep the default local Web port 5173 and reserve a configurable
+loopback host port for local TLS (8443 is the documented example).
+The private origin has no required host publication. Its hostname is
+operator configuration, not a hardcoded product domain. Reject
+incoherent origin/listener/port selections.
+
+The Web CA data volume is a durable environment asset, unlike
+disposable fixture certificates. Keep it across rebuilds and restarts;
+use a distinct Compose project and storage for fixtures. Do not
+implicitly adopt the experimental CA volume or automatically install
+trust on the host. A clean target CA is the default for this pilot;
+only a separately planned transfer of existing CA storage may retain
+that identity. Root replacement requires an explicit trust migration,
+and ordinary leaf renewal does not. The root private key must never be
+exported for client trust. See [Caddy automatic HTTPS](https://caddyserver.com/docs/automatic-https).
+
 ## 3. Network and forwarding contract
 
 Keep the existing fixed Web identity on mcp-ingress and all current
@@ -138,9 +200,26 @@ necessary dependency networks. Use the actual fixed IP on each ingress
 network; no trust of arbitrary private ranges. Check IPAM collisions and
 Docker network selection. In secure mode remove direct host publication
 of API and avoid bypassing the trusted ingress. In default local mode
-preserve justified loopback tooling; audit PostgreSQL, Redis, SMTP,
-Mailpit and API port users before removal. Do not remove diagnostic
-capabilities simply because the ports are not referenced in Compose.
+preserve justified loopback tooling. The repository getting-started
+guide documents API/Swagger at port 3000, Mailpit at 8025 and a hybrid
+development workflow with Docker PostgreSQL, Redis and Mailpit plus
+host application processes. The frontend source also defaults to the
+host API for non-container development. Therefore retain these local
+development contracts; do not remove ports merely because the Web
+container does not consume them through the host.
+
+| Published port (default) | Base mode | Secure modes |
+| --- | --- | --- |
+| Web 5173 | Loopback HTTP | Replace with loopback HTTPS for local secure mode; no publication required for remote mode |
+| API 3000 | Keep loopback for documented tooling | Remove direct host publication |
+| PostgreSQL 5432, Redis 6379 | Keep loopback for hybrid development | Keep existing loopback operator tooling, not reachable through tunnel |
+| SMTP 1025, Mailpit 8025 | Keep loopback | Keep existing loopback operator tooling, not reachable through tunnel |
+| OAuth, MCP Gateway, MCP Protocol, Worker | No published ports | No published ports |
+
+This is a local development topology, not a production hosting design.
+Further removal of operator ports requires demonstrated lack of use or
+an explicit change to the development contract. Keep the connector
+off all backend and persistence networks.
 
 Caddy must overwrite forwarding metadata from trusted local context:
 actual TLS scheme, preserved canonical Host (including port), and actual
@@ -364,14 +443,38 @@ not revert a confirmed business effect. Document separate operator
 actions for removing the experimental Caddy volumes and root trust.
 Synchronize current-state owners only with integrated effect.
 
+### Rollout allocation
+
+Separate repository integration from local operator changes. The
+repository change delivers the replacement configuration and documents
+its supported modes; it must not contact the personal Cloudflare account
+or modify device trust automatically. First establish a coherent
+local-only candidate, then qualify the secure mode, then conduct the
+separately controlled private-access pilot. Preserve the previous
+release and required configuration for rollback. Remove experimental
+source files when their replacement is integrated; retire external
+routes, experimental volumes and client trust only as explicit
+operator actions after confirming the corresponding dependencies.
+Changing the Compose project identity or removing volumes is not an
+acceptable default migration mechanism.
+
+Update the existing getting-started and backend runtime operations
+guides with the new modes, keep local Swagger and hybrid development
+instructions accurate, and adapt the existing OAuth runtime smoke
+fixture to the new TLS configuration. Keep CI independent of the
+private tunnel account and its credentials.
+
 ## 10. Validation allocation
 
 Use [testing](../development/testing.md) and the existing candidate-bound
-CI. Required pre-Readiness feasibility is deliberately small (F1–F3
-below), using isolated upstream counters and synthetic credentials;
-do not implement a duplicate full-stack prototype. Record pinned image
-digest, Caddy/Go versions, adapted config, raw sanitized test evidence and
-PASS/FAIL/NOT RUN. A changed image must requalify material differences.
+CI. The maintainer discontinued the independent feasibility spike.
+This does not waive F1–F3, establish equivalence or authorize a different
+execution path for the discontinued experiment. The design-level
+findings remain open until sufficient authorized evidence exists.
+Ordinary candidate regression, review and operational evidence remain
+required when the Work is eligible for those activities. Record exact
+image/version information and evidence limitations; a changed image
+requires reassessment of material differences.
 
 | Boundary | Candidate evidence |
 | --- | --- |
@@ -400,10 +503,15 @@ F1–F3 are unresolved design feasibility, not passed validation.
 Ordinary route, full-stack, operational and remote policy checks belong
 to candidate implementation/review/validation, with fail-closed gates.
 The prior dual-proxy test and source inspection cannot close F1–F3.
-This environment has no Docker or Caddy executable, so no pinned
-runtime probe was performed here. The next preparation activity is a
-focused synthetic experiment for these findings, with no production
-implementation, external access or business state.
+The independent Codex spike was discontinued at the maintainer's
+request after a product security restriction prevented its execution.
+No alternative spike is commissioned. No pinned runtime evidence was
+obtained; F1–F3 remain NOT RUN. The operational design in sections 2,
+3, 8 and 9 can be refined independently, but this does not remove the
+pre-Readiness conditions. Maintain the accepted structural scope and
+return to its owner if the necessary evidence cannot be established.
+Do not move design blockers into downstream validation merely to
+advance the Work State.
 
 After findings are resolved, reconcile the superseded ingress-specific
 technical directions in TD-MCP-RUNTIME-001 and TD-HTTP-LOG-REDACTION-001.
