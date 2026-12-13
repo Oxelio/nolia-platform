@@ -2,7 +2,7 @@
 
 **Identifier:** TD-WEB-INGRESS-001
 
-**Artifact status:** In preparation — D17–D20 accepted; image eligibility and renewed Readiness pending
+**Artifact status:** In preparation — image eligibility blocked; distribution decision required
 
 **Content status:** Proposed Target (implements an Accepted structural scope;
 not effective Current Truth)
@@ -721,15 +721,55 @@ satisfied by this plan; Work #302 remains separate.
 
 ### Image eligibility (D20)
 
-The failed candidate used Caddy 2.11.9 with Go 1.27.3. The Developer
-reported later Go net/http security fixes and an unchanged rolling
-image index. Assess applicable upstream advisories, actual image
-identity and compiled toolchain before renewed Readiness; identify a
-maintained eligible standard distribution. See
-[Go release history](https://go.dev/doc/devel/release). No prior image
-approval is inferred. If no eligible artifact is available, retain the
-current runtime and return to the owning decision rather than waive
-applicable fixes or introduce a custom build.
+Assessment on 2026-12-13 (documentary/source evidence, not a new
+runtime test):
+
+- The [failed Task #306 candidate](https://github.com/Oxelio/nolia-platform/issues/306#issuecomment-7675002148)
+  identifies Caddy 2.11.9, Go 1.27.3 and the official image index
+  `sha256:003a97808e781aa9f7e75cc2f43d34d461099031faf5e20faefb9f61126836f0`.
+- The upstream [latest release](https://github.com/caddyserver/caddy/releases/tag/v2.11.9)
+  is still 2.11.9 (2026-11-05). The official
+  [image definition](https://github.com/caddyserver/caddy-docker/blob/d322e6686bbce5622d98a04c84fadd43b5eb8c58/2.11/alpine/Dockerfile)
+  installs the checksummed precompiled release binary, rather than
+  compiling Caddy using a current Go toolchain. The current
+  [Docker Official Images manifest](https://github.com/docker-library/official-images/blob/master/library/caddy)
+  maps the Linux stable tags to that same packaging commit.
+  Updating the Alpine base or changing among those tags does not,
+  by itself, replace Go's compiled standard library.
+- Go's [release history](https://go.dev/doc/devel/release#go1.27.0)
+  records security releases 1.27.4 (2026-11-10) and 1.27.5
+  (2026-12-08). The [Go advisory GO-2026-6859](https://pkg.go.dev/vuln/GO-2026-6859)
+  (CVE-2026-97054) covers HTTP/1 server availability and body-limit
+  handling in the tested Go version. The selected design uses
+  HTTP/1 and Caddy's
+  [request body limiter](https://github.com/caddyserver/caddy/blob/v2.11.9/modules/caddyhttp/requestbody/requestbody.go),
+  which uses the affected standard-library API. This is a material
+  applicability concern; exact exploitability of Nolia is not
+  established. No safe exclusion is demonstrated. Other December
+  fixes concern JSON, MIME and HTTP processing; their detailed
+  reachability depends on the actual binary and configuration.
+- No current registry digest or replacement binary has been
+  independently obtained in this preparation activity. The official
+  manifest/source and the Developer's artifact evidence do not
+  establish a patched eligible Linux artifact. A fully current image
+  and dependency advisory assessment remains necessary.
+
+Disposition: **BLOCKED** for the selected official prebuilt artifact
+policy. Do not select the previous Go 1.27.3 candidate, assume a tag
+refresh is a toolchain fix, or weaken D20. Go 1.27.5 is the current
+patched release of the 1.27 line as of this assessment, not a
+permanent minimum version or proof of complete image eligibility.
+
+The [upstream-supported source-build approach](https://caddyserver.com/docs/build)
+provides a potential alternative: build unmodified standard Caddy
+from a pinned upstream release with a maintained patched Go toolchain.
+This changes artifact provenance and project build responsibility;
+it does not require a plugin, fork, source patch or second proxy.
+It is not the selected or authorized distribution strategy under
+the current ADR. Return to Architecture Design for explicit
+maintainer disposition of the alternative or retain the official
+artifact policy and wait for an eligible artifact. Do not initiate
+a build or resume implementation merely from this assessment.
 
 The prior dual-proxy test and source inspection cannot establish runtime
 equivalence. The independent spike remains discontinued; no substitute
