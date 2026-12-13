@@ -2,7 +2,7 @@
 
 **Identifier:** TD-WEB-INGRESS-001
 
-**Artifact status:** In preparation — D24–D25 accepted; renewed Readiness pending
+**Artifact status:** Prepared for implementation — D24–D25 accepted; candidate qualification pending
 
 **Content status:** Proposed Target (implements an Accepted structural scope;
 not effective Current Truth)
@@ -863,7 +863,7 @@ Apply D3 and section 8, including effective private access restrictions,
 trusted TLS, synthetic qualification and authorized operator actions.
 No default active connector, public exposure, broader enrollment,
 production use or deployed real-account MCP access under this
-exception. Document the restriction and tracked residual risk in
+exception. Document the restriction and both tracked residual risks in
 developer/operator instructions and effective architecture at integration.
 
 [Work #309](https://github.com/Oxelio/nolia-platform/issues/309) owns
@@ -873,7 +873,7 @@ production becomes necessary, return to Architecture Design for a
 separately accepted decision on delaying production or building
 unmodified standard Caddy. #309 is not a prerequisite to qualified
 private development activation. No vulnerability-specific reproduction
-is required to establish that the known advisory remains tracked.
+is required to establish that the two known advisories remain tracked.
 Preserve ordinary candidate validation and existing repository quality
 requirements. Source integration and publication remain separate from
 actual deployment and activation authority.
