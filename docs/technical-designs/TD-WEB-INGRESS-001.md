@@ -2,7 +2,7 @@
 
 **Identifier:** TD-WEB-INGRESS-001
 
-**Artifact status:** Prepared for implementation — D23 accepted; candidate qualification pending
+**Artifact status:** In preparation — D24–D25 accepted; renewed Readiness pending
 
 **Content status:** Proposed Target (implements an Accepted structural scope;
 not effective Current Truth)
@@ -15,7 +15,7 @@ not effective Current Truth)
 
 [Work #304](https://github.com/Oxelio/nolia-platform/issues/304) —
 Architecture Change / Complex. [ADR-0017](../architecture/decisions/0017-single-web-ingress-and-private-access.md)
-owns accepted D1–D23 and rationale. Resolve owners through the
+owns accepted D1–D25 and rationale. Resolve owners through the
 [Project Method Profile](../project/project-method-profile.md); follow the
 adopted Method `703051af50189a70399d82c82ca0f2b17c35f998`.
 Main baseline `d0745554ece752d31d6dee09db88730d57c64a07`; experiment
@@ -255,7 +255,7 @@ actual TLS scheme, preserved canonical Host (including port), and actual
 last-hop address. Do not trust client-supplied Forwarded/X-Forwarded-*
 or X-Real-IP. Preserve approved Origin and protocol-relevant end-to-end
 field semantics, including multiplicity where required, except explicit
-trusted-generated fields and the D23 MCP Cookie exclusion. No
+trusted-generated fields and the D23–D24 MCP field contract. No
 Cloudflare client-IP or IAM identity is inferred from arbitrary headers;
 WARP private transport does not establish a trusted HTTP forwarder.
 
@@ -364,8 +364,8 @@ server-only controls passed focused checks, not overall qualification.
 requires coalescing Cookie for generic application or HTTP/1.1 delivery.
 
 Under accepted D23, retain both listener protocols. On the exact
-MCP resource and protected-resource metadata routes, remove Cookie
-from the request before forwarding to Gateway. Gateway ignores any
+MCP resource and protected-resource metadata routes, remove ordinary
+Cookie headers before forwarding to Gateway (trailers follow D24). Gateway ignores any
 received Cookie without parsing or selecting it and removes Cookie
 alone from its singleton set. Cookie confers no MCP authority and
 must not enter the private protocol request or diagnostics.
@@ -384,6 +384,44 @@ API/OAuth session/consent behavior is preserved. Use both supported
 client protocols and the existing candidate test infrastructure.
 The previous F1 failure remains a failure of its prior contract,
 not a PASS on D23.
+
+### Separate initial-header and trailer authority (D24)
+
+The [D23 candidate evidence](https://github.com/Oxelio/nolia-platform/issues/306#issuecomment-7678010010)
+recorded scoped PASS for ordinary Cookie exclusion, retained API/OAuth
+cookies and Gateway credential/projection checks, but F1 FAIL on the
+previous Web exclusion contract: an HTTP/1.1 Cookie trailer reached
+the isolated upstream. The corresponding HTTP/2 fixture delivered
+no trailer. Native reverse-proxy header filtering is not a universal
+trailer filter. See
+[RFC 9110 section 6.5](https://www.rfc-editor.org/rfc/rfc9110.html#section-6.5).
+
+Retain ordinary-header Cookie removal on both exact MCP routes.
+Standard intermediaries may discard or transport trailers without
+promoting them into initial headers. Do not promise that arbitrary
+trailer bytes never reach the Gateway transport. No trailer value may
+provide credentials, routing, protocol binding, private projection,
+persistence or diagnostics. On supported MCP POST, after complete
+bounded reception and before trusted exchange/invocation or dispatch,
+reject a nonempty trailer section actually received with a sanitized
+protocol rejection, without admission, challenge or denial fact.
+Preserve existing initial-header checks and trust/readiness/method/
+content/body/error precedence, generic framing and resource limits,
+original deadline and capacity. Otherwise valid bounded unknown-length
+bodies without trailers remain supported. Public metadata remains
+non-dispatching and independent of body collection; it must not
+derive authority from or reflect trailers. No extra metadata buffering
+stage merely to detect irrelevant trailers. API/OAuth behavior remains
+unchanged.
+
+Ordinary candidate evidence must demonstrate complete bounded reception,
+no trailer-derived authority or private propagation, rejection at the
+receiving boundary when trailers are present on a supported POST,
+confidential diagnostics and unchanged supported header/body behavior.
+Do not infer original trailer multiplicity after legitimate intermediary
+discard or demand identical rejection status for unsupported trailer
+representations. Retain AC-14/15 and the earlier F1 regression checks.
+The three prior F1 failures are not passes on this revised contract.
 
 Under D9, qualify the actual selected image/configuration in normal
 candidate implementation and independent review/validation. Retain the
@@ -455,8 +493,9 @@ Architecture Design; do not merely increase limits.
 Keep trust, singleton and readiness/overload precedence of the
 current HTTP adapter. Reserve bounded reception capacity before
 reading a supported request; release only once its reception work
-has actually settled. A complete valid bounded body and binding
-must exist before transferring to a trusted exchange. Check remaining
+has actually settled. A complete valid bounded body and binding,
+including the D24 received-trailer disposition, must exist before
+transferring to a trusted exchange. Check remaining
 budget, readiness, cancellation and exchange availability at the
 transition. Transfer accounting without a gap or duplicate ownership;
 when unavailable return the existing sanitized temporary failure.
@@ -761,7 +800,7 @@ satisfied by this plan; Work #302 remains separate.
 
 | Finding | Design disposition | Execution evidence |
 | --- | --- | --- |
-| F1 — HTTP forwarding and singleton protection | D17–D18/D23: routed guard, independent application checks, bounded server-only exception and MCP Cookie exclusion; section 5 | FAIL on prior global and Cookie contracts; D23 candidate NOT RUN |
+| F1 — HTTP forwarding and singleton protection | D17–D18/D23–D24: routed guard, independent receiving checks, bounded server-only exception, ordinary Cookie exclusion and trailer authority; section 5 | Three prior contract FAIL results retained; D24 candidate NOT RUN |
 | F2 — Full bounded reception and no replay | Selected finite proxy buffering and bounded existing Gateway reception stage with independent accounting; section 6 | NOT RUN |
 | F3 — Confidential diagnostics | D19: native safe access projection and separate runtime policy; no universal native-operation access record; section 7 | NOT RUN |
 | Local HTTPS tooling | Selected Compose interactive development and local-only HTTPS Swagger; section 3 | NOT RUN |
@@ -801,11 +840,12 @@ runtime test):
   establish a patched eligible Linux artifact. A fully current image
   and dependency advisory assessment remains necessary.
 
-### Accepted disposition under revised D21–D22
+### Accepted disposition under revised D21–D22 and D25
 
 The pre-amendment official artifact policy was BLOCKED. The maintainer
 has accepted a temporary exception limited to the exact official Caddy
-2.11.9 image index and Go 1.27.3 advisory recorded above, for loopback
+2.11.9 image index and the two separately accepted advisories
+GO-2026-6859 and GO-2026-7051, for loopback
 development, disposable synthetic CI/validation and the intended
 owner-only private WARP/Access development environment. The
 [scope correction](https://github.com/Oxelio/nolia-platform/issues/304#issuecomment-7675524196)
@@ -841,7 +881,8 @@ actual deployment and activation authority.
 ### Renewed preparation — advisory triage and evidence boundary
 
 Documentary triage on 2026-12-13 confirms the upstream release remains
-Caddy 2.11.9. The accepted exception is GO-2026-6859 only. The Go team
+Caddy 2.11.9. The initial exception was GO-2026-6859 only; D25 separately
+extends it to GO-2026-7051 as recorded below. The Go team
 [November security announcement](https://www.openwall.com/lists/oss-security/2026/11/10/28)
 also identifies toolchain/build-input fixes; the selected official
 precompiled distribution does not compile untrusted Go sources in
@@ -857,22 +898,47 @@ constraints narrow potential applicability; they do not prove that
 every affected code path is absent from the actual image. No additional
 advisory is accepted by implication.
 
+### Candidate artifact assessment and D25 risk acceptance
+
+The [D23 implementation evidence](https://github.com/Oxelio/nolia-platform/issues/306#issuecomment-7678010010)
+identifies the same pinned official Caddy 2.11.9 image index, Go 1.27.3,
+x/net v0.60.0, CertMagic v0.25.6 and Alpine 3.24.4. The Developer
+queried OSV against 149 Go inventory entries and 20 Alpine source
+package versions. The reported separate
+[GO-2026-7051 / CVE-2026-97044](https://pkg.go.dev/vuln/GO-2026-7051)
+availability issue has source reachability in the TLS path; the
+reported fixed x/net version is v0.64.0. No measured exploitability
+or verified mitigation is established. The other version-match
+dispositions in that evidence remain conditional on the assessed
+configuration and require independent Security Review.
+
+The [human acceptance relay](https://github.com/Oxelio/nolia-platform/issues/304#issuecomment-7678357101)
+records D25 as a separate temporary risk acceptance for GO-2026-7051
+on this artifact, in exactly the D21–D22 bounded development scope.
+GO-2026-6859 remains separately accepted. Preserve actual private
+isolation, trust, resource bounds, normal recovery and all applicable
+reviews. These controls do not establish remediation or guarantee
+availability. No production or public use, blanket waiver or custom
+compilation. #309 tracks both findings for remediation before production.
+Reassess if artifact, advisories or exposure change.
+
 The Developer must identify the actual pinned runtime and assess
 applicable Caddy, Go, dependency and base-image advisories as part of
 ordinary candidate implementation and independent Security Review.
 Record applicability and outstanding material findings, without
 vulnerability-specific reproduction. The #309 record carries production
-remediation of the specifically accepted residual risk, not all unknown
+remediation of the two specifically accepted residual risks, not all unknown
 security findings. Other material unresolved security findings stop
 qualified integration/private activation and return to the proper
 owner if a new risk disposition is required. No additional build
 strategy or architecture decision is delegated to the Developer.
 
 The execution scope and evidence destinations are now selected.
-Both prior F1 failures remain historical. The latest candidate has
-focused passing Authorization, reception and Web diagnostics checks;
-D23 candidate F1 and complete F2/F3 and actual private development
-qualification remain outstanding.
+All three prior F1 failures remain historical. The latest candidate has
+scoped passing ordinary D23 headers, Authorization, Gateway reception
+and Web diagnostics checks. D24 candidate F1, complete F2/F3,
+independent reviews and actual private development qualification remain
+outstanding.
 Readiness determines permission to implement, not eligibility for
 unqualified external activation.
 

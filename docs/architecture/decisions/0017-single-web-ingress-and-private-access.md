@@ -67,7 +67,7 @@ recorded on 2026-12-13. This is an AI relay of the maintainer's statement.
   Use narrowly scoped private hostname routing, client enrollment and
   effective Access/network restrictions. Remove remote HTTP after HTTPS
   qualification. Do not commit credentials.
-- D4 (qualified by D23): Gateway remains authoritative for singleton/protocol rejection
+- D4 (qualified by D23–D24): Gateway remains authoritative for singleton/protocol rejection
   before admission. Caddy owns safe forwarding and generic HTTP
   protection. Prefer Gateway-only rejection where preservation of original
   field multiplicity and pre-admission results is proven; retain an ingress
@@ -182,7 +182,7 @@ only for the bounded development scope.
 
 - D21: Temporarily permit the identified official Caddy 2.11.9 image
   with compiled Go 1.27.3 and the assessed outstanding advisory
-  GO-2026-6859 for loopback development, disposable synthetic
+  GO-2026-6859 (extended only by D25) for loopback development, disposable synthetic
   CI/validation and the intended owner-only private WARP/Access
   development environment under D3. The known residual risk alone
   does not block this private development scope. The Technical Design
@@ -226,7 +226,8 @@ preserving its original field count is unnecessary for that boundary.
 
 - D23: Retain HTTP/1.1 and HTTP/2 over TLS and apply field-specific
   protocol semantics. On the exact MCP resource and protected-resource
-  metadata routes, Web removes Cookie before forwarding. Gateway treats
+  metadata routes, Web removes ordinary Cookie headers before forwarding
+  (trailer handling is qualified by D24). Gateway treats
   any Cookie received as irrelevant and excludes Cookie alone from
   its singleton set. No Cookie parsing, credential selection,
   authentication, private protocol propagation or logging at the MCP
@@ -242,9 +243,51 @@ not SF-MCP-001 AC-14/15 or any other functional requirement.
 [RFC 9113 section 8.2.3](https://www.rfc-editor.org/rfc/rfc9113.html#section-8.2.3)
 requires Cookie coalescing for HTTP/2 delivery to a generic application
 or HTTP/1.1. No custom parser or additional proxy is selected.
-Both previous F1 failures remain historical evidence; qualify the
-actual revised candidate under D9/D11. D21–D22 and the private
-development/production allocation remain unchanged.
+The previous F1 failures remain historical evidence; qualify the
+actual revised candidate under D9/D11. The private development/production
+allocation in D21–D22 remains unchanged.
+
+### Accepted trailer and artifact risk amendment — D24–D25
+
+The maintainer accepted both dispositions in the
+[human acceptance relay](https://github.com/Oxelio/nolia-platform/issues/304#issuecomment-7678357101).
+[Task #306 evidence](https://github.com/Oxelio/nolia-platform/issues/306#issuecomment-7678010010)
+recorded the third F1 failure and a separate availability risk.
+
+- D24: Retain D23 ordinary-header Cookie exclusion, but distinguish
+  initial headers from trailers. Standard Web transport may discard
+  or transport trailers without promotion to initial headers.
+  Gateway must not use trailer values for credentials, routing,
+  protocol binding, private projection, persistence or diagnostics.
+  For supported MCP POST, reject any nonempty trailer section actually
+  received after complete bounded reception and before trusted exchange,
+  invocation or dispatch, with a sanitized protocol rejection.
+  Preserve existing initial-header checks, rejection precedence,
+  generic framing/resource limits, deadline and capacity. Accept
+  otherwise valid bounded unknown-length bodies without trailers.
+  Public metadata remains independent of body collection and never
+  derives authority from or reflects trailers. No reconstruction of
+  discarded fields or identical rejection status guarantee for unsupported
+  trailer-bearing representations. No extra parser, proxy or runtime.
+  Preserve API/OAuth behavior and SF-MCP-001 AC-14/15.
+- D25: Extend D21 only to the separately assessed
+  GO-2026-7051 / CVE-2026-97044 availability risk in the same pinned
+  official Caddy artifact (x/net v0.60.0). Both GO-2026-6859 and
+  GO-2026-7051 are temporarily accepted for the bounded development
+  scope under D21–D22. No verified mitigation or measured exploitability
+  is asserted. Preserve effective private isolation, TLS trust, resource
+  limits, recovery and independent Security Review. Reassess upon
+  artifact, advisory or exposure change. No blanket waiver, public
+  or production use, or custom build. #309 owns tracking and remediation
+  of both risks before production.
+
+D24 qualifies the D23 Web exclusion contract, not the approved
+functional behavior. See
+[RFC 9110 section 6.5](https://www.rfc-editor.org/rfc/rfc9110.html#section-6.5).
+D25 changes only the explicitly accepted risk scope. All three prior
+F1 failures remain historical evidence. D9/D11, actual candidate
+qualification and private-development activation in #304 remain
+applicable.
 
 If standard Caddy cannot satisfy a material guarantee without
 disproportionate workarounds, return to Architecture Design. Nginx-only with

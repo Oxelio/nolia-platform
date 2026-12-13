@@ -56,10 +56,14 @@ It preserves the approved protocol rejection, private workload isolation,
 request-bound invocation, resource and cancellation/no-replay guarantees
 of this Work. The selected target separates bounded public reception
 from trusted exchange/invocation accounting in the existing Gateway.
-Under ADR-0017 D23, the replacement excludes Cookie from the MCP
-upstream request and treats any received Cookie as irrelevant at Gateway;
-Cookie alone is excluded from the singleton set. The replacement design
-owns this scoped change to section 3 below. Authorization, other
+Under ADR-0017 D23–D24, the replacement excludes ordinary Cookie
+headers from the MCP upstream request and treats any received Cookie
+as irrelevant at Gateway; Cookie alone is excluded from the singleton
+set. Trailers never supply authority or private projection. A nonempty
+trailer section actually received on supported MCP POST is rejected
+after complete bounded reception and before trusted exchange/invocation
+or dispatch. Public metadata remains independent of body collection.
+The replacement design owns these scoped changes to section 3 below. Authorization, other
 applicable singleton fields, approved protocol/admission/Audit behavior,
 trusted ingress and resource limits remain protected. API/OAuth cookies
 are unaffected. The earlier qualified Nginx-specific implementation remains historical
