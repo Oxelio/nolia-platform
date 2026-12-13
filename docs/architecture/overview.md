@@ -118,10 +118,13 @@ consistency limits and the
 The [OAuth runtime](../../apps/oauth/src/oauth-runtime.ts) hosts the existing
 Fastify and `oidc-provider` integration under the public issuer origin. Web
 renders the consent page and follows the validated first-party sign-in
-continuation. [Nginx](../../apps/web/nginx.conf) routes discovery, authorization,
-token and consent-decision requests to OAuth. Web routes first-party IAM to
-API, and MCP requests and protected-resource metadata to the Gateway. The API,
-OAuth and Gateway consume the same MCP protected-resource descriptor.
+continuation. [Caddy](../../apps/web/Caddyfile) serves HTTPS and routes
+discovery, authorization, token and consent-decision requests to OAuth,
+first-party IAM to API, and the two exact MCP paths to Gateway. API and OAuth
+use a dedicated Web ingress network and Gateway retains its separate ingress
+and workload mTLS boundaries. The opt-in Cloudflare connector shares only
+the tunnel ingress network. The API, OAuth and Gateway consume the same MCP
+protected-resource descriptor.
 
 OAuth and Gateway share access-token keys and the dedicated access-token table.
 The OAuth runtime holds the private protocol keys and accesses private

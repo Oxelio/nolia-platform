@@ -38,7 +38,6 @@ export function fixtureEnvironment() {
     SECURITY_ENCRYPTION_KEY: "disposable-manual-fixture-key-never-reuse",
     WEB_ORIGIN: issuer,
     COOKIE_SECURE: "true",
-    TRUST_PROXY: "false",
     DELEGATED_OAUTH_ISSUER: issuer,
     DELEGATED_OAUTH_ACCESS_TOKEN_KEYS: JSON.stringify([key()]),
     DELEGATED_OAUTH_CONFIG: JSON.stringify({

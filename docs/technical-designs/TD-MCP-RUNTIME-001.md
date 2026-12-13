@@ -600,8 +600,9 @@ delivery time through proxy buffering or slow external networks.
 Nginx inactivity timers do not implement a total deadline. Qualify
 proxy disconnect propagation and final response accounting. Preserve
 native early-parser confidentiality, including duplicate header values
-in potential error logs. Reuse apps/web/test/nginx-log-confidentiality.sh
-for pinned-image and DNS replacement coverage.
+in potential error logs. That original evidence used the
+[Nginx image fixture](https://github.com/Oxelio/nolia-platform/blob/d0745554ece752d31d6dee09db88730d57c64a07/apps/web/test/nginx-log-confidentiality.sh).
+The [Web ingress design](TD-WEB-INGRESS-001.md) owns the Caddy replacement checks.
 
 A configured disabled Gateway must not register active MCP resource
 routes or require OAuth/workload secrets solely for a disabled feature.

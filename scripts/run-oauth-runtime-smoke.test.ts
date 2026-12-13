@@ -1,4 +1,4 @@
-import { execFileSync } from "node:child_process";
+import { execFileSync, spawnSync } from "node:child_process";
 import {
   createHash,
   generateKeyPairSync,
@@ -17,7 +17,7 @@ import {
 } from "node:fs";
 import type { IncomingHttpHeaders, OutgoingHttpHeaders } from "node:http";
 import { request } from "node:https";
-import { createConnection } from "node:net";
+import { createConnection, createServer } from "node:net";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { test } from "node:test";
@@ -27,12 +27,9 @@ const project = "oauth-smoke-" + randomBytes(6).toString("hex");
 const scratch = mkdtempSync(join(tmpdir(), project + "-"));
 const override = join(scratch, "compose.yml");
 const envFile = join(scratch, "empty.env");
-const tlsConfig = join(scratch, "https.conf");
-const certFile = join(scratch, "cert.pem");
-const keyFile = join(scratch, "key.pem");
 const gatewayIdentity = "mcp-gateway-1";
 const protocolIdentity = "mcp-protocol-1";
-const smokeSubnet = "172.30." + randomBytes(1)[0];
+const smokeSubnet = "10.240." + randomBytes(1)[0];
 const ingressWebIp = smokeSubnet + ".2";
 const ingressGatewayIp = smokeSubnet + ".3";
 const exchangeGatewayIp = smokeSubnet + ".18";
@@ -44,7 +41,6 @@ const workloadCaKey = join(scratch, "workload-ca-key.pem");
 const developmentPorts = [
   ["postgres", [5432]],
   ["redis", [6379]],
-  ["api", [3000]],
   ["mailpit", [1025, 8025]],
 ] as const;
 const env = Object.fromEntries(
@@ -88,42 +84,7 @@ function openssl(args: string[]) {
   });
 }
 
-function configureTLS() {
-  openssl([
-    "req",
-    "-x509",
-    "-newkey",
-    "rsa:2048",
-    "-nodes",
-    "-days",
-    "1",
-    "-subj",
-    "/CN=127.0.0.1",
-    "-addext",
-    "subjectAltName=IP:127.0.0.1",
-    "-keyout",
-    keyFile,
-    "-out",
-    certFile,
-  ]);
-  // The disposable listener uses a distinct non-root UID in the Web image.
-  chmodSync(keyFile, 0o644);
-  writeFileSync(
-    tlsConfig,
-    [
-      "listen 8443 ssl;",
-      "ssl_certificate /etc/nginx/oauth-smoke/cert.pem;",
-      "ssl_certificate_key /etc/nginx/oauth-smoke/key.pem;",
-      "",
-    ].join("\n"),
-  );
-  const volume = (source: string, target: string) =>
-    JSON.stringify({
-      type: "bind",
-      source,
-      target,
-      read_only: true,
-    });
+function configureCompose() {
   writeFileSync(envFile, "");
   writeFileSync(
     override,
@@ -136,15 +97,49 @@ function configureTLS() {
       ]),
       "  mcp:",
       '    extra_hosts: ["fixture-host-gateway:host-gateway"]',
-      "  web:",
-      '    ports: !override ["127.0.0.1::8443"]',
-      "    volumes:",
-      "      - " + volume(tlsConfig, "/etc/nginx/tls.d/oauth-smoke.conf"),
-      "      - " + volume(certFile, "/etc/nginx/oauth-smoke/cert.pem"),
-      "      - " + volume(keyFile, "/etc/nginx/oauth-smoke/key.pem"),
       "",
     ].join("\n"),
   );
+}
+
+function availableWebPort() {
+  return new Promise<number>((resolve, reject) => {
+    const listener = createServer();
+    listener.once("error", reject);
+    listener.listen(0, "127.0.0.1", () => {
+      const address = listener.address();
+      listener.close((error) => {
+        if (error || !address || typeof address === "string") {
+          reject(error ?? new Error("Missing local fixture port"));
+          return;
+        }
+        resolve(address.port);
+      });
+    });
+  });
+}
+
+async function webTrustRoot() {
+  const deadline = performance.now() + 15_000;
+  while (performance.now() < deadline) {
+    try {
+      return execFileSync(
+        "docker",
+        [
+          ...composeArgs,
+          "exec",
+          "-T",
+          "web",
+          "cat",
+          "/data/caddy/pki/authorities/local/root.crt",
+        ],
+        { env, stdio: ["ignore", "pipe", "pipe"] },
+      );
+    } catch {
+      await delay(250);
+    }
+  }
+  throw new Error("Web CA did not become available");
 }
 
 function makeMcpWorkloadCertificates() {
@@ -236,7 +231,12 @@ function probe(
   port: number,
   path: string,
   ca: Buffer,
-  payload?: { readonly headers?: OutgoingHttpHeaders; readonly body?: string },
+  payload?: {
+    readonly headers?: OutgoingHttpHeaders;
+    readonly body?: string;
+    readonly chunked?: boolean;
+    readonly trailers?: Record<string, string>;
+  },
 ) {
   return new Promise<{
     status: number;
@@ -246,11 +246,12 @@ function probe(
     const pending = request(
       {
         host: "127.0.0.1",
+        servername: "localhost",
         port,
         path,
         ca,
         method: payload?.body !== undefined ? "POST" : "GET",
-        headers: payload?.headers,
+        headers: { host: `localhost:${port}`, ...payload?.headers },
         timeout: 9_000,
       },
       (response) => {
@@ -273,7 +274,15 @@ function probe(
       pending.destroy(new Error("Ingress probe timed out")),
     );
     pending.once("error", reject);
-    pending.end(payload?.body);
+    if (payload?.chunked && payload.body !== undefined) {
+      pending.write(payload.body);
+      if (payload.trailers) {
+        pending.addTrailers(payload.trailers);
+      }
+      pending.end();
+    } else {
+      pending.end(payload?.body);
+    }
   });
 }
 
@@ -640,6 +649,65 @@ function oauthJourney(port: number, issuer: string, ca: Buffer) {
       }),
     });
   }
+  async function checkMcpReception(access: string) {
+    const marker = "SYNTHETIC_MCP_TRAILER_304";
+    const payload = {
+      headers: {
+        "content-type": "application/json",
+        accept: "application/json, text/event-stream",
+        authorization: `Bearer ${access}`,
+        cookie: `session=${marker}`,
+      },
+      body: JSON.stringify({
+        jsonrpc: "2.0",
+        id: 1,
+        method: "tools/call",
+        params: { name: "get_my_account" },
+      }),
+      chunked: true,
+    };
+    const ordinary = await probe(port, "/mcp", ca, payload);
+    check(
+      mcpResult<{ identifier?: string }>(ordinary, "Chunked MCP body")
+        .identifier === username,
+      "MCP did not admit the original bearer on a trailer-free chunked request",
+    );
+    const trailed = expectStatus(
+      await probe(port, "/mcp", ca, {
+        ...payload,
+        headers: { ...payload.headers, trailer: "Cookie" },
+        trailers: { Cookie: `session=${marker}` },
+      }),
+      400,
+      "HTTP/1.1 Cookie trailer received by Gateway",
+    );
+    const rejection = json<{
+      id?: unknown;
+      error?: { code?: number; message?: string };
+    }>(trailed.body, "MCP trailer rejection");
+    check(
+      !trailed.headers["www-authenticate"] &&
+        rejection.id === null &&
+        rejection.error?.code === -32600 &&
+        rejection.error.message === "Invalid MCP request" &&
+        !trailed.body.includes(marker),
+      "MCP trailer rejection differed from the sanitized protocol outcome",
+    );
+    for (const service of ["web", "mcp-gateway", "mcp"]) {
+      const { stdout, stderr, status } = spawnSync(
+        "docker",
+        ["logs", container(service)],
+        { env, encoding: "utf8", timeout: 8_000 },
+      );
+      check(
+        status === 0 && !stdout.includes(marker) && !stderr.includes(marker),
+        `A trailer marker reached ${service} diagnostics`,
+      );
+    }
+    console.log(
+      "MCP admitted a trailer-free chunked request and safely rejected a received Cookie trailer",
+    );
+  }
   function mcpResult<T>(response: IngressResponse, subject: string) {
     expectStatus(response, 200, subject);
     const wire = json<{ result?: { structuredContent?: T } }>(
@@ -676,6 +744,7 @@ function oauthJourney(port: number, issuer: string, ca: Buffer) {
     },
     refreshRequest,
     mcpRequest,
+    checkMcpReception,
     checkMcp: async (access: string, subject: string) => {
       const summary = mcpResult<{ identifier?: string }>(
         await mcpRequest(access),
@@ -948,7 +1017,7 @@ async function checkMcpAppBudget(port: number, ca: Buffer) {
 }
 
 async function smoke() {
-  configureTLS();
+  configureCompose();
   makeMcpWorkloadCertificates();
   Object.assign(env, {
     NOLIA_IMAGE_TAG: project,
@@ -958,8 +1027,8 @@ async function smoke() {
     NOLIA_WORKER_DATABASE_PASSWORD: inputKey(),
     NOLIA_MCP_GATEWAY_DATABASE_PASSWORD: inputKey(),
     NOLIA_API_ENCRYPTION_KEY: inputKey(),
-    NOLIA_COOKIE_SECURE: "true",
-    NOLIA_TRUST_PROXY: "true",
+    NOLIA_WEB_INGRESS_SUBNET: smokeSubnet + ".32/28",
+    NOLIA_WEB_ADDRESS: smokeSubnet + ".34",
     NOLIA_MCP_INGRESS_SUBNET: smokeSubnet + ".0/28",
     NOLIA_MCP_EXCHANGE_SUBNET: smokeSubnet + ".16/28",
     NOLIA_MCP_WEB_IP: ingressWebIp,
@@ -986,16 +1055,14 @@ async function smoke() {
       "MCP image did not disable cleanly with empty configuration",
     );
   }
+  const port = await availableWebPort();
+  const issuer = `https://localhost:${port}`;
+  Object.assign(env, {
+    NOLIA_WEB_PORT: String(port),
+    NOLIA_WEB_ORIGIN: issuer,
+  });
   compose(["up", "-d", "--no-build", "--no-deps", "web"]);
-
-  const ca = readFileSync(certFile);
-  const port = Number(
-    dockerValue([...composeArgs, "port", "web", "8443"])
-      .split(":")
-      .at(-1),
-  );
-  check(Number.isInteger(port) && port > 0, "Missing Web TLS port");
-  const issuer = `https://127.0.0.1:${port}`;
+  const ca = await webTrustRoot();
   const tls = {
     caFile: "/run/mcp-tls/ca.pem",
     certFile: "/run/mcp-tls/cert.pem",
@@ -1013,7 +1080,6 @@ async function smoke() {
   };
   const { privateKey } = generateKeyPairSync("ec", { namedCurve: "P-256" });
   Object.assign(env, {
-    NOLIA_WEB_ORIGIN: issuer,
     DELEGATED_OAUTH_ISSUER: issuer,
     DELEGATED_OAUTH_ACCESS_TOKEN_KEYS: JSON.stringify([inputKey()]),
     DELEGATED_OAUTH_CONFIG: JSON.stringify({
@@ -1186,6 +1252,7 @@ async function smoke() {
     rotated.access,
     "MCP tools/call with API and OAuth stopped",
   );
+  await journey.checkMcpReception(rotated.access);
   await journey.checkPreferences(rotated.access, false);
   env["MCP_GATEWAY_CONFIG"] = JSON.stringify({
     ...gatewaySettings,
@@ -1327,9 +1394,6 @@ test("coordinated runtime images recover independently behind Web HTTPS", async 
       for (const path of [
         override,
         envFile,
-        tlsConfig,
-        certFile,
-        keyFile,
         workloadCa,
         workloadCaKey,
         ...[gatewayIdentity, protocolIdentity].flatMap((identity) => [

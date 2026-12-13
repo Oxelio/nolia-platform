@@ -72,10 +72,10 @@ dedicated mechanism supplies it.
 ## Security and privacy
 
 - The cookie **MUST** remain `httpOnly`.
-- Cross-site production HTTPS uses `COOKIE_SECURE=true` for
+- The HTTPS Compose stack sets `COOKIE_SECURE=true` for
   `SameSite=None; Secure`.
-- Enable `TRUST_PROXY=true` only behind a trusted proxy because `request.ip`
-  affects collected metadata.
+- `TRUSTED_WEB_ADDRESS` identifies the exact Web peer. Trusted forwarding
+  determines `request.ip` and affects collected session metadata.
 - IP and client data are sensitive. Longer retention, geolocation, or broader
   exposure requires product and compliance decisions.
 
