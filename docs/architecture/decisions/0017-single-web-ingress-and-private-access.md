@@ -170,6 +170,42 @@ contract. No runtime is qualified by this amendment alone. D9 and D11
 remain applicable; no custom build, second proxy or unapproved relaxation
 is selected. SF-MCP-001 AC-14/15 remain unchanged.
 
+### Accepted development eligibility amendment — D21–D22
+
+The maintainer accepted revised D21–D22 on 2026-12-13 in the
+[human acceptance relay](https://github.com/Oxelio/nolia-platform/issues/304#issuecomment-7675417704).
+This supersedes the earlier unaccepted source-build proposal. D20/D11
+are amended only for this bounded development scope.
+
+- D21: Temporarily permit the identified official Caddy 2.11.9 image
+  with compiled Go 1.27.3 and the assessed outstanding advisory
+  GO-2026-6859 for isolated loopback development and disposable
+  synthetic CI/validation without real data or credentials. The
+  Technical Design records the exact artifact identity and constraints.
+  Reassess upon artifact, advisory or exposure changes. No blanket
+  security waiver, custom compilation or change to other mandatory
+  repository checks. Preserve HTTPS-only ingress, F1–F3, approved
+  behavior, isolation and applicable independent reviews. No external
+  access, including private tunnel activation, under this exception.
+  Source integration and source releases are distinct from deployment;
+  local-development-only integration remains subject to sufficient
+  evidence and separate merge authority.
+- D22: Transfer deployment artifact eligibility, remediation and actual
+  private remote operational qualification to
+  [Work #309](https://github.com/Oxelio/nolia-platform/issues/309).
+  Work #304 retains local configuration, topology and lifecycle
+  validation with isolated fixtures. External access and production
+  deployment remain no-go until applicable #309 qualification and
+  separate activation authority. Prefer an eligible official image;
+  any standard-source build requires separate structural acceptance.
+  No general release-policy amendment or autonomous deployment.
+
+D1–D19 remain applicable. The exception does not qualify the failed
+candidate or authorize unassessed advisories. Record the active
+restriction in effective architecture and operator instructions when
+integrating the replacement; remove it only after qualified remediation.
+Coordinate #309 with #284 and #302 without duplicating their ownership.
+
 If standard Caddy cannot satisfy a material guarantee without
 disproportionate workarounds, return to Architecture Design. Nginx-only with
 managed TLS remains the alternative, not a second supported runtime.

@@ -2,7 +2,7 @@
 
 **Identifier:** TD-WEB-INGRESS-001
 
-**Artifact status:** In preparation — image eligibility blocked; distribution decision required
+**Artifact status:** In preparation — D21–D22 accepted; local-only eligibility and renewed Readiness to assess
 
 **Content status:** Proposed Target (implements an Accepted structural scope;
 not effective Current Truth)
@@ -15,7 +15,7 @@ not effective Current Truth)
 
 [Work #304](https://github.com/Oxelio/nolia-platform/issues/304) —
 Architecture Change / Complex. [ADR-0017](../architecture/decisions/0017-single-web-ingress-and-private-access.md)
-owns accepted D1–D20 and rationale. Resolve owners through the
+owns accepted D1–D22 and rationale. Resolve owners through the
 [Project Method Profile](../project/project-method-profile.md); follow the
 adopted Method `703051af50189a70399d82c82ca0f2b17c35f998`.
 Main baseline `d0745554ece752d31d6dee09db88730d57c64a07`; experiment
@@ -560,13 +560,14 @@ and [private hostname routing](https://developers.cloudflare.com/cloudflare-one/
 The Cloudflare SNI selector alone does not cover arbitrary non-TLS ports;
 origin listener/network restriction is mandatory. Remove remote TCP 8080
 after HTTPS is qualified and verify there is no alternate route to it.
-Capture actual policy and effective positive/negative evidence using
-synthetic data, including WARP off, unauthorized identity, wrong port/SNI,
-untrusted CA, stopped connector and no direct backend reachability.
-If denial evidence is unavailable, retain the pilot's restricted,
-non-activation status. No real accounts, public ingress or hosted-client
-qualification here. External changes require an authorized operator
-action, not merely a repository commit.
+D22 transfers actual remote policy and effective isolation evidence to
+Work #309; the preceding requirements define the intended later
+qualification, not authority to connect now. Under D21 keep all actual
+external access disabled, including the private pilot. Work #304 must
+validate configuration, topology and connector lifecycle with isolated
+fixtures and no live tunnel token. No real accounts, public ingress or
+hosted-client qualification here. External changes require separate
+operator authority after applicable #309 qualification.
 
 ## 9. Migration and compatibility
 
@@ -587,9 +588,10 @@ during qualification.
 
 Mandatory HTTPS and certificate storage are intentional
 operational compatibility changes. Stop the old connector before
-switching topology, validate the target with tunnel off, validate private
-access only with synthetic data, remove obsolete remote access and
-retire obsolete CA trust after confirming the new trust chain. No
+switching topology, validate the target with tunnel off, and validate
+private configuration/lifecycle only in isolated fixtures. Actual private
+access qualification and associated operator route/trust changes belong
+to #309 under D22. No
 unscoped docker compose down -v. Rollback: stop/disconnect tunnel,
 restore a coherent prior image/configuration and compatible origin/keys;
 restore only necessary operator routes/trust after authorization. Do
@@ -667,8 +669,9 @@ Separate repository integration from local operator changes. The
 repository change delivers the replacement configuration and documents
 its supported modes; it must not contact the personal Cloudflare account
 or modify device trust automatically. First establish a coherent
-local HTTPS candidate, then conduct the separately controlled
-private-access pilot after its prerequisites are satisfied. Preserve the previous
+local HTTPS candidate and isolated private configuration fixtures.
+Actual private-access qualification belongs to #309; do not activate
+remote access under the D21 exception. Preserve the previous
 release and required configuration for rollback. Remove experimental
 source files when their replacement is integrated; retire external
 routes, experimental volumes and client trust only as explicit
@@ -703,7 +706,7 @@ requires reassessment of material differences.
 | Diagnostics | Existing synthetic canary suite adapted to actual image and all sinks, strict safe-field schema and useful failure diagnostics |
 | Coordinated behavior | pnpm ci:test:oauth-runtime (adapt the TLS fixture, preserve all journeys), pnpm ci:test:integration as applicable, Gateway and MCP suites, Web/API/OAuth regressions, canonical issuer/cookies/email confirmation |
 | Compose / PKI | Default HTTPS startup without tunnel credentials, no plaintext listener or redirect, secure cookies, no direct API publication, invalid origin/tunnel configuration fails closed, local/private TLS trust, restart/recreation, unchanged data and workload identities |
-| Cloudflare | Authorized synthetic access and actual negative network/policy/teardown checks; sanitized operator evidence |
+| Private connectivity | Local configuration, topology and lifecycle with isolated synthetic fixtures; actual remote access/policy/teardown evidence transferred to #309, no live tunnel activation |
 | Integration | Independent Code, Architecture, Functional Compliance and Security/Operational reviews; repository validation and current-state documentation synchronization |
 
 Verify documentation links, formatting and git diff --check per project
@@ -754,22 +757,38 @@ runtime test):
   establish a patched eligible Linux artifact. A fully current image
   and dependency advisory assessment remains necessary.
 
-Disposition: **BLOCKED** for the selected official prebuilt artifact
-policy. Do not select the previous Go 1.27.3 candidate, assume a tag
-refresh is a toolchain fix, or weaken D20. Go 1.27.5 is the current
-patched release of the 1.27 line as of this assessment, not a
-permanent minimum version or proof of complete image eligibility.
+### Accepted disposition under D21–D22
 
-The [upstream-supported source-build approach](https://caddyserver.com/docs/build)
-provides a potential alternative: build unmodified standard Caddy
-from a pinned upstream release with a maintained patched Go toolchain.
-This changes artifact provenance and project build responsibility;
-it does not require a plugin, fork, source patch or second proxy.
-It is not the selected or authorized distribution strategy under
-the current ADR. Return to Architecture Design for explicit
-maintainer disposition of the alternative or retain the official
-artifact policy and wait for an eligible artifact. Do not initiate
-a build or resume implementation merely from this assessment.
+The pre-amendment official artifact policy was BLOCKED. The maintainer
+has now accepted a temporary exception limited to the exact official
+Caddy 2.11.9 image index and Go 1.27.3 advisory recorded above. It is
+eligible only for isolated loopback development and disposable
+synthetic CI/validation without real data or credentials, subject to
+assessment of other applicable findings. Reassess upon changes in
+artifact, advisories or exposure. Pin the version and digest; verify
+actual build metadata for the candidate. Do not treat other known or
+new findings as accepted by this exception. No general production
+eligibility has been established. No custom build is authorized.
+
+Retain local HTTPS and all mandatory F1–F3 candidate evidence, CI and
+independent reviews. Keep cloudflared inactive against any external
+account. Document the restriction in developer/operator instructions
+and the effective architecture when the replacement is integrated.
+Validate the optional private configuration using isolated fixtures,
+not a real tunnel. Do not include an active connector in a default
+development environment.
+
+[Work #309](https://github.com/Oxelio/nolia-platform/issues/309) owns the
+transferred deployment artifact qualification and actual private remote
+operational qualification. Prefer an eligible updated official image;
+if none is available when external deployment becomes necessary,
+return to Architecture Design for a separately accepted decision on
+delaying activation or building unmodified standard Caddy. The current
+exception never authorizes production or external access. Source
+integration and publication remain separate from deployment authority.
+No vulnerability-specific test or reproduction is required to establish
+that this known advisory remains tracked; preserve ordinary candidate
+validation and existing repository quality requirements.
 
 The prior dual-proxy test and source inspection cannot establish runtime
 equivalence. The independent spike remains discontinued; no substitute
