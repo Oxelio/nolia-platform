@@ -1,11 +1,14 @@
 import assert from "node:assert/strict";
+import { Buffer } from "node:buffer";
 import { execFileSync, spawnSync } from "node:child_process";
+import { log } from "node:console";
 import { randomBytes } from "node:crypto";
 import { request } from "node:https";
+import { argv } from "node:process";
 import { connect } from "node:tls";
 import { setTimeout as delay } from "node:timers/promises";
 
-const image = process.argv[2];
+const image = argv[2];
 assert.ok(image, "Pass the built Web image as the first argument");
 const network = "web-ingress-test-" + randomBytes(5).toString("hex");
 const web = network + "-web";
@@ -480,7 +483,7 @@ try {
   assert.ok(
     records.some(({ group, status }) => group === "oauth" && status === 502),
   );
-  console.log(
+  log(
     "PASS: Caddy routes, forwarding, bounded transport, DNS recovery and confidential access records",
   );
 } finally {
