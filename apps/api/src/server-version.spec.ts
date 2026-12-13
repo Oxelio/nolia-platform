@@ -32,14 +32,12 @@ describe("HTTP contract version independence", () => {
             url: `/v${version.split(".")[0]}/iam/signin`,
           }),
         ).toBe(false);
+        expect(server.swagger().info.version).toBe(version);
         const documentation = await server.inject({
           method: "GET",
           url: "/docs/json",
         });
-        expect(documentation.statusCode).toBe(200);
-        expect(
-          documentation.json<{ info: { version: string } }>().info.version,
-        ).toBe(version);
+        expect(documentation.statusCode).toBe(404);
       } finally {
         await server.close();
       }

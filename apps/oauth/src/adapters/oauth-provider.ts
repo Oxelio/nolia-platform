@@ -196,7 +196,7 @@ export function createOAuthProvider(
       return grant;
     },
   });
-  provider.proxy = options.trustProxy;
+  provider.proxy = options.trustedWebAddress !== undefined;
 
   interface Ingress {
     deadline: number;

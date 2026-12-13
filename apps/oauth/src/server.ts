@@ -24,8 +24,13 @@ export async function buildOAuthServer(
   config: OAuthRuntimeConfig,
   compose = createOAuthRuntime,
 ) {
+  const options = config.issuer?.options;
+  const webPeer = options?.trustedWebAddress;
+  const authority = options && new URL(options.issuer).host;
   const app = Fastify({
-    trustProxy: config.issuer?.options.trustProxy ?? false,
+    trustProxy: webPeer
+      ? (address, hop) => hop === 0 && address === webPeer
+      : false,
     requestTimeout: oauthRequestBudget,
     forceCloseConnections: "idle",
     logController: new LogController({ disableRequestLogging: true }),
@@ -47,6 +52,24 @@ export async function buildOAuthServer(
       },
     },
   });
+  if (options) {
+    app.addHook("onRequest", async (request, reply) => {
+      const { headersDistinct: headers, socket } = request.raw;
+      if (
+        !webPeer ||
+        socket.remoteAddress !== webPeer ||
+        headers?.["host"]?.length !== 1 ||
+        headers["host"][0] !== authority ||
+        headers["x-forwarded-proto"]?.length !== 1 ||
+        headers["x-forwarded-proto"][0] !== "https"
+      ) {
+        return reply.status(403).send({ error: "access_denied" });
+      }
+      if ((headers["authorization"]?.length ?? 0) > 1) {
+        return reply.status(400).send({ error: "invalid_request" });
+      }
+    });
+  }
   app.addHook("onResponse", async (request, reply) => {
     request.log.info(
       {

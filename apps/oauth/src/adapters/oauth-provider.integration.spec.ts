@@ -106,7 +106,6 @@ describe.skipIf(!databaseUrl || !redisUrl)(
           },
         ],
       },
-      trustProxy: false,
     };
 
     async function start(
@@ -130,7 +129,7 @@ describe.skipIf(!databaseUrl || !redisUrl)(
         new DelegatedAuthorization(resources),
         { record },
       );
-      const app = fastify({ logger: false, trustProxy: options.trustProxy });
+      const app = fastify({ logger: false });
       hosts.push(app);
       await app.register(fastifyCookie);
       await app.register(buildOAuthRoutes(oauth, { record }));

@@ -31,7 +31,8 @@ function envFor(options = fixture(), access = [secret(), secret()]) {
     DELEGATED_OAUTH_ISSUER: issuer,
     DELEGATED_OAUTH_CONFIG: JSON.stringify(options),
     DELEGATED_OAUTH_ACCESS_TOKEN_KEYS: JSON.stringify(access),
-    TRUST_PROXY: "true",
+    WEB_ORIGIN: issuer,
+    TRUSTED_WEB_ADDRESS: "172.31.251.2",
   };
 }
 
@@ -40,7 +41,7 @@ describe("delegated OAuth deployment settings", () => {
     const options = fixture();
     const access = [secret(), secret()];
     const parsed = loadOAuthOptions(envFor(options, access));
-    expect(parsed?.trustProxy).toBe(true);
+    expect(parsed?.trustedWebAddress).toBe("172.31.251.2");
     expect(parsed?.issuer).toBe(issuer);
     expect(parsed?.cookieKeys).toEqual(options.cookieKeys);
     expect(parsed?.accessTokenKeys).toEqual(
@@ -121,7 +122,7 @@ describe("delegated OAuth deployment settings", () => {
         ...enabled,
         DELEGATED_OAUTH_ISSUER: "https://other.example.test",
       }),
-    ).toThrow("Invalid MCP configuration");
+    ).toThrow("Invalid delegated OAuth configuration");
     expect(() =>
       loadOAuthConfig({ ...enabled, OAUTH_REDIS_PORT: undefined }),
     ).toThrow("Invalid OAuth session store configuration");

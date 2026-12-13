@@ -1,0 +1,162 @@
+{
+	admin off
+	persist_config off
+	skip_install_trust
+	auto_https disable_redirects
+
+	servers {
+		protocols h1 h2
+		strict_sni_host
+		max_header_size 8KiB
+		timeouts {
+			read_header 2s
+			read_body 10s
+			write 20s
+			idle 30s
+		}
+	}
+
+	log default {
+		output discard
+	}
+	log lifecycle {
+		output stderr
+		include tls.cache.maintenance tls.obtain
+		format json
+	}
+}
+
+(upstream_transport) {
+	versions 1.1
+	keepalive off
+	dial_timeout 2s
+	write_timeout 8s
+	read_timeout 8s
+	response_header_timeout 8s
+}
+
+https://{$NOLIA_WEB_HOST:localhost}:443 {
+	tls internal
+	root * /srv/web
+
+	log ingress {
+		output stdout
+		format filter {
+			wrap json {
+				message_key ""
+			}
+			fields {
+				request delete
+				resp_headers delete
+				user_id delete
+				write_error delete
+				bytes_read delete
+				size delete
+				err_id delete
+				err_trace delete
+				uuid delete
+			}
+		}
+	}
+
+	@api path_regexp api ^/(api|v1)/
+	@docs expression `{env.NOLIA_LOCAL_SWAGGER} == "true" && path_regexp("^/docs(?:/|$)")`
+	@oauth path_regexp oauth ^/(auth(?:/[a-zA-Z0-9_-]+)?|token|oauth/consent/[a-zA-Z0-9_-]+/decision|\.well-known/oauth-authorization-server)$
+	@consent path_regexp consent ^/oauth/consent/[a-zA-Z0-9_-]+$
+	@mcp path_regexp mcp ^/(mcp|\.well-known/oauth-protected-resource/mcp)$
+	@knownMethod method GET HEAD POST PUT PATCH DELETE OPTIONS
+	@otherMethod not method GET HEAD POST PUT PATCH DELETE OPTIONS
+	@wrongOrigin expression `"https://" + {http.request.hostport} != "{$NOLIA_WEB_ORIGIN:https://localhost:5173}"`
+	@hasAuthorization header_regexp firstAuthorization Authorization ^(.*)$
+	@invalidConnection expression `!{http.request.header.Connection}.matches("(?i)^(?:(?:close|keep-alive)(?:\\s*,\\s*(?:close|keep-alive))*)?$")`
+	@unsupportedHop header Upgrade *
+
+	route {
+		log_append <request_id {http.request.uuid}
+		log_append @knownMethod <method {http.request.method}
+		log_append @otherMethod <method OTHER
+		vars access_group web
+		vars @api access_group api
+		vars @docs access_group docs
+		vars @oauth access_group oauth
+		vars @mcp access_group mcp
+		vars @consent access_group consent
+		log_append <group {http.vars.access_group}
+
+		route @hasAuthorization {
+			@duplicateAuthorization expression `{http.request.header.Authorization} != {re.firstAuthorization.1}`
+			respond @duplicateAuthorization 400
+		}
+		respond @invalidConnection 400
+		respond @unsupportedHop 400
+		respond @wrongOrigin 421
+
+		# The proxy generates its three forwarding fields from this TLS hop.
+		request_header -Forwarded
+		request_header -X-Forwarded-*
+		request_header -X-Real-IP
+		request_header -Trailer
+		request_header -Te
+
+		handle @api {
+			request_body {
+				max_size 1MiB
+			}
+			reverse_proxy api:3000 {
+				transport http {
+					import upstream_transport
+				}
+			}
+		}
+		handle @docs {
+			request_body {
+				max_size 1MiB
+			}
+			reverse_proxy api:3000 {
+				transport http {
+					import upstream_transport
+				}
+			}
+		}
+		handle @oauth {
+			request_body {
+				max_size 56KiB
+			}
+			reverse_proxy oauth:3001 {
+				transport http {
+					import upstream_transport
+				}
+			}
+		}
+		handle @consent {
+			header Cache-Control no-store
+			header Referrer-Policy no-referrer
+			rewrite * /index.html
+			file_server
+		}
+		handle @mcp {
+			request_body {
+				max_size 32KiB
+			}
+			# The finite application profile does not use incremental requests.
+			request_header -Incremental
+			reverse_proxy mcp-gateway:3002 {
+				header_up -Cookie
+				header_up -Idempotency-Key
+				header_up -X-Idempotency-Key
+				# Read through EOF for bodies up to the exact 32 KiB limit.
+				request_buffers 32769
+				transport http {
+					import upstream_transport
+				}
+			}
+		}
+		handle {
+			request_body {
+				max_size 1MiB
+			}
+			try_files {path} {path}/ /index.html
+			file_server
+		}
+	}
+}

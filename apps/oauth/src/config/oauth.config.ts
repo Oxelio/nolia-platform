@@ -1,3 +1,5 @@
+import { isIP } from "node:net";
+
 import type { ProtectedResource } from "@architecture/iam/domain";
 import {
   parseAccessTokenKeys,
@@ -18,7 +20,7 @@ export interface OAuthOptions {
   artifactKeys: [Buffer, ...Buffer[]];
   bindingKeys: [Buffer, ...Buffer[]];
   jwks: NonNullable<Configuration["jwks"]>;
-  trustProxy: boolean;
+  trustedWebAddress?: string;
 }
 
 const key = z
@@ -69,7 +71,14 @@ export function loadOAuthOptions(
   }
   try {
     const issuer = parseOAuthIssuer(rawIssuer);
-    if (!issuer || rawPrivateSettings === undefined) {
+    const trustedWebAddress = env["TRUSTED_WEB_ADDRESS"];
+    if (
+      !issuer ||
+      issuer !== env["WEB_ORIGIN"] ||
+      rawPrivateSettings === undefined ||
+      !trustedWebAddress ||
+      isIP(trustedWebAddress) !== 4
+    ) {
       throw new Error("Incomplete delegated OAuth configuration");
     }
     const accessTokenKeys = parseAccessTokenKeys(rawAccessTokenKeys);
@@ -93,7 +102,7 @@ export function loadOAuthOptions(
     ];
     return {
       issuer,
-      trustProxy: env["TRUST_PROXY"] === "true",
+      trustedWebAddress,
       accessTokenKeys,
       cookieKeys,
       artifactKeys: decode(artifactKeys),

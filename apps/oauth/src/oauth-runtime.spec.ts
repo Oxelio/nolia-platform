@@ -62,7 +62,6 @@ const enabled = {
       artifactKeys: [Buffer.alloc(32, 3)],
       bindingKeys: [Buffer.alloc(32, 4)],
       jwks: { keys: [] },
-      trustProxy: false,
     },
     redis: { host: "redis", port: 6379 },
   },

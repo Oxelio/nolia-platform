@@ -19,30 +19,17 @@ RUN pnpm install --frozen-lockfile
 
 COPY . .
 
-# Serve browser API calls through the same origin as the Web image.
-ARG VITE_API_BASE_URL=/v1
-ENV VITE_API_BASE_URL=${VITE_API_BASE_URL}
-
 RUN pnpm --filter web run build
 
-FROM nginx:1.31.3-alpine3.24-slim AS production
+# ADR-0017 D21 limits this exact artifact to the qualified development scope.
+FROM caddy:2.11.9-alpine@sha256:003a97808e781aa9f7e75cc2f43d34d461099031faf5e20faefb9f61126836f0 AS production
 
-RUN addgroup -S nginx-user && adduser -S nginx-user -G nginx-user
+RUN addgroup -S -g 10001 web && adduser -S -D -H -u 10001 -G web web \
+    && chown web:web /data /config && chmod 0700 /data /config
 
-COPY --from=build /app/apps/web/dist /usr/share/nginx/html
+COPY --from=build /app/apps/web/dist /srv/web
+COPY apps/web/Caddyfile /etc/caddy/Caddyfile
 
-COPY apps/web/nginx.conf /etc/nginx/nginx.conf
-
-RUN mkdir -p /var/cache/nginx /tmp /etc/nginx/tls.d \
-    && chown -R nginx-user:nginx-user \
-    /usr/share/nginx/html \
-    /var/cache/nginx \
-    /etc/nginx \
-    /tmp
-
-USER nginx-user
-
-# Mount an optional TLS listener configuration in /etc/nginx/tls.d/ read-only.
-EXPOSE 8080 8443
-
-CMD ["nginx", "-g", "daemon off;"]
+USER 10001:10001
+EXPOSE 443/tcp
+CMD ["caddy", "run", "--config", "/etc/caddy/Caddyfile", "--adapter", "caddyfile"]

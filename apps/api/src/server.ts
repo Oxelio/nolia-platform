@@ -2,6 +2,8 @@
 
 // src/server.ts
 
+import { isIP } from "node:net";
+
 import fastifyCors from "@fastify/cors";
 import swagger from "@fastify/swagger";
 import swaggerUI from "@fastify/swagger-ui";
@@ -31,12 +33,49 @@ export async function buildServer(
     typeof buildApplicationModule
   > = buildApplicationModule,
 ) {
+  const webPeer = process.env["TRUSTED_WEB_ADDRESS"];
+  const localSwagger = process.env["NOLIA_LOCAL_SWAGGER"] === "true";
+  if (webPeer !== undefined && isIP(webPeer) !== 4) {
+    throw new Error("Invalid API Web ingress configuration");
+  }
+  const webOrigin = webPeer ? process.env["WEB_ORIGIN"] : undefined;
+  const origin = webOrigin ? new URL(webOrigin) : undefined;
+  if (
+    webPeer &&
+    (origin?.protocol !== "https:" || origin.origin !== webOrigin)
+  ) {
+    throw new Error("Invalid API Web origin");
+  }
+  if (localSwagger && origin?.hostname !== "localhost") {
+    throw new Error("Swagger requires the local HTTPS ingress");
+  }
   const app = Fastify({
     ...httpLoggingOptions(),
-    trustProxy: process.env["TRUST_PROXY"] === "true",
+    trustProxy: webPeer
+      ? (address, hop) => hop === 0 && address === webPeer
+      : false,
   });
 
   registerHttpRequestLogging(app);
+  app.addHook("onRequest", async (request, reply) => {
+    const raw = request.raw;
+    const headers = raw.headersDistinct;
+    if (
+      webPeer &&
+      (raw.socket.remoteAddress !== webPeer ||
+        headers?.["host"]?.length !== 1 ||
+        headers["host"][0] !== origin?.host ||
+        headers["x-forwarded-proto"]?.length !== 1 ||
+        headers["x-forwarded-proto"][0] !== "https")
+    ) {
+      return reply
+        .status(403)
+        .send({ error: { code: "authorization.forbidden" } });
+    }
+    if ((headers?.["authorization"]?.length ?? 0) > 1) {
+      return reply.status(400).send({ error: { code: "request.invalid" } });
+    }
+  });
 
   // global error handler
   app.setErrorHandler(errorHandler);
@@ -60,7 +99,7 @@ export async function buildServer(
       },
       servers: [
         {
-          url: "http://localhost:3000",
+          url: "/",
         },
       ],
     },
@@ -128,9 +167,9 @@ export async function buildServer(
       { prefix: `/${apiVersion}/iam` },
     );
 
-    await app.register(swaggerUI, {
-      routePrefix: "/docs",
-    });
+    if (localSwagger) {
+      await app.register(swaggerUI, { routePrefix: "/docs" });
+    }
 
     return app;
   } catch (error) {
