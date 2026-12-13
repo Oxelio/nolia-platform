@@ -89,6 +89,29 @@ recorded on 2026-12-13. This is an AI relay of the maintainer's statement.
   without implementing high availability, shared certificate storage or a
   service mesh now.
 
+### Accepted preparation amendment — D9–D11
+
+The maintainer accepted D9–D11 on 2026-12-13 in the
+[human acceptance relay](https://github.com/Oxelio/nolia-platform/issues/304#issuecomment-7673949074).
+The amendment preserves D1–D8 and their conditions.
+
+- D9: Discontinue the independent spike. Where a maintainable design is
+  sufficiently resolved, allocate mandatory candidate evidence to the
+  applicable existing review and validation gates. Unresolved design
+  decisions remain pre-Readiness blockers. Failure or unavailable
+  material evidence blocks integration or activation as applicable.
+- D10: Permit evaluation of a bounded receiving stage distinct from
+  trusted MCP processing if standard Caddy cannot provide the required
+  buffering. Preserve resource bounds, isolation, approved rejection
+  precedence, deadlines, accounting and no-replay guarantees. No
+  additional proxy service, protocol engine, custom plugin or
+  unbounded queue is accepted. This is authority to evaluate the
+  alternative, not acceptance of an executable reception design.
+- D11: Retain Caddy-only as the conditional target. Stop on material
+  incompatibility or unavailable required evidence. Nginx remains
+  effective until a qualified replacement is integrated; a revised
+  Nginx-only target requires explicit structural disposition.
+
 If standard Caddy cannot satisfy a material guarantee without
 disproportionate workarounds, return to Architecture Design. Nginx-only with
 managed TLS remains the alternative, not a second supported runtime.
