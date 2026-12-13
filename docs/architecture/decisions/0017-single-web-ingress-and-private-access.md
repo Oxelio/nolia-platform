@@ -170,41 +170,50 @@ contract. No runtime is qualified by this amendment alone. D9 and D11
 remain applicable; no custom build, second proxy or unapproved relaxation
 is selected. SF-MCP-001 AC-14/15 remain unchanged.
 
-### Accepted development eligibility amendment — D21–D22
+### Accepted development eligibility amendment — D21–D22 (revised)
 
-The maintainer accepted revised D21–D22 on 2026-12-13 in the
-[human acceptance relay](https://github.com/Oxelio/nolia-platform/issues/304#issuecomment-7675417704).
-This supersedes the earlier unaccepted source-build proposal. D20/D11
-are amended only for this bounded development scope.
+The maintainer accepted D21–D22 on 2026-12-13 in the
+[initial acceptance relay](https://github.com/Oxelio/nolia-platform/issues/304#issuecomment-7675417704)
+and explicitly corrected their scope in the
+[scope correction relay](https://github.com/Oxelio/nolia-platform/issues/304#issuecomment-7675524196).
+The revised scope supersedes the earlier local-only restriction and
+transfer of private-development qualification. D20/D11 are amended
+only for the bounded development scope.
 
 - D21: Temporarily permit the identified official Caddy 2.11.9 image
   with compiled Go 1.27.3 and the assessed outstanding advisory
-  GO-2026-6859 for isolated loopback development and disposable
-  synthetic CI/validation without real data or credentials. The
-  Technical Design records the exact artifact identity and constraints.
-  Reassess upon artifact, advisory or exposure changes. No blanket
-  security waiver, custom compilation or change to other mandatory
-  repository checks. Preserve HTTPS-only ingress, F1–F3, approved
-  behavior, isolation and applicable independent reviews. No external
-  access, including private tunnel activation, under this exception.
-  Source integration and source releases are distinct from deployment;
-  local-development-only integration remains subject to sufficient
-  evidence and separate merge authority.
-- D22: Transfer deployment artifact eligibility, remediation and actual
-  private remote operational qualification to
-  [Work #309](https://github.com/Oxelio/nolia-platform/issues/309).
-  Work #304 retains local configuration, topology and lifecycle
-  validation with isolated fixtures. External access and production
-  deployment remain no-go until applicable #309 qualification and
-  separate activation authority. Prefer an eligible official image;
-  any standard-source build requires separate structural acceptance.
-  No general release-policy amendment or autonomous deployment.
+  GO-2026-6859 for loopback development, disposable synthetic
+  CI/validation and the intended owner-only private WARP/Access
+  development environment under D3. The known residual risk alone
+  does not block this private development scope. The Technical Design
+  records the exact artifact identity and constraints. Reassess upon
+  artifact, advisory or exposure changes. No blanket security waiver,
+  custom compilation or change to other mandatory repository checks.
+  Preserve HTTPS-only ingress, F1–F3, approved behavior, isolation
+  and applicable independent reviews. No public hosting, production
+  use, broader enrollment or deployed real-account MCP exposure.
+  CI and qualification fixtures remain synthetic. Source integration,
+  source releases and actual activation remain distinct; retain
+  sufficient evidence and separate applicable authority.
+- D22: Work #304 retains implementation, actual private remote
+  development qualification and controlled activation of the existing
+  Cloudflare Tunnel. [Work #309](https://github.com/Oxelio/nolia-platform/issues/309)
+  owns tracking, remediation and deployment artifact eligibility
+  before production, not private-development activation. Prefer an
+  eligible official image; any standard-source build requires separate
+  structural acceptance. Production and public exposure remain no-go
+  pending applicable #309 qualification and separate activation
+  authority. No general release-policy amendment or autonomous
+  deployment.
 
 D1–D19 remain applicable. The exception does not qualify the failed
 candidate or authorize unassessed advisories. Record the active
-restriction in effective architecture and operator instructions when
-integrating the replacement; remove it only after qualified remediation.
-Coordinate #309 with #284 and #302 without duplicating their ownership.
+development-only restriction in effective architecture and operator
+instructions at integration; remove it only after qualified remediation.
+The private tunnel requires actual trust, effective access restriction,
+lifecycle evidence and authorized operator actions under D3. No
+unapproved account-wide policy changes. Coordinate #309 with #284
+and #302 without duplicating ownership.
 
 If standard Caddy cannot satisfy a material guarantee without
 disproportionate workarounds, return to Architecture Design. Nginx-only with
