@@ -2,7 +2,7 @@
 
 **Identifier:** TD-WEB-INGRESS-001
 
-**Artifact status:** In preparation — technical choices selected; candidate evidence pending
+**Artifact status:** Prepared for implementation — mandatory candidate evidence pending
 
 **Content status:** Proposed Target (implements an Accepted structural scope;
 not effective Current Truth)
@@ -556,7 +556,7 @@ volumes and credential identities. Use isolated synthetic Compose
 projects for evidence. Preserve the existing experimental commits as
 Git history. Replace Nginx in apps/web and remove root experiment
 Caddyfile/compose overlay, intermediate network and diagnostic route
-once the canonical secure mode is available. Replace Nginx-specific TLS
+once the canonical HTTPS replacement is available. Replace Nginx-specific TLS
 snippet mounts and fixture logic, and update the existing Web smoke CI
 step to target ingress guarantees; do not change unrelated delivery
 policy. Inventory references across scripts, guides, Compose and
@@ -657,8 +657,8 @@ Changing the Compose project identity or removing volumes is not an
 acceptable default migration mechanism.
 
 Update the existing getting-started and backend runtime operations
-guides with the new modes, keep local Swagger and hybrid development
-instructions accurate, and adapt the existing OAuth runtime smoke
+guides with the new modes, keep local Swagger and supported source-debugging
+and Compose development instructions accurate, and adapt the existing OAuth runtime smoke
 fixture to the new TLS configuration. Keep CI independent of the
 private tunnel account and its credentials.
 
@@ -707,11 +707,9 @@ requires a new material structural/functional decision, stop and return
 to the owning activity under D11. No unauthorized workaround or
 reduction of evidence is permitted.
 
-Reconcile the scoped ingress-specific directions in TD-MCP-RUNTIME-001
-and TD-HTTP-LOG-REDACTION-001. Technical Planner then establishes
-independently verifiable execution units for (a) Web ingress and related
-runtime boundary changes, (b) Compose/TLS/tunnel and local tooling,
-(c) coherent fixture, migration, cleanup and evidence integration.
-This design selection is not itself a Readiness Review result or
-permission to start implementation. No execution evidence has been
-obtained.
+The scoped ingress-specific directions in TD-MCP-RUNTIME-001 and
+TD-HTTP-LOG-REDACTION-001 have been reconciled. The authorized execution
+plan is recorded in the native Task Sub-issues of Work #304. Readiness
+and execution authority remain with the applicable Method gates and
+operational owners, not this Technical Design. No execution evidence
+has been obtained.
