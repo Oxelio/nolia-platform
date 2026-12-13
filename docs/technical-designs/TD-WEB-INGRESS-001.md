@@ -2,7 +2,7 @@
 
 **Identifier:** TD-WEB-INGRESS-001
 
-**Artifact status:** In preparation — revised D21–D22 accepted; development eligibility and renewed Readiness to assess
+**Artifact status:** Prepared for implementation — revised D21–D22 accepted; candidate qualification pending
 
 **Content status:** Proposed Target (implements an Accepted structural scope;
 not effective Current Truth)
@@ -802,6 +802,42 @@ is required to establish that the known advisory remains tracked.
 Preserve ordinary candidate validation and existing repository quality
 requirements. Source integration and publication remain separate from
 actual deployment and activation authority.
+
+### Renewed preparation — advisory triage and evidence boundary
+
+Documentary triage on 2026-12-13 confirms the upstream release remains
+Caddy 2.11.9. The accepted exception is GO-2026-6859 only. The Go team
+[November security announcement](https://www.openwall.com/lists/oss-security/2026/11/10/28)
+also identifies toolchain/build-input fixes; the selected official
+precompiled distribution does not compile untrusted Go sources in
+the Nolia runtime. This is a scope distinction, not a provenance audit.
+
+The [December security announcement](https://www.openwall.com/lists/oss-security/2026/12/08/7)
+identifies additional issues in HTTP client proxy handling, hostname
+processing, JSON decoding, MIME/form parsing and the standard-library
+reverse proxy. The intended configuration uses fixed internal
+upstreams, no external forward proxy, no externally writable admin
+configuration and Caddy's own HTTP routing/reverse proxy. These
+constraints narrow potential applicability; they do not prove that
+every affected code path is absent from the actual image. No additional
+advisory is accepted by implication.
+
+The Developer must identify the actual pinned runtime and assess
+applicable Caddy, Go, dependency and base-image advisories as part of
+ordinary candidate implementation and independent Security Review.
+Record applicability and outstanding material findings, without
+vulnerability-specific reproduction. The #309 record carries production
+remediation of the specifically accepted residual risk, not all unknown
+security findings. Other material unresolved security findings stop
+qualified integration/private activation and return to the proper
+owner if a new risk disposition is required. No additional build
+strategy or architecture decision is delegated to the Developer.
+
+The execution scope and evidence destinations are now selected.
+Prior F1 failure remains historical; all revised candidate evidence
+and actual private development qualification remain outstanding.
+Readiness determines permission to implement, not eligibility for
+unqualified external activation.
 
 The prior dual-proxy test and source inspection cannot establish runtime
 equivalence. The independent spike remains discontinued; no substitute
