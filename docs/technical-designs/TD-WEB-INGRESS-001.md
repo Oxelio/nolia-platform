@@ -443,6 +443,44 @@ not revert a confirmed business effect. Document separate operator
 actions for removing the experimental Caddy volumes and root trust.
 Synchronize current-state owners only with integrated effect.
 
+### Clean replacement and test ownership
+
+The maintainer reaffirmed that permanent legacy compatibility is not a
+goal and internal breaking configuration changes are acceptable within
+the authorized scope. Do not retain obsolete runtime branches, adapters,
+configuration keys or alternative ingress implementations merely to
+avoid changing their consumers. Update affected consumers together.
+This does not authorize removal of approved product behavior, existing
+credential/data guarantees or independently required validation.
+
+Remove the experimental ingress artifacts and Nginx-specific
+implementation once their replacement is qualified. Preserve the
+confidentiality and runtime regression requirements in tests of the
+actual replacement, not a second permanently maintained proxy.
+Retain rollback through Git/release history rather than parallel
+production paths. Test code has engineering value independently of
+whether it executes in a production container.
+
+For this Work, audit affected Compose files, Docker build inputs,
+runtime image contents, configuration examples, guides, test fixtures,
+dependencies and CI references. Remove superseded artifacts together
+with their consumers and unused dependencies; consolidate redundant
+tests only when their material assertions remain covered at the
+appropriate boundary. Verify the production image excludes unnecessary
+test and development artifacts. Do not infer this property merely
+from a multi-stage build or a production-only dependency install.
+
+Repository-wide retirement of historical feasibility probes, unrelated
+test infrastructure and coverage accounting is separate work. In
+particular, the current repository-validation workflow still executes
+the historical delegated-authorization and MCP spikes and merges their
+coverage. Removing their directories alone would break validation.
+Assess evidence equivalence against current runtime tests, historical
+references and the current quality gate before retiring them. Preserve
+durable rationale and necessary evidence references through Git history
+and authoritative documentation. Do not delete effective validation
+merely because it does not ship in production.
+
 ### Rollout allocation
 
 Separate repository integration from local operator changes. The
