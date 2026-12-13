@@ -29,7 +29,8 @@ RUN addgroup -S -g 10001 web && adduser -S -D -H -u 10001 -G web web \
 
 COPY --from=build /app/apps/web/dist /srv/web
 COPY apps/web/Caddyfile /etc/caddy/Caddyfile
+COPY --chmod=755 apps/web/start.sh /usr/local/bin/nolia-web
 
 USER 10001:10001
 EXPOSE 443/tcp
-CMD ["caddy", "run", "--config", "/etc/caddy/Caddyfile", "--adapter", "caddyfile"]
+CMD ["/usr/local/bin/nolia-web"]

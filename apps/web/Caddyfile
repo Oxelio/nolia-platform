@@ -28,6 +28,7 @@
 
 (upstream_transport) {
 	versions 1.1
+	network_proxy none
 	keepalive off
 	dial_timeout 2s
 	write_timeout 8s

@@ -17,17 +17,6 @@ x-mcp-runtime: &mcp-runtime
   tmpfs: ["/tmp:size=16m,mode=1777,noexec,nosuid,nodev"]
 
 services:
-  cloudflared:
-    image: cloudflare/cloudflared:2026.12.0
-    profiles:
-      - tunnel
-    restart: unless-stopped
-    command: tunnel --no-autoupdate run
-    environment:
-      TUNNEL_TOKEN: ${CLOUDFLARE_TUNNEL_TOKEN:-}
-    networks:
-      - tunnel-ingress
-
   postgres:
     image: postgres:18.4-alpine3.24
     restart: unless-stopped
@@ -70,9 +59,9 @@ services:
         condition: service_healthy
     environment:
       NODE_ENV: production
-      # Set secure cookies and proxy trust when using a trusted HTTPS ingress.
-      COOKIE_SECURE: ${NOLIA_COOKIE_SECURE:-false}
-      TRUST_PROXY: ${NOLIA_TRUST_PROXY:-false}
+      COOKIE_SECURE: "true"
+      TRUSTED_WEB_ADDRESS: ${NOLIA_WEB_ADDRESS:-172.31.252.2}
+      NOLIA_LOCAL_SWAGGER: "true"
       DATABASE_HOST: postgres
       DATABASE_PORT: 5432
       DATABASE_NAME: architecture
@@ -80,23 +69,22 @@ services:
       DATABASE_PASSWORD: ${NOLIA_API_DATABASE_PASSWORD:-architecture-local-api}
       REDIS_HOST: redis
       REDIS_PORT: 6379
-      WEB_ORIGIN: ${NOLIA_WEB_ORIGIN:-http://localhost:${NOLIA_WEB_PORT:-5173}}
+      WEB_ORIGIN: ${NOLIA_WEB_ORIGIN:-https://localhost:${NOLIA_WEB_PORT:-5173}}
       SMTP_HOST: mailpit
       SMTP_PORT: 1025
       SMTP_USERNAME: user
       SMTP_PASSWORD: user
       SMTP_FROM_ADDRESS: no-reply@architecture.local
       # Complete web URL; the page forwards the token to the API.
-      SMTP_VERIFY_URL: ${NOLIA_WEB_ORIGIN:-http://localhost:${NOLIA_WEB_PORT:-5173}}/verify
-      SMTP_RECOVERY_URL: ${NOLIA_WEB_ORIGIN:-http://localhost:${NOLIA_WEB_PORT:-5173}}/recovery
-      SMTP_DELETION_CANCELLATION_URL: ${NOLIA_WEB_ORIGIN:-http://localhost:${NOLIA_WEB_PORT:-5173}}/cancel-deletion
+      SMTP_VERIFY_URL: ${NOLIA_WEB_ORIGIN:-https://localhost:${NOLIA_WEB_PORT:-5173}}/verify
+      SMTP_RECOVERY_URL: ${NOLIA_WEB_ORIGIN:-https://localhost:${NOLIA_WEB_PORT:-5173}}/recovery
+      SMTP_DELETION_CANCELLATION_URL: ${NOLIA_WEB_ORIGIN:-https://localhost:${NOLIA_WEB_PORT:-5173}}/cancel-deletion
       # Replace in every non-local deployment; rotating this key requires a
       # controlled MFA secret migration.
       SECURITY_ENCRYPTION_KEY: ${NOLIA_API_ENCRYPTION_KEY:-local-development-key-change-me-32chars}
       DELEGATED_OAUTH_ISSUER:
       MCP_CONFIG:
-    ports:
-      - "127.0.0.1:${NOLIA_API_PORT:-3000}:3000"
+    networks: [default, web-ingress]
 
   migrate:
     <<: *api-image
@@ -138,11 +126,13 @@ services:
       OAUTH_DATABASE_PASSWORD: ${NOLIA_OAUTH_DATABASE_PASSWORD:-architecture-local-oauth}
       OAUTH_REDIS_HOST: redis
       OAUTH_REDIS_PORT: 6379
-      TRUST_PROXY: ${NOLIA_TRUST_PROXY:-false}
+      TRUSTED_WEB_ADDRESS: ${NOLIA_WEB_ADDRESS:-172.31.252.2}
+      WEB_ORIGIN: ${NOLIA_WEB_ORIGIN:-https://localhost:${NOLIA_WEB_PORT:-5173}}
       DELEGATED_OAUTH_ISSUER:
       DELEGATED_OAUTH_ACCESS_TOKEN_KEYS:
       DELEGATED_OAUTH_CONFIG:
       MCP_CONFIG:
+    networks: [default, web-ingress]
 
   mcp-gateway:
     <<: *mcp-runtime
@@ -232,17 +222,27 @@ services:
       context: .
       dockerfile: apps/web/Dockerfile
     restart: unless-stopped
+    read_only: true
+    cap_drop: [ALL]
+    security_opt: [no-new-privileges:true]
+    sysctls:
+      net.ipv4.ip_unprivileged_port_start: "443"
+    tmpfs:
+      - /config:size=1m,uid=10001,gid=10001,mode=0700,noexec,nosuid,nodev
     environment:
-      NODE_ENV: production
+      NOLIA_WEB_MODE: local
+      NOLIA_WEB_ORIGIN: ${NOLIA_WEB_ORIGIN:-https://localhost:${NOLIA_WEB_PORT:-5173}}
+      NOLIA_WEB_PORT: ${NOLIA_WEB_PORT:-5173}
+      NOLIA_LOCAL_SWAGGER: "true"
     networks:
-      default:
+      web-ingress:
+        ipv4_address: ${NOLIA_WEB_ADDRESS:-172.31.252.2}
       mcp-ingress:
         ipv4_address: ${NOLIA_MCP_WEB_IP:-172.31.254.2}
-      tunnel-ingress:
-        aliases:
-          - nolia-web.internal
     ports:
-      - "${NOLIA_WEB_PORT:-5173}:8080"
+      - "127.0.0.1:${NOLIA_WEB_PORT:-5173}:443"
+    volumes:
+      - web-caddy-data:/data
 
   mailpit:
     image: axllent/mailpit:v1.30.5
@@ -253,10 +253,14 @@ services:
 volumes:
   postgres-data:
   redis-data:
+  web-caddy-data:
 
 networks:
-  tunnel-ingress:
+  web-ingress:
     driver: bridge
+    ipam:
+      config:
+        - subnet: ${NOLIA_WEB_INGRESS_SUBNET:-172.31.252.0/28}
 
   mcp-ingress:
     internal: true

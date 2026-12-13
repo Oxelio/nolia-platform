@@ -66,14 +66,82 @@ private rings. Keep the previous
 key until its live artifacts have expired or an authorized transition has
 invalidated them. Keep all ring keys distinct.
 
-Web ingress must preserve the issuer's external host and HTTPS scheme. The
-local Compose stack can terminate TLS at Web with `NOLIA_TRUST_PROXY=true`,
-`NOLIA_COOKIE_SECURE=true` and `NOLIA_WEB_ORIGIN` for a controlled HTTPS
-configuration. Mount a read-only Nginx snippet at `/etc/nginx/tls.d/*.conf`
-and the matching certificate and key. Configure it to listen on container port
-8443 and publish that port in a Compose override. Compose leaves the OAuth
-service on the application network at port 3001. Web routes the exact two
-public MCP paths to Gateway and preserves the public Host and HTTPS scheme.
+Set the issuer to the same canonical HTTPS origin used by Web, API email links
+and browser requests. Keep existing issuer state and keys when upgrading a
+stack. Changing an active issuer requires a planned migration. API and OAuth
+accept forwarded requests from the exact Web address on `web-ingress`.
+`NOLIA_WEB_ADDRESS` configures that address, with `172.31.252.2` as the
+default. Set `NOLIA_WEB_INGRESS_SUBNET` with it when resolving an IPAM
+collision. The separate MCP ingress address and workload identities stay in
+effect.
+
+## Web certificate trust
+
+The base Compose stack publishes Caddy HTTPS on loopback. Web's root and key
+persist in the project-scoped `web-caddy-data` volume. Use a distinct Compose
+project for disposable fixtures. Keep existing database, Redis and Web CA
+volumes when updating the stack. The Web CA is separate from the MCP workload CA.
+
+Export only the Web root certificate from the intended running project.
+
+```sh
+docker compose cp web:/data/caddy/pki/authorities/local/root.crt ./nolia-web-root.crt
+openssl x509 -in ./nolia-web-root.crt -noout -fingerprint -sha256
+```
+
+Verify the fingerprint against the operator's trusted record before
+installing the root on an intended device. A command-line client can use the
+exported certificate directly with `curl --cacert ./nolia-web-root.crt`.
+On Windows, the operator can import the verified root into their user trust
+store with `certutil -user -addstore Root .\nolia-web-root.crt`. Keep normal
+chain, hostname and expiry validation enabled. Back up the CA volume through
+restricted operator storage. Routine leaf renewal uses the same root. For a CA
+replacement, verify the new root and client trust before removing the old root
+from each enrolled device. Never export the CA private key to a client.
+
+## Private development access
+
+Use the existing remotely managed `nolia-local` tunnel and the owner-only
+WARP/Access policy for `nolia-web.internal` on TCP 443. The private overlay
+removes the Web host publication and Swagger. Cloudflared shares only the
+dedicated `tunnel-ingress` network with Web. Set
+`NOLIA_WEB_ORIGIN=https://nolia-web.internal`. Place the existing tunnel token
+in a protected file outside the repository and set `NOLIA_TUNNEL_TOKEN_FILE`
+to its path. Keep the host file restricted to the operator and readable by
+the connector's container user (UID 65532 on Linux). Compose mounts it
+read-only into the connector only. Keep the token and trust material out of
+source, transcripts and CI.
+
+After isolated candidate validation, obtain operator approval for the cutover.
+Stop the former connector before changing its configuration. Use the same
+Compose project and file set for startup, certificate export, restart and
+stop. Start Web and validate its certificate and backend topology before
+starting the connector. Verify that the exact private hostname route, enrolled
+identity and device restrictions allow only the approved service, with TLS
+inspection disabled for the destination.
+
+```sh
+docker compose -f docker-compose.yml -f compose.private.yml up -d --build web api oauth worker mailpit
+docker compose -f docker-compose.yml -f compose.private.yml up -d cloudflared
+```
+
+With operator authorization, exercise the HTTPS endpoint from the enrolled
+client with certificate validation enabled. Confirm denial from outside the
+approved identity or device scope and on other ports. Use
+`docker compose -f docker-compose.yml -f compose.private.yml stop cloudflared`
+to verify loss of access, then start the connector again. Retire the obsolete
+TCP 8080 route after qualification. Rotate
+the connector token through the existing tunnel and recreate the connector
+with the replacement secret. For rollback, stop the connector and restore the
+previous validated deployment and matching origin, credentials and operator
+routes. Preserve persisted data and CA volumes.
+
+[ADR-0017](../architecture/decisions/0017-single-web-ingress-and-private-access.md)
+limits the pinned Caddy artifact to local development, synthetic validation
+and the approved owner-only private development environment. The accepted
+temporary availability risks GO-2026-6859 and GO-2026-7051 remain open.
+[Work #309](https://github.com/Oxelio/nolia-platform/issues/309) tracks
+production eligibility and remediation.
 
 ## MCP network and workload configuration
 
