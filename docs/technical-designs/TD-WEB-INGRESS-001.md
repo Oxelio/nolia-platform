@@ -15,7 +15,7 @@ not effective Current Truth)
 
 [Work #304](https://github.com/Oxelio/nolia-platform/issues/304) —
 Architecture Change / Complex. [ADR-0017](../architecture/decisions/0017-single-web-ingress-and-private-access.md)
-owns accepted D1–D11 and rationale. Resolve owners through the
+owns accepted D1–D16 and rationale. Resolve owners through the
 [Project Method Profile](../project/project-method-profile.md); follow the
 adopted Method `703051af50189a70399d82c82ca0f2b17c35f998`.
 Main baseline `d0745554ece752d31d6dee09db88730d57c64a07`; experiment
@@ -71,8 +71,8 @@ SDK and presentation. No new domain model, application port, event,
 transaction store or service abstraction. No new HTTP access to private
 Gateway callback, protocol host, database, Redis or Worker.
 
-Use one shared route configuration across local HTTP and HTTPS, with
-environment/mode-specific listeners and operator configuration. No
+Use one shared HTTPS route configuration across local and private
+access, with environment-specific origin and operator configuration. No
 permanent dual proxy. Select a maintained pinned Caddy image after checking
 upstream release advisories and its Go toolchain; 2.11.9 is the research
 candidate, not a mandated deployment version. Any changed version must
@@ -80,63 +80,56 @@ repeat material pinned-image evidence.
 
 ## 2. Runtime modes and certificate lifecycle
 
+D12–D13 and D16 supersede the earlier three-mode design. HTTPS is
+mandatory for platform client access, including local development.
+
 | Mode | Canonical Web origin | Web listener | Host access | Connector |
 | --- | --- | --- | --- | --- |
-| Default local | http://localhost:5173 (configurable port) | HTTP 8080 | Loopback mapping | Absent |
-| Local secure | Explicit local HTTPS origin (e.g. https://localhost:8443) | TLS 443 | Loopback TLS mapping | Absent |
+| Default local | https://localhost:5173 (configurable port) | TLS 443 | Loopback TLS mapping | Absent |
 | Private remote | https://nolia-web.internal (explicit operator hostname) | TLS 443 | No host port required | Explicit opt-in |
 
-Use mutually exclusive HTTP/TLS listener modes. HTTPS-only mode must not
-retain a plaintext listener or automatic HTTP redirect listener reachable
-by cloudflared. Private routing connects directly to port 443 in Web's
-container; a host port mapping cannot translate that connection. Select an
-explicit least-privilege non-root bind mechanism (container namespaced
-unprivileged-port setting or equivalent minimal capability, subject to
-actual image/Compose qualification); do not run privileged or fall back
-to root. Support HTTP/1.1 and HTTP/2 inbound initially; do not enable HTTP/3
-or TLS early data for this scope. No public ACME or public hostnames.
+No plaintext Web listener and no HTTP-to-HTTPS redirect listener.
+Disable automatic redirects without disabling certificate management.
+Private routing connects directly to port 443 in Web's container;
+a host mapping cannot translate that connection. Select an explicit
+least-privilege non-root bind mechanism subject to image/Compose
+qualification; do not run privileged or fall back to root. Support
+HTTP/1.1 and HTTP/2 over TLS initially; do not enable HTTP/3 or TLS
+early data for this scope. No public ACME or public hostnames.
 
 ### Compose composition and mode selection
 
-Use a base Compose model for the standard local stack and explicit,
-small, additive overrides for HTTPS and private remote access. The
-private override builds on the HTTPS override, not on the plaintext
-configuration. Keep one Web service and one shared routing configuration;
-do not introduce a second Caddy service or duplicate the whole stack.
-The connector and tunnel network belong exclusively to the private
-override, not to the base model. Selecting the private override is the
-explicit opt-in; a redundant tunnel profile is not needed. Keep the
-existing independent MCP profile.
+Use the base Compose model for the standard HTTPS local stack, with
+one explicit private access override. Keep one Web service and shared
+routing configuration. The connector and tunnel network belong
+exclusively to the private override. Retain the independent MCP
+profile; no redundant tunnel profile or HTTPS enablement overlay.
 
 | Composition | Intended use |
 | --- | --- |
-| Base only | Existing local development and CI default |
-| Base + HTTPS override | Local secure mode |
-| Base + HTTPS + private override | Controlled private remote mode |
+| Base only | Local HTTPS development and CI default |
+| Base + private override | Controlled private remote mode |
 
-Use descriptive filenames consistent with repository conventions; the
-exact names are local implementation choices. Do not retain the
-experimental compose.https-test.yml as another supported mode.
-The resolved private model must be rejected if its required HTTPS
-settings are absent or inconsistent. Explicitly replace or remove port
-mappings rather than accidentally append another listener. Compose
-interpolates values before merging files, so required remote-only
-configuration belongs in the opt-in override; the base model must
-remain usable without remote secrets. See
-[Compose merge rules](https://docs.docker.com/reference/compose-file/merge/)
+Use descriptive filenames consistent with repository conventions.
+Retire compose.https-test.yml, the root experimental Caddyfile, and
+any plaintext Web configuration. Reject inconsistent origin, TLS
+and tunnel selections. Explicitly replace or remove port mappings
+rather than append listeners. Required remote-only settings belong
+in the opt-in override; the base model must run without tunnel
+secrets. See [Compose merge rules](https://docs.docker.com/reference/compose-file/merge/)
 and [interpolation](https://docs.docker.com/reference/compose-file/interpolation/).
 Use the same Compose project identity and selected file set throughout
-a given environment's lifecycle. A mode switch must explicitly stop
-the previous connector before changing the configuration; selecting a
-different file set is not proof that an old container stopped.
-Do not render secret-bearing configuration into terminal logs or CI.
+a given environment's lifecycle. Explicitly stop a previous connector
+before changing configuration; changing file sets is not proof that
+its old container stopped. Do not render secret-bearing configuration
+into terminal logs or CI.
 
-Keep the existing single origin semantics. In HTTPS mode align Web origin,
+Keep the existing single origin semantics. Always align the HTTPS Web origin,
 OAuth issuer/resource configuration when enabled, secure cookies, email
 landing URLs, frontend relative API routes and trusted proxy settings.
-Reject inconsistent secure-mode configuration before external connection;
+Reject inconsistent TLS/origin configuration before accepting clients;
 do not silently downgrade HTTPS or independently change the issuer.
-Do not enable OAuth/MCP merely because HTTPS is selected. If existing
+Use secure cookies by default. HTTPS does not enable OAuth/MCP. If existing
 issuer credentials would become invalid by changing origins, use an
 isolated fixture or explicitly authorized operator migration, not
 destructive reset or a second issuer.
@@ -166,8 +159,8 @@ independent host strings. Preserve existing explicit issuer and MCP
 configuration requirements. Do not regenerate credentials or enable
 delegated authorization as a side effect of selecting HTTPS.
 
-Keep the default local Web port 5173 and reserve a configurable
-loopback host port for local TLS (8443 is the documented example).
+Keep the existing default local host port 5173, now mapped to TLS
+443. Allow an explicitly configured alternative HTTPS host port.
 The private origin has no required host publication. Its hostname is
 operator configuration, not a hardcoded product domain. Reject
 incoherent origin/listener/port selections.
@@ -189,10 +182,9 @@ mcp-exchange/mcp-database isolation. Only Web and cloudflared join a
 dedicated opt-in tunnel-ingress network; cloudflared needs outbound
 connectivity, no Docker socket, host networking, backend network or
 published port. Configure the exact private hostname alias. Avoid exposing
-Web's management interface on any network. The private override must
-not start with default plaintext Web mode; document and enforce coherent
-mode selection and fail-closed missing token behavior without making the
-default Compose config require tunnel secrets.
+Web's management interface on any network. The private override must preserve the base TLS-only listener and
+fail closed on invalid remote configuration without making the base
+Compose model require tunnel secrets.
 
 Prefer removing Web from the general data/application network and using
 one dedicated Web-to-API/OAuth ingress network with a provisioned exact Web
@@ -200,28 +192,29 @@ last-hop address. This is a local topology choice under D3/D5/D6, not an
 extra application or business boundary. API/OAuth retain their existing
 necessary dependency networks. Use the actual fixed IP on each ingress
 network; no trust of arbitrary private ranges. Check IPAM collisions and
-Docker network selection. In secure mode remove direct host publication
-of API and avoid bypassing the trusted ingress. In default local mode
-preserve justified loopback tooling. The repository getting-started
-guide documents API/Swagger at port 3000, Mailpit at 8025 and a hybrid
-development workflow with Docker PostgreSQL, Redis and Mailpit plus
-host application processes. The frontend source also defaults to the
-host API for non-container development. Therefore retain these local
-development contracts; do not remove ports merely because the Web
-container does not consume them through the host.
+Docker network selection. Remove direct host publication of the API in both modes to avoid
+bypassing the platform ingress. Existing getting-started instructions
+document API/Swagger on port 3000 and hybrid source development.
+These plaintext platform client entry points must be migrated,
+not maintained as legacy. Preserve legitimate tooling through the
+HTTPS boundary, without inventing public diagnostic routes.
+The exact hybrid source-process ingress and local-only Swagger
+arrangement still need a scoped technical decision before Readiness.
 
-| Published port (default) | Base mode | Secure modes |
+| Published port (default) | Local HTTPS | Private HTTPS |
 | --- | --- | --- |
-| Web 5173 | Loopback HTTP | Replace with loopback HTTPS for local secure mode; no publication required for remote mode |
-| API 3000 | Keep loopback for documented tooling | Remove direct host publication |
-| PostgreSQL 5432, Redis 6379 | Keep loopback for hybrid development | Keep existing loopback operator tooling, not reachable through tunnel |
-| SMTP 1025, Mailpit 8025 | Keep loopback | Keep existing loopback operator tooling, not reachable through tunnel |
+| Web 5173 | Loopback HTTPS | No host publication required |
+| API 3000 | No direct publication | No direct publication |
+| PostgreSQL 5432, Redis 6379 | Keep loopback development tools | Keep loopback operator tools |
+| SMTP 1025, Mailpit 8025 | Keep loopback development tools | Keep loopback operator tools |
 | OAuth, MCP Gateway, MCP Protocol, Worker | No published ports | No published ports |
 
-This is a local development topology, not a production hosting design.
-Further removal of operator ports requires demonstrated lack of use or
-an explicit change to the development contract. Keep the connector
-off all backend and persistence networks.
+D15 does not impose TLS on isolated internal application transport
+or isolated operator tools and fixtures. Retain private HTTP between
+Web and the appropriate backends and existing MCP workload mTLS.
+These networks are not encrypted; the single-host trust assumption
+must be revisited for distributed deployment. Do not make any
+operator tooling available to cloudflared or to public clients.
 
 Caddy must overwrite forwarding metadata from trusted local context:
 actual TLS scheme, preserved canonical Host (including port), and actual
@@ -233,15 +226,15 @@ WARP private transport does not establish a trusted HTTP forwarder.
 
 Current API Fastify trustProxy is a boolean and OAuth uses both Fastify
 trustProxy and provider.proxy. Merely setting TRUST_PROXY=true in a shared
-network does not establish a trusted last hop. In secure mode restrict
+network does not establish a trusted last hop. Restrict
 Fastify trust to the configured Web peer and ensure OAuth's provider-facing
 raw request can consume proxy metadata only after that peer/protocol check.
 Preserve the issuer's canonical Host handling. Reject invalid or missing
 secure ingress identity rather than infer trust from scheme headers alone.
-Make the secure-mode trust configuration explicit and fail closed;
+Make trusted-peer configuration explicit and fail closed;
 adapt coordinated configuration/tests, with no permissive compatibility
-fallback. Keep default local HTTP and legitimate loopback fixtures
-functional. Final implementation details belong to the Developer after
+fallback. Preserve legitimate isolated fixtures without making their
+transport a supported platform client entry point. Final implementation details belong to the Developer after
 F1 confirms this design; no change to IAM admission or Audit semantics.
 
 ## 4. Route contract
@@ -270,6 +263,12 @@ and replacement IPs without Web restart. No balancing configuration
 beyond one backend per runtime.
 
 ## 5. Safe HTTP parsing and admission
+
+D14 assigns generic HTTP transport protection to Web and authoritative
+input/protocol/business validation to the owning application boundary.
+Neither trusted transport nor proxy validation authorizes an operation.
+Overlapping checks protect distinct boundaries; do not duplicate
+business or protocol rules in Web.
 
 F1 remains a design feasibility finding. Select preservation of the
 existing global ingress rejection boundary and Gateway validation as
@@ -521,7 +520,7 @@ configuration or a permanent dual-runtime test dependency after
 replacement; a differential reference may use the pinned baseline image
 during qualification.
 
-The secure-mode configuration and certificate storage are intentional
+Mandatory HTTPS and certificate storage are intentional
 operational compatibility changes. Stop the old connector before
 switching topology, validate the target with tunnel off, validate private
 access only with synthetic data, remove obsolete remote access and
@@ -603,8 +602,8 @@ Separate repository integration from local operator changes. The
 repository change delivers the replacement configuration and documents
 its supported modes; it must not contact the personal Cloudflare account
 or modify device trust automatically. First establish a coherent
-local-only candidate, then qualify the secure mode, then conduct the
-separately controlled private-access pilot. Preserve the previous
+local HTTPS candidate, then conduct the separately controlled
+private-access pilot after its prerequisites are satisfied. Preserve the previous
 release and required configuration for rollback. Remove experimental
 source files when their replacement is integrated; retire external
 routes, experimental volumes and client trust only as explicit
@@ -638,7 +637,7 @@ requires reassessment of material differences.
 | Transport | Limit edges and unknown length, slow upload, bounded upstream occupancy, abort/deadline, no replay, bounded response and resource use |
 | Diagnostics | Existing synthetic canary suite adapted to actual image and all sinks, strict safe-field schema and useful failure diagnostics |
 | Coordinated behavior | pnpm ci:test:oauth-runtime (adapt the TLS fixture, preserve all journeys), pnpm ci:test:integration as applicable, Gateway and MCP suites, Web/API/OAuth regressions, canonical issuer/cookies/email confirmation |
-| Compose / PKI | Default startup without credentials or tunnel, invalid secure/tunnel configuration fails closed, local TLS and private TLS trust, restart/recreation, unchanged data and workload identities |
+| Compose / PKI | Default HTTPS startup without tunnel credentials, no plaintext listener or redirect, secure cookies, no direct API publication, invalid origin/tunnel configuration fails closed, local/private TLS trust, restart/recreation, unchanged data and workload identities |
 | Cloudflare | Authorized synthetic access and actual negative network/policy/teardown checks; sanitized operator evidence |
 | Integration | Independent Code, Architecture, Functional Compliance and Security/Operational reviews; repository validation and current-state documentation synchronization |
 
@@ -660,7 +659,8 @@ execution is commissioned. D9 permits appropriate evidence allocation,
 not a blanket conversion of design blockers to validation risks.
 The source-based refinement does not establish a formal Readiness Review
 result. Work #304 remains in Preparing until F1 and F2 have a sufficiently
-resolved maintainable design. F3 must retain its mandatory evidence gate.
+resolved maintainable design and the HTTPS-only development tooling
+arrangement is resolved. F3 must retain its mandatory evidence gate.
 
 After the remaining design decisions are resolved, reconcile the scoped
 ingress-specific directions in TD-MCP-RUNTIME-001 and

@@ -59,10 +59,10 @@ recorded on 2026-12-13. This is an AI relay of the maintainer's statement.
 - D1: Replace the production runtime of apps/web with standard Caddy,
   serving the compiled SPA and routing existing HTTP contracts. No
   additional permanent proxy or legacy Nginx path. Avoid custom plugins.
-- D2: Web owns edge TLS and certificate lifecycle. Retain local HTTP
-  without the tunnel; private remote ingress is HTTPS-only. Persist and
-  protect the private CA, distribute only trust certificates and provide
-  rotation and removal procedures. Public CA deployment is separate.
+- D2 (amended by D12–D13): Web owns edge TLS and certificate lifecycle.
+  Persist and protect the private CA, distribute only trust certificates
+  and provide rotation and removal procedures. All client access is
+  HTTPS-only, including local development. Public CA deployment is separate.
 - D3: Cloudflared is optional and can reach only the intended ingress.
   Use narrowly scoped private hostname routing, client enrollment and
   effective Access/network restrictions. Remove remote HTTP after HTTPS
@@ -93,7 +93,8 @@ recorded on 2026-12-13. This is an AI relay of the maintainer's statement.
 
 The maintainer accepted D9–D11 on 2026-12-13 in the
 [human acceptance relay](https://github.com/Oxelio/nolia-platform/issues/304#issuecomment-7673949074).
-The amendment preserves D1–D8 and their conditions.
+The amendment preserved D1–D8 and their conditions at acceptance;
+D2 is subsequently amended by D12–D13 below.
 
 - D9: Discontinue the independent spike. Where a maintainable design is
   sufficiently resolved, allocate mandatory candidate evidence to the
@@ -111,6 +112,34 @@ The amendment preserves D1–D8 and their conditions.
   incompatibility or unavailable required evidence. Nginx remains
   effective until a qualified replacement is integrated; a revised
   Nginx-only target requires explicit structural disposition.
+
+### Accepted HTTPS and boundary amendment — D12–D16
+
+The maintainer accepted D12–D16 on 2026-12-13 in the
+[human acceptance relay](https://github.com/Oxelio/nolia-platform/issues/304#issuecomment-7674289689).
+D12–D13 supersede the original D2 local plaintext option; D16
+supersedes the previous three-mode technical design. Other accepted
+decisions and qualification conditions remain applicable.
+
+- D12: Require HTTPS for every platform client-facing ingress, including
+  local development. Use a trusted certificate and secure cookies by
+  default; no supported plaintext application-client mode.
+- D13: Do not expose a plaintext Web listener or HTTP-to-HTTPS redirect.
+  A client must start with HTTPS; redirecting does not protect the first
+  request. No legacy HTTP fallback.
+- D14: Apply defense in depth by responsibility. Web owns TLS, safe
+  transport and generic HTTP protections; applications own their input
+  contracts, trusted-peer checks, authentication, authorization and
+  protocol/business semantics. Preserve necessary overlapping
+  boundary protections without duplicating domain or protocol engines.
+- D15: Retain isolated internal HTTP where additional TLS is not
+  justified in the single-host trust model. Isolation is not encryption.
+  Preserve existing MCP workload mTLS and private network boundaries;
+  isolated local operator tools and test fixtures are not platform
+  client ingress. Reassess transport trust for distributed deployment.
+- D16: Use HTTPS in the base Compose stack and one explicit optional
+  private-access override. Keep the independent MCP profile; do not
+  retain a plaintext mode or a separate HTTPS enablement overlay.
 
 If standard Caddy cannot satisfy a material guarantee without
 disproportionate workarounds, return to Architecture Design. Nginx-only with
