@@ -2,7 +2,7 @@
 
 **Identifier:** TD-WEB-INGRESS-001
 
-**Artifact status:** Prepared for implementation — mandatory candidate evidence pending
+**Artifact status:** In preparation — D17–D20 accepted; image eligibility and renewed Readiness pending
 
 **Content status:** Proposed Target (implements an Accepted structural scope;
 not effective Current Truth)
@@ -15,7 +15,7 @@ not effective Current Truth)
 
 [Work #304](https://github.com/Oxelio/nolia-platform/issues/304) —
 Architecture Change / Complex. [ADR-0017](../architecture/decisions/0017-single-web-ingress-and-private-access.md)
-owns accepted D1–D16 and rationale. Resolve owners through the
+owns accepted D1–D20 and rationale. Resolve owners through the
 [Project Method Profile](../project/project-method-profile.md); follow the
 adopted Method `703051af50189a70399d82c82ca0f2b17c35f998`.
 Main baseline `d0745554ece752d31d6dee09db88730d57c64a07`; experiment
@@ -307,7 +307,7 @@ business or protocol rules in Web.
 
 ### Selected enforcement placement (F1)
 
-Retain global generic HTTP rejection at Web, including rejection of
+Retain strict generic rejection for routed Web requests, including
 repeated Authorization before forwarding, and authoritative application
 checks at each receiving boundary. The Gateway retains its existing raw
 singleton validation and protocol binding. This is defense in depth,
@@ -331,6 +331,24 @@ fields. The selected placement and native mechanism are a design choice,
 not verified parser equivalence. Preserve the existing early rejection
 and safe forwarding contract, canonical Host/scheme and exact trusted
 peer rules of section 3; do not weaken API/OAuth protection.
+
+### Native server-only operation disposition (D17–D19)
+
+The [Task #306 candidate evidence](https://github.com/Oxelio/nolia-platform/issues/306#issuecomment-7675002148)
+recorded F1 FAIL on Caddy 2.11.9 compiled with Go 1.27.3 under the
+previous global rejection requirement. Routed controls rejected repeated
+Authorization, including with an absent MCP upstream. Server-wide
+OPTIONS * instead returned 200 without a routed access record, whereas
+the Nginx baseline returned 400. Go's native server handler processes
+that operation before Caddy's configured routes. See
+[RFC 9110 section 9.3.7](https://www.rfc-editor.org/rfc/rfc9110.html#section-9.3.7).
+The accepted amendment permits that server-only outcome, not application
+access with ambiguous credentials. Verify the selected candidate maintains
+the server-only boundary and confidentiality; no application dispatch,
+credential selection, authentication challenge, admission or business
+effect is permitted on this path. Retain all routed-request protection
+and approved protocol behavior. The historical failure is not a pass
+on the revised contract; a new candidate requires evidence.
 
 Under D9, qualify the actual selected image/configuration in normal
 candidate implementation and independent review/validation. Retain the
@@ -455,7 +473,9 @@ Do not claim exactly-once execution for repeated client requests.
 
 ## 7. Confidential diagnostics
 
-F3 is a material feasibility finding. Reuse the confidentiality objective
+D19 permits native server-only operations without a routed access record.
+It does not waive confidentiality for any sink or safe diagnostics for
+routed requests. Reuse the confidentiality objective
 of TD-HTTP-LOG-REDACTION-001, not its Nginx configuration. Verification
 links use a fragment today, but arbitrary request input, OAuth state,
 consent identifiers, credentials and response headers remain sensitive.
@@ -694,10 +714,22 @@ satisfied by this plan; Work #302 remains separate.
 
 | Finding | Design disposition | Execution evidence |
 | --- | --- | --- |
-| F1 — HTTP forwarding and singleton protection | Selected native global guard and independent application boundary checks; section 5 | NOT RUN |
+| F1 — HTTP forwarding and singleton protection | D17–D18: routed guard and independent application checks; bounded server-only exception; section 5 | FAIL on prior contract; revised candidate NOT RUN |
 | F2 — Full bounded reception and no replay | Selected finite proxy buffering and bounded existing Gateway reception stage with independent accounting; section 6 | NOT RUN |
-| F3 — Confidential diagnostics | Selected native safe access projection, separated runtime policy and fail-closed output; section 7 | NOT RUN |
+| F3 — Confidential diagnostics | D19: native safe access projection and separate runtime policy; no universal native-operation access record; section 7 | NOT RUN |
 | Local HTTPS tooling | Selected Compose interactive development and local-only HTTPS Swagger; section 3 | NOT RUN |
+
+### Image eligibility (D20)
+
+The failed candidate used Caddy 2.11.9 with Go 1.27.3. The Developer
+reported later Go net/http security fixes and an unchanged rolling
+image index. Assess applicable upstream advisories, actual image
+identity and compiled toolchain before renewed Readiness; identify a
+maintained eligible standard distribution. See
+[Go release history](https://go.dev/doc/devel/release). No prior image
+approval is inferred. If no eligible artifact is available, retain the
+current runtime and return to the owning decision rather than waive
+applicable fixes or introduce a custom build.
 
 The prior dual-proxy test and source inspection cannot establish runtime
 equivalence. The independent spike remains discontinued; no substitute
@@ -711,5 +743,6 @@ The scoped ingress-specific directions in TD-MCP-RUNTIME-001 and
 TD-HTTP-LOG-REDACTION-001 have been reconciled. The authorized execution
 plan is recorded in the native Task Sub-issues of Work #304. Readiness
 and execution authority remain with the applicable Method gates and
-operational owners, not this Technical Design. No execution evidence
-has been obtained.
+operational owners, not this Technical Design. The earlier candidate
+failure is recorded above; F2/F3 and the revised candidate remain
+unqualified. The previous Readiness result must be reassessed.

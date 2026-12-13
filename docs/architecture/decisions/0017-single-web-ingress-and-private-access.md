@@ -141,6 +141,35 @@ decisions and qualification conditions remain applicable.
   private-access override. Keep the independent MCP profile; do not
   retain a plaintext mode or a separate HTTPS enablement overlay.
 
+### Accepted server boundary amendment — D17–D20
+
+The maintainer accepted D17–D20 on 2026-12-13 in the
+[human acceptance relay](https://github.com/Oxelio/nolia-platform/issues/304#issuecomment-7675059107).
+[Task #306 evidence](https://github.com/Oxelio/nolia-platform/issues/306#issuecomment-7675002148)
+established a difference in native server-wide HTTP handling, not a
+demonstrated bypass of application authorization. This amendment narrows
+the technical rejection and access-record scope without changing approved
+functional behavior.
+
+- D17: Retain strict duplicate Authorization rejection for routed Web
+  and application requests, including pre-forwarding rejection when
+  upstreams are unavailable. Preserve D4 and application boundary checks.
+- D18: Permit native server-only HTTP operations, specifically the
+  observed server-wide OPTIONS * behavior, provided no credential
+  processing, application access or business effect occurs. This is
+  not a general exemption for requests that could reach applications.
+- D19: Preserve confidentiality in all repository-controlled sinks.
+  Native server-only operations need not produce an application access
+  record; routed request diagnostics remain required and safe.
+- D20: Retain standard Caddy and select an eligible maintained image
+  considering applicable security fixes, including its compiled Go
+  toolchain. Pin the selected artifact and qualify it on the candidate.
+
+The failed F1 result remains historical evidence against the previous
+contract. No runtime is qualified by this amendment alone. D9 and D11
+remain applicable; no custom build, second proxy or unapproved relaxation
+is selected. SF-MCP-001 AC-14/15 remain unchanged.
+
 If standard Caddy cannot satisfy a material guarantee without
 disproportionate workarounds, return to Architecture Design. Nginx-only with
 managed TLS remains the alternative, not a second supported runtime.
