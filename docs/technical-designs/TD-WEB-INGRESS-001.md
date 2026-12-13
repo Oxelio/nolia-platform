@@ -83,10 +83,10 @@ repeat material pinned-image evidence.
 D12–D13 and D16 supersede the earlier three-mode design. HTTPS is
 mandatory for platform client access, including local development.
 
-| Mode | Canonical Web origin | Web listener | Host access | Connector |
-| --- | --- | --- | --- | --- |
-| Default local | https://localhost:5173 (configurable port) | TLS 443 | Loopback TLS mapping | Absent |
-| Private remote | https://nolia-web.internal (explicit operator hostname) | TLS 443 | No host port required | Explicit opt-in |
+| Mode           | Canonical Web origin                                    | Web listener | Host access           | Connector       |
+| -------------- | ------------------------------------------------------- | ------------ | --------------------- | --------------- |
+| Default local  | https://localhost:5173 (configurable port)              | TLS 443      | Loopback TLS mapping  | Absent          |
+| Private remote | https://nolia-web.internal (explicit operator hostname) | TLS 443      | No host port required | Explicit opt-in |
 
 No plaintext Web listener and no HTTP-to-HTTPS redirect listener.
 Disable automatic redirects without disabling certificate management.
@@ -105,10 +105,10 @@ routing configuration. The connector and tunnel network belong
 exclusively to the private override. Retain the independent MCP
 profile; no redundant tunnel profile or HTTPS enablement overlay.
 
-| Composition | Intended use |
-| --- | --- |
-| Base only | Local HTTPS development and CI default |
-| Base + private override | Controlled private remote mode |
+| Composition             | Intended use                           |
+| ----------------------- | -------------------------------------- |
+| Base only               | Local HTTPS development and CI default |
+| Base + private override | Controlled private remote mode         |
 
 Use descriptive filenames consistent with repository conventions.
 Retire compose.https-test.yml, the root experimental Caddyfile, and
@@ -159,8 +159,7 @@ independent host strings. Preserve existing explicit issuer and MCP
 configuration requirements. Do not regenerate credentials or enable
 delegated authorization as a side effect of selecting HTTPS.
 
-Keep the existing default local host port 5173, now mapped to TLS
-443. Allow an explicitly configured alternative HTTPS host port.
+Keep the existing default local host port 5173, now mapped to TLS 443. Allow an explicitly configured alternative HTTPS host port.
 The private origin has no required host publication. Its hostname is
 operator configuration, not a hardcoded product domain. Reject
 incoherent origin/listener/port selections.
@@ -235,13 +234,13 @@ and [Compose Watch](https://docs.docker.com/compose/how-tos/file-watch/).
 The exact local build commands and plugin route list belong to
 implementation and candidate validation.
 
-| Published port (default) | Local HTTPS | Private HTTPS |
-| --- | --- | --- |
-| Web 5173 | Loopback HTTPS | No host publication required |
-| API 3000 | No direct publication | No direct publication |
-| PostgreSQL 5432, Redis 6379 | Keep loopback development tools | Keep loopback operator tools |
-| SMTP 1025, Mailpit 8025 | Keep loopback development tools | Keep loopback operator tools |
-| OAuth, MCP Gateway, MCP Protocol, Worker | No published ports | No published ports |
+| Published port (default)                 | Local HTTPS                     | Private HTTPS                |
+| ---------------------------------------- | ------------------------------- | ---------------------------- |
+| Web 5173                                 | Loopback HTTPS                  | No host publication required |
+| API 3000                                 | No direct publication           | No direct publication        |
+| PostgreSQL 5432, Redis 6379              | Keep loopback development tools | Keep loopback operator tools |
+| SMTP 1025, Mailpit 8025                  | Keep loopback development tools | Keep loopback operator tools |
+| OAuth, MCP Gateway, MCP Protocol, Worker | No published ports              | No published ports           |
 
 D15 does not impose TLS on isolated internal application transport
 or isolated operator tools and fixtures. Retain private HTTP between
@@ -279,15 +278,15 @@ explicit ordering. Do not strip or rewrite matched upstream paths or
 queries unless the existing contract already does so. Public path
 normalization must not create access to internal endpoints.
 
-| Existing route | Destination |
-| --- | --- |
-| /api/… and /v1/… | API :3000 |
-| /docs and required existing /docs/… routes | API :3000, local HTTPS mode only |
-| /auth, /auth/{existing identifier}, /token, /.well-known/oauth-authorization-server | OAuth :3001 |
-| /oauth/consent/{existing identifier}/decision | OAuth :3001 |
-| /oauth/consent/{existing identifier} | SPA with no-store and no-referrer |
-| /mcp and /.well-known/oauth-protected-resource/mcp (exact) | MCP Gateway :3002 |
-| Other frontend paths | Static file or existing SPA fallback |
+| Existing route                                                                      | Destination                          |
+| ----------------------------------------------------------------------------------- | ------------------------------------ |
+| /api/… and /v1/…                                                                    | API :3000                            |
+| /docs and required existing /docs/… routes                                          | API :3000, local HTTPS mode only     |
+| /auth, /auth/{existing identifier}, /token, /.well-known/oauth-authorization-server | OAuth :3001                          |
+| /oauth/consent/{existing identifier}/decision                                       | OAuth :3001                          |
+| /oauth/consent/{existing identifier}                                                | SPA with no-store and no-referrer    |
+| /mcp and /.well-known/oauth-protected-resource/mcp (exact)                          | MCP Gateway :3002                    |
+| Other frontend paths                                                                | Static file or existing SPA fallback |
 
 Retain existing identifier constraints and current error/fallback behavior.
 No direct route to Gateway health/private consume or protocol runtime.
@@ -466,16 +465,16 @@ runtime, generic pipeline, protocol parser or queue. Separate
 reception from exchange/invocation accounting. The Web buffer remains
 a transport protection, not the authority for request validity.
 
-| Resource | Initial target |
-| --- | --- |
-| Public Gateway connections | Retain existing cap 32 |
-| Public header limit / header timeout | Retain 8 KiB / 2 s |
-| External body | Retain 32 KiB maximum |
-| Concurrent receiving/binding requests | At most 8, separately accounted within the existing connection cap |
-| Concurrent trusted public exchanges | Retain 8 |
-| Concurrent invocations / execution | Retain existing contract and execution limits |
-| Gateway budget | Retain original 6 s monotonic budget from entry to the Gateway transport; no reset at transition |
-| Private exchange / workload / DB limits | Unchanged |
+| Resource                                | Initial target                                                                                   |
+| --------------------------------------- | ------------------------------------------------------------------------------------------------ |
+| Public Gateway connections              | Retain existing cap 32                                                                           |
+| Public header limit / header timeout    | Retain 8 KiB / 2 s                                                                               |
+| External body                           | Retain 32 KiB maximum                                                                            |
+| Concurrent receiving/binding requests   | At most 8, separately accounted within the existing connection cap                               |
+| Concurrent trusted public exchanges     | Retain 8                                                                                         |
+| Concurrent invocations / execution      | Retain existing contract and execution limits                                                    |
+| Gateway budget                          | Retain original 6 s monotonic budget from entry to the Gateway transport; no reset at transition |
+| Private exchange / workload / DB limits | Unchanged                                                                                        |
 
 Eight receiving buffers of 32 KiB are 256 KiB of raw body storage,
 not a heap/RSS estimate. Account for retained data at transition,
@@ -578,6 +577,7 @@ Do not assume the access filter applies to runtime/parser/startup logs.
 Verify actual logger routing, all sinks, malformed early requests and
 error paths; strict schema checks prevent new arbitrary fields entering
 access output. No post-write secret scrubbing or generic redactor.
+
 ### Selected diagnostics policy under D9
 
 Select native structured access records with a closed safe-field schema,
@@ -726,16 +726,16 @@ following affected owners and implementation consumers. Refresh this
 inventory against the actual candidate, including references missed by
 search indexing.
 
-| Area | Disposition when the qualified replacement is integrated |
-| --- | --- |
-| apps/web/Dockerfile and nginx.conf | Replace runtime/configuration; remove obsolete Nginx files |
-| Root Caddyfile and compose.https-test.yml | Retire the experiment in favor of the single Web runtime |
+| Area                                                                          | Disposition when the qualified replacement is integrated                                                                                                       |
+| ----------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| apps/web/Dockerfile and nginx.conf                                            | Replace runtime/configuration; remove obsolete Nginx files                                                                                                     |
+| Root Caddyfile and compose.https-test.yml                                     | Retire the experiment in favor of the single Web runtime                                                                                                       |
 | apps/web/test/nginx-log-confidentiality.sh and repository-validation workflow | Preserve the confidentiality objective on the actual replacement image; remove the obsolete image-specific harness only after equivalent evidence is available |
-| scripts/run-oauth-runtime-smoke.test.ts | Replace the Nginx-specific TLS fixture; retain coordinated runtime behavior and evidence |
-| TD-MCP-RUNTIME-001 and TD-HTTP-LOG-REDACTION-001 | Explicitly reconcile scoped ingress implementation constraints after the remaining design findings are resolved |
-| Current architecture overview, backend runtime operations and getting started | Synchronize effective runtime and operator instructions only with integrated effect |
-| TD-MCP-001, TD-OAUTH-001 and TD-EMAIL-VERIFICATION-001 | Distinguish original scoped evidence and historical references from still-applicable target constraints; reference the replacement where needed |
-| SF-EMAIL-VERIFICATION-001 | Its Nginx reference limits historical approval authority; no functional amendment is required |
+| scripts/run-oauth-runtime-smoke.test.ts                                       | Replace the Nginx-specific TLS fixture; retain coordinated runtime behavior and evidence                                                                       |
+| TD-MCP-RUNTIME-001 and TD-HTTP-LOG-REDACTION-001                              | Explicitly reconcile scoped ingress implementation constraints after the remaining design findings are resolved                                                |
+| Current architecture overview, backend runtime operations and getting started | Synchronize effective runtime and operator instructions only with integrated effect                                                                            |
+| TD-MCP-001, TD-OAUTH-001 and TD-EMAIL-VERIFICATION-001                        | Distinguish original scoped evidence and historical references from still-applicable target constraints; reference the replacement where needed                |
+| SF-EMAIL-VERIFICATION-001                                                     | Its Nginx reference limits historical approval authority; no functional amendment is required                                                                  |
 
 Do not mechanically replace every mention of Nginx with Caddy. A reference
 to an original approval or historical implementation is not a dependency
@@ -781,16 +781,16 @@ Work is eligible for those activities. Record exact
 image/version information and evidence limitations; a changed image
 requires reassessment of material differences.
 
-| Boundary | Candidate evidence |
-| --- | --- |
-| Ingress image | Configuration validation, static SPA/assets, exact paths and normalization, consent response headers, missing/upstream replacement, no unintended endpoints, non-root and storage/admin restrictions |
-| HTTP security | Duplicate/malformed distinction, hostile Connection/framing/trailers, HTTP/1.1 and HTTP/2, trusted peer and generated metadata, no direct-origin spoofing |
-| Transport | Limit edges and unknown length, slow upload, bounded upstream occupancy, abort/deadline, no replay, bounded response and resource use |
-| Diagnostics | Existing synthetic canary suite adapted to actual image and all sinks, strict safe-field schema and useful failure diagnostics |
-| Coordinated behavior | pnpm ci:test:oauth-runtime (adapt the TLS fixture, preserve all journeys), pnpm ci:test:integration as applicable, Gateway and MCP suites, Web/API/OAuth regressions, canonical issuer/cookies/email confirmation |
-| Compose / PKI | Default HTTPS startup without tunnel credentials, no plaintext listener or redirect, secure cookies, no direct API publication, invalid origin/tunnel configuration fails closed, local/private TLS trust, restart/recreation, unchanged data and workload identities |
-| Private connectivity | Local configuration, topology and lifecycle with isolated synthetic fixtures; actual owner-only WARP/Access and HTTPS trust, positive/negative policy and lifecycle evidence, authorized private-development activation in #304 |
-| Integration | Independent Code, Architecture, Functional Compliance and Security/Operational reviews; repository validation and current-state documentation synchronization |
+| Boundary             | Candidate evidence                                                                                                                                                                                                                                                    |
+| -------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Ingress image        | Configuration validation, static SPA/assets, exact paths and normalization, consent response headers, missing/upstream replacement, no unintended endpoints, non-root and storage/admin restrictions                                                                  |
+| HTTP security        | Duplicate/malformed distinction, hostile Connection/framing/trailers, HTTP/1.1 and HTTP/2, trusted peer and generated metadata, no direct-origin spoofing                                                                                                             |
+| Transport            | Limit edges and unknown length, slow upload, bounded upstream occupancy, abort/deadline, no replay, bounded response and resource use                                                                                                                                 |
+| Diagnostics          | Existing synthetic canary suite adapted to actual image and all sinks, strict safe-field schema and useful failure diagnostics                                                                                                                                        |
+| Coordinated behavior | pnpm ci:test:oauth-runtime (adapt the TLS fixture, preserve all journeys), pnpm ci:test:integration as applicable, Gateway and MCP suites, Web/API/OAuth regressions, canonical issuer/cookies/email confirmation                                                     |
+| Compose / PKI        | Default HTTPS startup without tunnel credentials, no plaintext listener or redirect, secure cookies, no direct API publication, invalid origin/tunnel configuration fails closed, local/private TLS trust, restart/recreation, unchanged data and workload identities |
+| Private connectivity | Local configuration, topology and lifecycle with isolated synthetic fixtures; actual owner-only WARP/Access and HTTPS trust, positive/negative policy and lifecycle evidence, authorized private-development activation in #304                                       |
+| Integration          | Independent Code, Architecture, Functional Compliance and Security/Operational reviews; repository validation and current-state documentation synchronization                                                                                                         |
 
 Verify documentation links, formatting and git diff --check per project
 policy. No hosted ChatGPT qualification or real-account activation is
@@ -798,12 +798,12 @@ satisfied by this plan; Work #302 remains separate.
 
 ## 11. Preparation findings and sequencing
 
-| Finding | Design disposition | Execution evidence |
-| --- | --- | --- |
+| Finding                                       | Design disposition                                                                                                                                     | Execution evidence                                                |
+| --------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------ | ----------------------------------------------------------------- |
 | F1 — HTTP forwarding and singleton protection | D17–D18/D23–D24: routed guard, independent receiving checks, bounded server-only exception, ordinary Cookie exclusion and trailer authority; section 5 | Three prior contract FAIL results retained; D24 candidate NOT RUN |
-| F2 — Full bounded reception and no replay | Selected finite proxy buffering and bounded existing Gateway reception stage with independent accounting; section 6 | NOT RUN |
-| F3 — Confidential diagnostics | D19: native safe access projection and separate runtime policy; no universal native-operation access record; section 7 | NOT RUN |
-| Local HTTPS tooling | Selected Compose interactive development and local-only HTTPS Swagger; section 3 | NOT RUN |
+| F2 — Full bounded reception and no replay     | Selected finite proxy buffering and bounded existing Gateway reception stage with independent accounting; section 6                                    | NOT RUN                                                           |
+| F3 — Confidential diagnostics                 | D19: native safe access projection and separate runtime policy; no universal native-operation access record; section 7                                 | NOT RUN                                                           |
+| Local HTTPS tooling                           | Selected Compose interactive development and local-only HTTPS Swagger; section 3                                                                       | NOT RUN                                                           |
 
 ### Image eligibility (D20)
 

@@ -38,11 +38,11 @@ configuration is not sufficient if it weakens these guarantees.
 
 ## Alternatives considered
 
-| Alternative | Benefit | Limitation |
-| --- | --- | --- |
-| Nginx-only with managed TLS | Mature, existing qualified transport and logging behavior | Separate private certificate lifecycle and trust provisioning |
-| Caddy in front of Nginx | Retains existing routes; demonstrated private TLS | Two permanent proxies, more trust hops and overlapping responsibilities |
-| Caddy-only | Native TLS/private PKI, HTTP routing, static files and future balancing | Must qualify security-sensitive differences in HTTP parsing, buffering, retries and logging |
+| Alternative                 | Benefit                                                                 | Limitation                                                                                  |
+| --------------------------- | ----------------------------------------------------------------------- | ------------------------------------------------------------------------------------------- |
+| Nginx-only with managed TLS | Mature, existing qualified transport and logging behavior               | Separate private certificate lifecycle and trust provisioning                               |
+| Caddy in front of Nginx     | Retains existing routes; demonstrated private TLS                       | Two permanent proxies, more trust hops and overlapping responsibilities                     |
+| Caddy-only                  | Native TLS/private PKI, HTTP routing, static files and future balancing | Must qualify security-sensitive differences in HTTP parsing, buffering, retries and logging |
 
 Nginx's extensive caching, TCP/UDP proxy and rate-limiting capabilities are
 not used by the current Web ingress. No Nolia-specific benchmark establishes
