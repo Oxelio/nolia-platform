@@ -46,6 +46,22 @@ The [P1/P2 functional acceptance](https://github.com/Oxelio/nolia-platform/issue
 was incorporated in SF-MCP-001 and integrated with PR #301. It changes only
 scoped compound-error precedence and its Audit consequences.
 
+### Scoped replacement target — Work #304
+
+[TD-WEB-INGRESS-001](TD-WEB-INGRESS-001.md), under accepted
+[ADR-0017](../architecture/decisions/0017-single-web-ingress-and-private-access.md),
+owns the proposed replacement of the Nginx-specific ingress, forwarding,
+request-buffering and public reception/accounting choices for Work #304.
+It preserves the approved protocol rejection, private workload isolation,
+request-bound invocation, resource and cancellation/no-replay guarantees
+of this Work. The selected target separates bounded public reception
+from trusted exchange/invocation accounting in the existing Gateway.
+The earlier qualified Nginx-specific implementation remains historical
+evidence for #254 and effective until a qualified #304 replacement is
+integrated. Do not apply both implementations in parallel or infer a
+functional waiver. See the replacement design for exact scope and
+mandatory candidate evidence.
+
 ## 1. Scope and responsibilities
 
 | Boundary                                         | Owns                                                                                                              | Must not own                                                                        |

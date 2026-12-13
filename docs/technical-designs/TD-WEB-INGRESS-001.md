@@ -2,7 +2,7 @@
 
 **Identifier:** TD-WEB-INGRESS-001
 
-**Artifact status:** In preparation — source-based design dispositions refined; F1 and F2 decisions remain open
+**Artifact status:** In preparation — technical choices selected; candidate evidence pending
 
 **Content status:** Proposed Target (implements an Accepted structural scope;
 not effective Current Truth)
@@ -196,10 +196,44 @@ Docker network selection. Remove direct host publication of the API in both mode
 bypassing the platform ingress. Existing getting-started instructions
 document API/Swagger on port 3000 and hybrid source development.
 These plaintext platform client entry points must be migrated,
-not maintained as legacy. Preserve legitimate tooling through the
-HTTPS boundary, without inventing public diagnostic routes.
-The exact hybrid source-process ingress and local-only Swagger
-arrangement still need a scoped technical decision before Readiness.
+not maintained as legacy. Preserve legitimate tooling through the HTTPS boundary without
+inventing public diagnostic routes.
+
+### Local developer workflow
+
+Select the base HTTPS Compose stack as the supported interactive
+end-to-end development environment. Use the existing build/recreate
+workflow for changed services. Keep the existing source-process
+commands where useful for isolated component debugging, tests and
+maintenance; do not retain the old browser-to-plaintext-host-API
+workflow as a supported platform entry point. A separate hot-reload
+topology is not required for #304. This intentionally changes the
+previous hybrid workflow: interactive integrated changes may need
+a container rebuild. Docker Compose Watch can be considered later
+if needed, without opening another client ingress.
+
+Use the same relative API base in the browser in all supported
+platform modes. Remove the hardcoded plaintext localhost API fallback
+and update affected examples, origin/cookie settings and email URLs.
+Do not start a development server in the deployed Web image.
+
+Retain the existing Swagger UI only for the loopback local HTTPS
+stack, using its current /docs prefix, associated specification and
+asset paths through the same Caddy ingress. Set the OpenAPI server
+to the same origin (relative URL or validated canonical origin).
+The current API registers Swagger UI unconditionally and advertises
+http://localhost:3000; change that behavior for the target. Disable
+Swagger UI registration and its ingress route in private mode; do not
+make diagnostic routes remotely reachable merely because Access
+restricts enrollment. Keep application route authorization unchanged.
+Use one explicit local tooling setting with a safe disabled default
+outside the local stack; no new public API or second listener.
+The API's OpenAPI generation can remain available to necessary
+internal tests/tools. See the upstream
+[Swagger UI documentation](https://github.com/fastify/fastify-swagger-ui)
+and [Compose Watch](https://docs.docker.com/compose/how-tos/file-watch/).
+The exact local build commands and plugin route list belong to
+implementation and candidate validation.
 
 | Published port (default) | Local HTTPS | Private HTTPS |
 | --- | --- | --- |
@@ -234,8 +268,8 @@ secure ingress identity rather than infer trust from scheme headers alone.
 Make trusted-peer configuration explicit and fail closed;
 adapt coordinated configuration/tests, with no permissive compatibility
 fallback. Preserve legitimate isolated fixtures without making their
-transport a supported platform client entry point. Final implementation details belong to the Developer after
-F1 confirms this design; no change to IAM admission or Audit semantics.
+transport a supported platform client entry point. Final local implementation details belong to the Developer within
+this design; no change to IAM admission or Audit semantics.
 
 ## 4. Route contract
 
@@ -247,6 +281,7 @@ normalization must not create access to internal endpoints.
 | Existing route | Destination |
 | --- | --- |
 | /api/… and /v1/… | API :3000 |
+| /docs and required existing /docs/… routes | API :3000, local HTTPS mode only |
 | /auth, /auth/{existing identifier}, /token, /.well-known/oauth-authorization-server | OAuth :3001 |
 | /oauth/consent/{existing identifier}/decision | OAuth :3001 |
 | /oauth/consent/{existing identifier} | SPA with no-store and no-referrer |
@@ -270,51 +305,48 @@ Neither trusted transport nor proxy validation authorizes an operation.
 Overlapping checks protect distinct boundaries; do not duplicate
 business or protocol rules in Web.
 
-F1 remains a design feasibility finding. Select preservation of the
-existing global ingress rejection boundary and Gateway validation as
-the preferred placement; do not delegate all global protection to MCP. Caddy v2.11.9
-[cloneRequest](https://github.com/caddyserver/caddy/blob/v2.11.9/modules/caddyhttp/reverseproxy/reverseproxy.go#L1642-L1668)
-copies header arrays; Go HTTP/1.1 writes separate values. But Caddy removes
-fields named by Connection and special protocol headers may normalize
-before routing. Gateway's headersDistinct rejects repeated singleton
-fields before reservation/admission. Do not rely on that check after
-lossy normalization.
+### Selected enforcement placement (F1)
 
-Maintain existing global Authorization duplicate rejection (including
-API/OAuth and unavailable upstreams) where necessary. Prefer a simple
-native ingress guard for global equivalence if needed rather than adding
-a second parser to each backend. Candidate: capture an entire individual
-Authorization field with header_regexp, compare its value with the joined
-header placeholder using CEL, reject when different. Pinned
-[header matcher](https://github.com/caddyserver/caddy/blob/v2.11.9/modules/caddyhttp/matchers.go#L1328-L1346)
-and [placeholder](https://github.com/caddyserver/caddy/blob/v2.11.9/modules/caddyhttp/replacer.go#L72-L79)
-support the underlying operations; this is not executed evidence.
-A single malformed field containing a comma is not a repeated field.
-Reject unsafe Connection nominations of credential, framing and
-security-relevant end-to-end fields before transformations; reject
-ambiguous framing, and ensure invalid trailers cannot introduce
-credentials or routing metadata. Preserve Gateway's singleton check as
-defense in depth. Do not overwrite Authorization through header_up.
+Retain global generic HTTP rejection at Web, including rejection of
+repeated Authorization before forwarding, and authoritative application
+checks at each receiving boundary. The Gateway retains its existing raw
+singleton validation and protocol binding. This is defense in depth,
+not a second implementation of MCP or authentication in Caddy.
+Use native Caddy matching and ordered routing only. The previously
+identified full-field capture and joined-value comparison is the initial
+native implementation candidate; the Developer may simplify the local
+configuration with equivalent native functionality. Do not normalize
+ambiguous credentials, conflate one malformed value with repetition,
+or rely on backend behavior after information has been lost.
 
-If qualified, Gateway-only MCP rejection remains an allowed alternative
-under D4 provided global API/OAuth protection and AC-15 are preserved
-and the existing Nginx before-forwarding direction is explicitly revised.
-A native ingress guard avoids needing that relaxation for Authorization.
-Do not choose this alternative in implementation without F1 disposition.
-No custom plugin or fragile parsing workaround is authorized by default.
+Source basis: pinned
+[header matcher](https://github.com/caddyserver/caddy/blob/v2.11.9/modules/caddyhttp/matchers.go#L1328-L1346),
+[placeholder](https://github.com/caddyserver/caddy/blob/v2.11.9/modules/caddyhttp/replacer.go#L72-L79),
+[reverse proxy request cloning](https://github.com/caddyserver/caddy/blob/v2.11.9/modules/caddyhttp/reverseproxy/reverseproxy.go#L1642-L1668),
+and [official matcher documentation](https://caddyserver.com/docs/caddyfile/matchers).
+The current documentation supports native regex capture, placeholders
+and CEL; it does not promise a dedicated occurrence-count operator.
+The reverse proxy copies header arrays but also processes hop-by-hop
+fields. The selected placement and native mechanism are a design choice,
+not verified parser equivalence. Preserve the existing early rejection
+and safe forwarding contract, canonical Host/scheme and exact trusted
+peer rules of section 3; do not weaken API/OAuth protection.
 
-The official [matcher reference](https://caddyserver.com/docs/caddyfile/matchers)
-documents header matching, regular-expression captures and CEL, not a
-first-class field-occurrence-count contract. This supports further design
-assessment of the previously identified native guard, but does not
-establish its complete parser semantics. F1's placement is narrowed;
-the maintainable native enforcement mechanism remains unresolved.
-Do not treat the absence of a documented count operator as proof that
-standard Caddy is incapable of the required behavior.
+Under D9, qualify the actual selected image/configuration in normal
+candidate implementation and independent review/validation. Retain the
+existing regression assertions for distinction between duplicate and
+single malformed Authorization, early rejection even when an upstream
+is unavailable, trusted forwarding and the approved MCP AC-14/15.
+No standalone experiment, custom plugin, second proxy, or ad hoc
+application-level reconstruction of information lost at Web.
+If the native guard cannot satisfy the contract cleanly, stop and return
+to Architecture Design under D11; no silent change of enforcement
+placement or acceptance criteria. No security-sensitive configuration
+is considered qualified from documentation alone.
 
 ## 6. Resource bounds and no replay
 
-F2 is a material feasibility finding. Preserve baseline body limits
+Preserve baseline body limits
 (32 KiB MCP; 56 KiB OAuth; ordinary Nginx default 1 MiB elsewhere),
 including actual API/OAuth application-level limits. Bound header size,
 read time, request memory and concurrent ingress usage proportionally;
@@ -324,66 +356,79 @@ connect/write/read bounds consistent with the existing 2 s / 8 s / 8 s
 upstream values and the authoritative Gateway budget. Do not increase the
 Gateway deadline or invocation capacity to accommodate the proxy.
 
-Caddy candidate uses request_body max_size plus bounded request_buffers
-at limit + 1 for the MCP path to force EOF for valid maximum-size bodies,
-with bounded read time. For known oversized bodies reject before
-forwarding. For unknown length, the pinned
-[request body implementation](https://github.com/caddyserver/caddy/blob/v2.11.9/modules/caddyhttp/requestbody/requestbody.go#L69-L78)
-wraps reads; [bufferedBody](https://github.com/caddyserver/caddy/blob/v2.11.9/modules/caddyhttp/reverseproxy/reverseproxy.go#L1580-L1614)
-can retain the underlying reader on errors or limit exhaustion. Therefore
-a numerical buffer limit alone does not prove complete upload or 413
-behavior. Require complete bounded valid upload before the upstream
-occupies a Gateway exchange; malformed/oversize/error streams must never
-produce a valid invocation or business effect. Assess whether the
-existing rejected-body status and upstream resource bound can be preserved
-with the standard runtime. Incremental requests must not bypass buffering;
-assess their 501 behavior against the approved protocol profile, not as a
-new functional rule. Return to design if equivalence is not maintainable.
+### Selected reception design (F2)
 
-### Reception ownership under D10
+Retain Caddy's native bounded body limit and finite request buffering
+for ordinary MCP uploads; do not introduce unlimited buffering.
+The upstream [reverse proxy documentation](https://caddyserver.com/docs/caddyfile/directives/reverse_proxy)
+describes finite buffering and special incremental delivery behavior.
+Pinned [body limit](https://github.com/caddyserver/caddy/blob/v2.11.9/modules/caddyhttp/requestbody/requestbody.go#L69-L78)
+and [buffering source](https://github.com/caddyserver/caddy/blob/v2.11.9/modules/caddyhttp/reverseproxy/reverseproxy.go#L1580-L1614)
+show why buffering alone does not establish a complete-valid-body
+boundary on every failed or interrupted read. Do not make trusted
+processing capacity depend on that assumption.
 
-The documented request_body limit and reverse_proxy buffers bound reads,
-but do not establish that every incomplete or failed read stops upstream
-processing before Gateway resources are reserved. The current upstream
-documentation also describes distinct handling of incremental requests.
-See [request_body](https://caddyserver.com/docs/caddyfile/directives/request_body)
-and [reverse_proxy](https://caddyserver.com/docs/caddyfile/directives/reverse_proxy).
-These are documentation and pinned-source findings, not executed tests.
+Select D10's bounded reception stage in the existing Gateway HTTP
+adapter, in addition to generic Web transport protection. Reuse
+transport.ts body collection and ingress.ts binding; no additional
+runtime, generic pipeline, protocol parser or queue. Separate
+reception from exchange/invocation accounting. The Web buffer remains
+a transport protection, not the authority for request validity.
 
-The integrated Gateway already owns a byte-bounded body collector in
-transport.ts and an unambiguous JSON/binding path in ingress.ts. Its
-public listener caps connections at 32 and uses an 8 KiB header limit,
-2 s header timeout and 6 s request timeout, with periodic timeout checks.
-The private listener has its own separate connection/accounting limits.
-At present the public exchange reservation precedes body collection;
-the invocation reservation follows successful binding. These are three
-different resource lifetimes. Node's
-[HTTP API](https://nodejs.org/api/http.html) distinguishes whole-request
-timeouts, header timeouts and connection checks.
+| Resource | Initial target |
+| --- | --- |
+| Public Gateway connections | Retain existing cap 32 |
+| Public header limit / header timeout | Retain 8 KiB / 2 s |
+| External body | Retain 32 KiB maximum |
+| Concurrent receiving/binding requests | At most 8, separately accounted within the existing connection cap |
+| Concurrent trusted public exchanges | Retain 8 |
+| Concurrent invocations / execution | Retain existing contract and execution limits |
+| Gateway budget | Retain original 6 s monotonic budget from entry to the Gateway transport; no reset at transition |
+| Private exchange / workload / DB limits | Unchanged |
 
-Prefer a bounded reception stage in the existing Gateway HTTP adapter
-over introducing a new runtime or requiring the proxy to implement
-business admission. Reuse the current body collector and binding logic.
-Do not duplicate parsing in another package or introduce a generic
-pipeline framework. Reception may hold only bounded HTTP resources and
-must not reserve trusted execution capacity. Transfer to the existing
-exchange only after complete valid reception; preserve the separately
-accounted invocation and admitted-execution lifetimes. No waiting queue
-or refreshed authoritative deadline at the transition. Preserve rejection
-precedence, cancellation, technical failure classification and all
-private callback protections. The existing six-second monotonic Gateway
-budget must not be extended by resetting it between stages.
+Eight receiving buffers of 32 KiB are 256 KiB of raw body storage,
+not a heap/RSS estimate. Account for retained data at transition,
+parser objects, sockets and proxy buffers. Keep the existing Gateway
+container resource envelope and explicit timeout/connection bounds;
+qualify actual consumption and overload behavior on the candidate.
+The public connection cap, CPU and memory are shared. This design
+protects the trusted exchange/invocation counters from incomplete
+uploads but does not promise dedicated physical connections or
+absolute availability under overload. Preserve the existing bounded
+temporary-failure outcome rather than queue or grant extra capacity.
+If material availability/resource regression remains, return to
+Architecture Design; do not merely increase limits.
 
-This is a preferred design direction, not yet an executable design:
-the public connection cap is shared by reception and processing.
-Separate counters alone do not prove protection of available connections,
-CPU, memory or the existing public exchange capacity. Resolve the
-combined resource envelope and the compatibility of the upload/processing
-deadline before selecting D10's alternative. Do not silently introduce
-a new externally observable timeout or weaken the current availability
-guarantee. If preserving complete bounded reception at Web is simpler,
-retain that technical boundary. The decision must be explicit, not two
-permanent implementations.
+Keep trust, singleton and readiness/overload precedence of the
+current HTTP adapter. Reserve bounded reception capacity before
+reading a supported request; release only once its reception work
+has actually settled. A complete valid bounded body and binding
+must exist before transferring to a trusted exchange. Check remaining
+budget, readiness, cancellation and exchange availability at the
+transition. Transfer accounting without a gap or duplicate ownership;
+when unavailable return the existing sanitized temporary failure.
+Public metadata remains independent of body collection and retains
+its bounded exchange accounting. Invalid, incomplete, oversized or
+cancelled reception must not reserve an invocation or dispatch
+business work. Preserve existing status and protocol semantics,
+including accepted finite MCP request profile; do not create a new
+business rule from Caddy incremental behavior. Preserve independent
+execution settlement after disconnect and callback isolation.
+No extension of the authoritative request deadline; transport
+receipt and final socket accounting remain bounded. Node
+[HTTP API](https://nodejs.org/api/http.html) documents separate
+request/header timeouts and connection checks; retain an explicit
+monotonic budget rather than relying solely on periodic HTTP timeouts.
+
+This is the selected technical boundary within accepted D10, not
+evidence that the new envelope meets runtime requirements. There is
+one target implementation, not a Web-only and Gateway-reception
+fallback pair. The precise local counter and lifecycle implementation
+belongs to the Developer. The real candidate must demonstrate
+bounded reception, accepted profile compatibility, resource limits,
+deadline/cancellation, and no regression of trusted execution isolation
+before integration. Failure or unavailable material evidence stops
+the migration under D11.
 
 ### Upstream delivery
 
@@ -622,9 +667,9 @@ private tunnel account and its credentials.
 Use [testing](../development/testing.md) and the existing candidate-bound
 CI. The maintainer discontinued the independent feasibility spike.
 This does not waive F1–F3, establish equivalence or authorize a different
-execution path for the discontinued experiment. Apply D9: F1/F2's
-unresolved design decisions remain pre-Readiness findings; F3's selected
-policy carries mandatory candidate-bound evidence. Ordinary candidate
+execution path for the discontinued experiment. Apply D9: F1–F3 have
+selected design dispositions with mandatory candidate-bound evidence.
+The selected design does not establish runtime equivalence. Ordinary candidate
 regression, review and operational evidence remain required when the
 Work is eligible for those activities. Record exact
 image/version information and evidence limitations; a changed image
@@ -649,25 +694,24 @@ satisfied by this plan; Work #302 remains separate.
 
 | Finding | Design disposition | Execution evidence |
 | --- | --- | --- |
-| F1 — HTTP forwarding and singleton protection | OPEN: retain global ingress protection and Gateway checks; resolve maintainable native enforcement | NOT RUN |
-| F2 — Full bounded reception and no replay | OPEN: D10 preferred reception ownership evaluated; resolve shared connection/resource envelope and deadline compatibility before selecting the executable boundary | NOT RUN |
-| F3 — Confidential diagnostics | SELECTED: native safe access projection, separated runtime policy and fail-closed output; carry implementation and evidence to existing candidate Security Review/Validation under D9 | NOT RUN |
+| F1 — HTTP forwarding and singleton protection | Selected native global guard and independent application boundary checks; section 5 | NOT RUN |
+| F2 — Full bounded reception and no replay | Selected finite proxy buffering and bounded existing Gateway reception stage with independent accounting; section 6 | NOT RUN |
+| F3 — Confidential diagnostics | Selected native safe access projection, separated runtime policy and fail-closed output; section 7 | NOT RUN |
+| Local HTTPS tooling | Selected Compose interactive development and local-only HTTPS Swagger; section 3 | NOT RUN |
 
 The prior dual-proxy test and source inspection cannot establish runtime
 equivalence. The independent spike remains discontinued; no substitute
-execution is commissioned. D9 permits appropriate evidence allocation,
-not a blanket conversion of design blockers to validation risks.
-The source-based refinement does not establish a formal Readiness Review
-result. Work #304 remains in Preparing until F1 and F2 have a sufficiently
-resolved maintainable design and the HTTPS-only development tooling
-arrangement is resolved. F3 must retain its mandatory evidence gate.
+execution is commissioned. D9 permits candidate evidence for these
+selected designs. If a candidate cannot implement them cleanly, or
+requires a new material structural/functional decision, stop and return
+to the owning activity under D11. No unauthorized workaround or
+reduction of evidence is permitted.
 
-After the remaining design decisions are resolved, reconcile the scoped
-ingress-specific directions in TD-MCP-RUNTIME-001 and
-TD-HTTP-LOG-REDACTION-001. Then Technical Planner should establish
+Reconcile the scoped ingress-specific directions in TD-MCP-RUNTIME-001
+and TD-HTTP-LOG-REDACTION-001. Technical Planner then establishes
 independently verifiable execution units for (a) Web ingress and related
-runtime boundary changes, (b) Compose/TLS/tunnel and operator configuration,
+runtime boundary changes, (b) Compose/TLS/tunnel and local tooling,
 (c) coherent fixture, migration, cleanup and evidence integration.
-Final Task boundaries and native dependency relationships follow the
-resolved design. Do not start implementation or establish a Ready result
-with unresolved design decisions.
+This design selection is not itself a Readiness Review result or
+permission to start implementation. No execution evidence has been
+obtained.
