@@ -2,7 +2,7 @@
 
 **Identifier:** TD-WEB-INGRESS-001
 
-**Artifact status:** In preparation — operational design refined; feasibility findings unresolved
+**Artifact status:** In preparation — source-based design dispositions refined; F1 and F2 decisions remain open
 
 **Content status:** Proposed Target (implements an Accepted structural scope;
 not effective Current Truth)
@@ -15,7 +15,7 @@ not effective Current Truth)
 
 [Work #304](https://github.com/Oxelio/nolia-platform/issues/304) —
 Architecture Change / Complex. [ADR-0017](../architecture/decisions/0017-single-web-ingress-and-private-access.md)
-owns accepted D1–D8 and rationale. Resolve owners through the
+owns accepted D1–D11 and rationale. Resolve owners through the
 [Project Method Profile](../project/project-method-profile.md); follow the
 adopted Method `703051af50189a70399d82c82ca0f2b17c35f998`.
 Main baseline `d0745554ece752d31d6dee09db88730d57c64a07`; experiment
@@ -53,8 +53,10 @@ no new Functional Specification or Functional Approval is triggered by an
 equivalent implementation. Any difference that changes an approved outcome
 returns to its functional owner. Historical Nginx-specific directions in
 TD-MCP-RUNTIME-001 and TD-HTTP-LOG-REDACTION-001 describe their original
-qualified scope. This design does not silently waive them: settle F1–F3,
-then link the replacement design from those owners with exact applicability.
+qualified scope. This design does not silently waive them. Under accepted D9, distinguish
+unresolved design choices from candidate-bound proof of selected choices;
+link the replacement from the affected owners with exact applicability
+once the scoped design is sufficiently resolved.
 Do not overwrite current architecture before integration.
 
 ## 1. Responsibilities and boundaries
@@ -187,7 +189,7 @@ mcp-exchange/mcp-database isolation. Only Web and cloudflared join a
 dedicated opt-in tunnel-ingress network; cloudflared needs outbound
 connectivity, no Docker socket, host networking, backend network or
 published port. Configure the exact private hostname alias. Avoid exposing
-Web's management interface on any network. A tunnel profile alone must
+Web's management interface on any network. The private override must
 not start with default plaintext Web mode; document and enforce coherent
 mode selection and fail-closed missing token behavior without making the
 default Compose config require tunnel secrets.
@@ -269,7 +271,9 @@ beyond one backend per runtime.
 
 ## 5. Safe HTTP parsing and admission
 
-F1 is a material feasibility finding. Caddy v2.11.9
+F1 remains a design feasibility finding. Select preservation of the
+existing global ingress rejection boundary and Gateway validation as
+the preferred placement; do not delegate all global protection to MCP. Caddy v2.11.9
 [cloneRequest](https://github.com/caddyserver/caddy/blob/v2.11.9/modules/caddyhttp/reverseproxy/reverseproxy.go#L1642-L1668)
 copies header arrays; Go HTTP/1.1 writes separate values. But Caddy removes
 fields named by Connection and special protocol headers may normalize
@@ -300,6 +304,15 @@ A native ingress guard avoids needing that relaxation for Authorization.
 Do not choose this alternative in implementation without F1 disposition.
 No custom plugin or fragile parsing workaround is authorized by default.
 
+The official [matcher reference](https://caddyserver.com/docs/caddyfile/matchers)
+documents header matching, regular-expression captures and CEL, not a
+first-class field-occurrence-count contract. This supports further design
+assessment of the previously identified native guard, but does not
+establish its complete parser semantics. F1's placement is narrowed;
+the maintainable native enforcement mechanism remains unresolved.
+Do not treat the absence of a documented count operator as proof that
+standard Caddy is incapable of the required behavior.
+
 ## 6. Resource bounds and no replay
 
 F2 is a material feasibility finding. Preserve baseline body limits
@@ -327,6 +340,53 @@ existing rejected-body status and upstream resource bound can be preserved
 with the standard runtime. Incremental requests must not bypass buffering;
 assess their 501 behavior against the approved protocol profile, not as a
 new functional rule. Return to design if equivalence is not maintainable.
+
+### Reception ownership under D10
+
+The documented request_body limit and reverse_proxy buffers bound reads,
+but do not establish that every incomplete or failed read stops upstream
+processing before Gateway resources are reserved. The current upstream
+documentation also describes distinct handling of incremental requests.
+See [request_body](https://caddyserver.com/docs/caddyfile/directives/request_body)
+and [reverse_proxy](https://caddyserver.com/docs/caddyfile/directives/reverse_proxy).
+These are documentation and pinned-source findings, not executed tests.
+
+The integrated Gateway already owns a byte-bounded body collector in
+transport.ts and an unambiguous JSON/binding path in ingress.ts. Its
+public listener caps connections at 32 and uses an 8 KiB header limit,
+2 s header timeout and 6 s request timeout, with periodic timeout checks.
+The private listener has its own separate connection/accounting limits.
+At present the public exchange reservation precedes body collection;
+the invocation reservation follows successful binding. These are three
+different resource lifetimes. Node's
+[HTTP API](https://nodejs.org/api/http.html) distinguishes whole-request
+timeouts, header timeouts and connection checks.
+
+Prefer a bounded reception stage in the existing Gateway HTTP adapter
+over introducing a new runtime or requiring the proxy to implement
+business admission. Reuse the current body collector and binding logic.
+Do not duplicate parsing in another package or introduce a generic
+pipeline framework. Reception may hold only bounded HTTP resources and
+must not reserve trusted execution capacity. Transfer to the existing
+exchange only after complete valid reception; preserve the separately
+accounted invocation and admitted-execution lifetimes. No waiting queue
+or refreshed authoritative deadline at the transition. Preserve rejection
+precedence, cancellation, technical failure classification and all
+private callback protections. The existing six-second monotonic Gateway
+budget must not be extended by resetting it between stages.
+
+This is a preferred design direction, not yet an executable design:
+the public connection cap is shared by reception and processing.
+Separate counters alone do not prove protection of available connections,
+CPU, memory or the existing public exchange capacity. Resolve the
+combined resource envelope and the compatibility of the upload/processing
+deadline before selecting D10's alternative. Do not silently introduce
+a new externally observable timeout or weaken the current availability
+guarantee. If preserving complete bounded reception at Web is simpler,
+retain that technical boundary. The decision must be explicit, not two
+permanent implementations.
+
+### Upstream delivery
 
 Use HTTP/1.1 upstream with zero load-balancer retries. Select upstream
 keepalive off initially for MCP (and mutating API/OAuth paths; simplest
@@ -380,8 +440,38 @@ Do not assume the access filter applies to runtime/parser/startup logs.
 Verify actual logger routing, all sinks, malformed early requests and
 error paths; strict schema checks prevent new arbitrary fields entering
 access output. No post-write secret scrubbing or generic redactor.
-Any unsafe sink is a blocker for security validation; F3 establishes
-a maintainable native configuration before Readiness.
+### Selected diagnostics policy under D9
+
+Select native structured access records with a closed safe-field schema,
+a named access logger and independent runtime logging policy. Prefer
+constant route labels rather than reconstructing routes from client
+input. Suppress request-associated diagnostics whose fields or messages
+cannot be made safe before emission; retain reviewed process and
+lifecycle diagnostics and safe status/duration records. Unreviewed
+logger namespaces must not inherit unrestricted output. Keep one policy
+for all operating modes. No additional logging service, custom encoder,
+or post-write cleanup.
+
+The [logging pipeline](https://caddyserver.com/docs/logging) documents
+logger namespace selection, encoders and writers;
+[log](https://caddyserver.com/docs/caddyfile/directives/log) documents
+native filter encoding and output configuration; [log_append](https://caddyserver.com/docs/caddyfile/directives/log_append)
+supports static fields. The latter's body placeholders are diagnostic
+features, not an acceptable production source of log data. Selecting
+a filtered access logger alone is insufficient because default/runtime
+routing can be separate. Use the existing pinned-source observation
+about fundamental message fields when selecting safe runtime output.
+These are supported native mechanisms, not a proof of the resulting
+configuration.
+
+F3's design policy is selected. Allocate actual native configuration
+and mandatory confidentiality/diagnostic usefulness evidence to the
+ordinary candidate Implementation, independent Security Review and
+Validation gates under D9, consistent with the scoped precedent in
+TD-HTTP-LOG-REDACTION-001. This disposition does not establish F3 PASS,
+authorize implementation before overall Readiness, or permit unsafe
+logs. If the selected policy cannot be realized cleanly, return to
+Technical Design; no integration on missing or failed material evidence.
 
 ## 8. Private access and operations
 
@@ -533,10 +623,11 @@ private tunnel account and its credentials.
 Use [testing](../development/testing.md) and the existing candidate-bound
 CI. The maintainer discontinued the independent feasibility spike.
 This does not waive F1–F3, establish equivalence or authorize a different
-execution path for the discontinued experiment. The design-level
-findings remain open until sufficient authorized evidence exists.
-Ordinary candidate regression, review and operational evidence remain
-required when the Work is eligible for those activities. Record exact
+execution path for the discontinued experiment. Apply D9: F1/F2's
+unresolved design decisions remain pre-Readiness findings; F3's selected
+policy carries mandatory candidate-bound evidence. Ordinary candidate
+regression, review and operational evidence remain required when the
+Work is eligible for those activities. Record exact
 image/version information and evidence limitations; a changed image
 requires reassessment of material differences.
 
@@ -557,32 +648,26 @@ satisfied by this plan; Work #302 remains separate.
 
 ## 11. Preparation findings and sequencing
 
-| Finding | Required disposition before Readiness |
-| --- | --- |
-| F1 — HTTP forwarding and singleton protection | Demonstrate a native safe guard / preserved multiplicity using actual pinned Caddy and an independent upstream, including absent, empty, single comma, identical/mixed-case repeated fields, Connection nominations, and no upstream/admission for globally rejected duplicates. Confirm secure Host/scheme and exact trust strategy. Choose final ingress vs Gateway placement explicitly; preserve non-MCP protection. |
-| F2 — Full bounded buffering and no replay | Demonstrate limit/EOF/slow/oversize/error handling and actual attempt counts on the proposed native transport. Confirm cancellation without negative flush interval. Decide any material technical difference before Readiness; if a guarantee needs weakening return to owner, not Developer workaround. |
-| F3 — Confidential diagnostics | Demonstrate native safe access and runtime/error configuration with synthetic canaries, including parser/error and startup sinks; preserve useful safe diagnostics and avoid custom log processor. |
+| Finding | Design disposition | Execution evidence |
+| --- | --- | --- |
+| F1 — HTTP forwarding and singleton protection | OPEN: retain global ingress protection and Gateway checks; resolve maintainable native enforcement | NOT RUN |
+| F2 — Full bounded reception and no replay | OPEN: D10 preferred reception ownership evaluated; resolve shared connection/resource envelope and deadline compatibility before selecting the executable boundary | NOT RUN |
+| F3 — Confidential diagnostics | SELECTED: native safe access projection, separated runtime policy and fail-closed output; carry implementation and evidence to existing candidate Security Review/Validation under D9 | NOT RUN |
 
-F1–F3 are unresolved design feasibility, not passed validation.
-Ordinary route, full-stack, operational and remote policy checks belong
-to candidate implementation/review/validation, with fail-closed gates.
-The prior dual-proxy test and source inspection cannot close F1–F3.
-The independent Codex spike was discontinued at the maintainer's
-request after a product security restriction prevented its execution.
-No alternative spike is commissioned. No pinned runtime evidence was
-obtained; F1–F3 remain NOT RUN. The operational design in sections 2,
-3, 8 and 9 can be refined independently, but this does not remove the
-pre-Readiness conditions. Maintain the accepted structural scope and
-return to its owner if the necessary evidence cannot be established.
-Do not move design blockers into downstream validation merely to
-advance the Work State.
+The prior dual-proxy test and source inspection cannot establish runtime
+equivalence. The independent spike remains discontinued; no substitute
+execution is commissioned. D9 permits appropriate evidence allocation,
+not a blanket conversion of design blockers to validation risks.
+The source-based refinement does not establish a formal Readiness Review
+result. Work #304 remains in Preparing until F1 and F2 have a sufficiently
+resolved maintainable design. F3 must retain its mandatory evidence gate.
 
-After findings are resolved, reconcile the superseded ingress-specific
-technical directions in TD-MCP-RUNTIME-001 and TD-HTTP-LOG-REDACTION-001.
-Then Technical Planner should establish independently verifiable
-execution units for (a) Web ingress/security and existing CI probes,
-(b) Compose/TLS/tunnel and operator configuration, (c) coherent fixture,
-migration, cleanup and evidence integration. Final Task boundaries and
-native dependency relationships follow the resolved design; do not
-establish an execution Task lifecycle or start implementation while
-preparation decisions remain open.
+After the remaining design decisions are resolved, reconcile the scoped
+ingress-specific directions in TD-MCP-RUNTIME-001 and
+TD-HTTP-LOG-REDACTION-001. Then Technical Planner should establish
+independently verifiable execution units for (a) Web ingress and related
+runtime boundary changes, (b) Compose/TLS/tunnel and operator configuration,
+(c) coherent fixture, migration, cleanup and evidence integration.
+Final Task boundaries and native dependency relationships follow the
+resolved design. Do not start implementation or establish a Ready result
+with unresolved design decisions.
