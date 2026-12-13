@@ -2,7 +2,7 @@
 
 **Identifier:** TD-WEB-INGRESS-001
 
-**Artifact status:** In preparation — D23 accepted; renewed Readiness pending
+**Artifact status:** Prepared for implementation — D23 accepted; candidate qualification pending
 
 **Content status:** Proposed Target (implements an Accepted structural scope;
 not effective Current Truth)
