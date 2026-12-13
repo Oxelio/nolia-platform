@@ -471,7 +471,8 @@ test and development artifacts. Do not infer this property merely
 from a multi-stage build or a production-only dependency install.
 
 Repository-wide retirement of historical feasibility probes, unrelated
-test infrastructure and coverage accounting is separate work. In
+test infrastructure and coverage accounting is owned by
+[Work #305](https://github.com/Oxelio/nolia-platform/issues/305). In
 particular, the current repository-validation workflow still executes
 the historical delegated-authorization and MCP spikes and merges their
 coverage. Removing their directories alone would break validation.
@@ -480,6 +481,31 @@ references and the current quality gate before retiring them. Preserve
 durable rationale and necessary evidence references through Git history
 and authoritative documentation. Do not delete effective validation
 merely because it does not ship in production.
+
+### Affected ownership and migration inventory
+
+The focused main search at the preparation baseline identifies the
+following affected owners and implementation consumers. Refresh this
+inventory against the actual candidate, including references missed by
+search indexing.
+
+| Area | Disposition when the qualified replacement is integrated |
+| --- | --- |
+| apps/web/Dockerfile and nginx.conf | Replace runtime/configuration; remove obsolete Nginx files |
+| Root Caddyfile and compose.https-test.yml | Retire the experiment in favor of the single Web runtime |
+| apps/web/test/nginx-log-confidentiality.sh and repository-validation workflow | Preserve the confidentiality objective on the actual replacement image; remove the obsolete image-specific harness only after equivalent evidence is available |
+| scripts/run-oauth-runtime-smoke.test.ts | Replace the Nginx-specific TLS fixture; retain coordinated runtime behavior and evidence |
+| TD-MCP-RUNTIME-001 and TD-HTTP-LOG-REDACTION-001 | Explicitly reconcile scoped ingress implementation constraints after the remaining design findings are resolved |
+| Current architecture overview, backend runtime operations and getting started | Synchronize effective runtime and operator instructions only with integrated effect |
+| TD-MCP-001, TD-OAUTH-001 and TD-EMAIL-VERIFICATION-001 | Distinguish original scoped evidence and historical references from still-applicable target constraints; reference the replacement where needed |
+| SF-EMAIL-VERIFICATION-001 | Its Nginx reference limits historical approval authority; no functional amendment is required |
+
+Do not mechanically replace every mention of Nginx with Caddy. A reference
+to an original approval or historical implementation is not a dependency
+on the previous technology. Do not retain obsolete executable artifacts
+merely to keep a historical link valid; use exact Git references when
+needed. The unrelated historical OAuth/MCP spike CI and coverage
+retirement belongs to #305, not to this ingress migration.
 
 ### Rollout allocation
 
