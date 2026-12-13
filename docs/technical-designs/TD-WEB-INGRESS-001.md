@@ -2,7 +2,7 @@
 
 **Identifier:** TD-WEB-INGRESS-001
 
-**Artifact status:** Prepared for implementation — revised D21–D22 accepted; candidate qualification pending
+**Artifact status:** In preparation — D23 accepted; renewed Readiness pending
 
 **Content status:** Proposed Target (implements an Accepted structural scope;
 not effective Current Truth)
@@ -15,7 +15,7 @@ not effective Current Truth)
 
 [Work #304](https://github.com/Oxelio/nolia-platform/issues/304) —
 Architecture Change / Complex. [ADR-0017](../architecture/decisions/0017-single-web-ingress-and-private-access.md)
-owns accepted D1–D22 and rationale. Resolve owners through the
+owns accepted D1–D23 and rationale. Resolve owners through the
 [Project Method Profile](../project/project-method-profile.md); follow the
 adopted Method `703051af50189a70399d82c82ca0f2b17c35f998`.
 Main baseline `d0745554ece752d31d6dee09db88730d57c64a07`; experiment
@@ -253,8 +253,9 @@ operator tooling available to cloudflared or to public clients.
 Caddy must overwrite forwarding metadata from trusted local context:
 actual TLS scheme, preserved canonical Host (including port), and actual
 last-hop address. Do not trust client-supplied Forwarded/X-Forwarded-*
-or X-Real-IP. Preserve approved Origin and all protocol-relevant end-to-end
-header multiplicity, except explicit trusted-generated fields. No
+or X-Real-IP. Preserve approved Origin and protocol-relevant end-to-end
+field semantics, including multiplicity where required, except explicit
+trusted-generated fields and the D23 MCP Cookie exclusion. No
 Cloudflare client-IP or IAM identity is inferred from arbitrary headers;
 WARP private transport does not establish a trusted HTTP forwarder.
 
@@ -309,8 +310,9 @@ business or protocol rules in Web.
 
 Retain strict generic rejection for routed Web requests, including
 repeated Authorization before forwarding, and authoritative application
-checks at each receiving boundary. The Gateway retains its existing raw
-singleton validation and protocol binding. This is defense in depth,
+checks at each receiving boundary. The Gateway retains raw singleton
+validation for the relevant fields (excluding Cookie under D23) and
+protocol binding. This is defense in depth,
 not a second implementation of MCP or authentication in Caddy.
 Use native Caddy matching and ordered routing only. The previously
 identified full-field capture and joined-value comparison is the initial
@@ -349,6 +351,39 @@ credential selection, authentication challenge, admission or business
 effect is permitted on this path. Retain all routed-request protection
 and approved protocol behavior. The historical failure is not a pass
 on the revised contract; a new candidate requires evidence.
+
+### Protocol-aware field semantics and MCP Cookie exclusion (D23)
+
+The [renewed Task #306 candidate evidence](https://github.com/Oxelio/nolia-platform/issues/306#issuecomment-7677610357)
+recorded F1 FAIL on the earlier Cookie singleton contract. The candidate
+preserved two Cookie fields over HTTP/1.1 but combined them over HTTP/2.
+Gateway accepted the combined representation and rejected repeated
+lines on public metadata. The revised Authorization and native
+server-only controls passed focused checks, not overall qualification.
+[RFC 9113 section 8.2.3](https://www.rfc-editor.org/rfc/rfc9113.html#section-8.2.3)
+requires coalescing Cookie for generic application or HTTP/1.1 delivery.
+
+Under accepted D23, retain both listener protocols. On the exact
+MCP resource and protected-resource metadata routes, remove Cookie
+from the request before forwarding to Gateway. Gateway ignores any
+received Cookie without parsing or selecting it and removes Cookie
+alone from its singleton set. Cookie confers no MCP authority and
+must not enter the private protocol request or diagnostics.
+Do not attempt to reconstruct HTTP/2 Cookie line count. Keep generic
+HTTP validity and resource bounds, exact trusted-peer/origin checks,
+the other applicable singleton fields, protocol binding and strict
+Authorization rejection. API/OAuth cookie transport and existing
+session/consent handling remain unchanged.
+
+Qualify the revised candidate with ordinary regression evidence:
+otherwise valid MCP requests retain the same outcome regardless of
+irrelevant Cookie representation; no cookie-derived credential or
+authority, private propagation or log leakage; existing Authorization,
+other boundary and approved admission/Audit checks remain effective;
+API/OAuth session/consent behavior is preserved. Use both supported
+client protocols and the existing candidate test infrastructure.
+The previous F1 failure remains a failure of its prior contract,
+not a PASS on D23.
 
 Under D9, qualify the actual selected image/configuration in normal
 candidate implementation and independent review/validation. Retain the
@@ -726,7 +761,7 @@ satisfied by this plan; Work #302 remains separate.
 
 | Finding | Design disposition | Execution evidence |
 | --- | --- | --- |
-| F1 — HTTP forwarding and singleton protection | D17–D18: routed guard and independent application checks; bounded server-only exception; section 5 | FAIL on prior contract; revised candidate NOT RUN |
+| F1 — HTTP forwarding and singleton protection | D17–D18/D23: routed guard, independent application checks, bounded server-only exception and MCP Cookie exclusion; section 5 | FAIL on prior global and Cookie contracts; D23 candidate NOT RUN |
 | F2 — Full bounded reception and no replay | Selected finite proxy buffering and bounded existing Gateway reception stage with independent accounting; section 6 | NOT RUN |
 | F3 — Confidential diagnostics | D19: native safe access projection and separate runtime policy; no universal native-operation access record; section 7 | NOT RUN |
 | Local HTTPS tooling | Selected Compose interactive development and local-only HTTPS Swagger; section 3 | NOT RUN |
@@ -834,8 +869,10 @@ owner if a new risk disposition is required. No additional build
 strategy or architecture decision is delegated to the Developer.
 
 The execution scope and evidence destinations are now selected.
-Prior F1 failure remains historical; all revised candidate evidence
-and actual private development qualification remain outstanding.
+Both prior F1 failures remain historical. The latest candidate has
+focused passing Authorization, reception and Web diagnostics checks;
+D23 candidate F1 and complete F2/F3 and actual private development
+qualification remain outstanding.
 Readiness determines permission to implement, not eligibility for
 unqualified external activation.
 
@@ -852,5 +889,7 @@ TD-HTTP-LOG-REDACTION-001 have been reconciled. The authorized execution
 plan is recorded in the native Task Sub-issues of Work #304. Readiness
 and execution authority remain with the applicable Method gates and
 operational owners, not this Technical Design. The earlier candidate
-failure is recorded above; F2/F3 and the revised candidate remain
-unqualified. The previous Readiness result must be reassessed.
+failures are recorded above; F2/F3 and the revised candidate remain
+unqualified. Preserve the Developer's uncommitted candidate for rework;
+no implementation commit has been recorded. The previous Readiness
+result must be reassessed.

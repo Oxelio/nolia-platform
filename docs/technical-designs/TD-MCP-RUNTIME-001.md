@@ -56,7 +56,13 @@ It preserves the approved protocol rejection, private workload isolation,
 request-bound invocation, resource and cancellation/no-replay guarantees
 of this Work. The selected target separates bounded public reception
 from trusted exchange/invocation accounting in the existing Gateway.
-The earlier qualified Nginx-specific implementation remains historical
+Under ADR-0017 D23, the replacement excludes Cookie from the MCP
+upstream request and treats any received Cookie as irrelevant at Gateway;
+Cookie alone is excluded from the singleton set. The replacement design
+owns this scoped change to section 3 below. Authorization, other
+applicable singleton fields, approved protocol/admission/Audit behavior,
+trusted ingress and resource limits remain protected. API/OAuth cookies
+are unaffected. The earlier qualified Nginx-specific implementation remains historical
 evidence for #254 and effective until a qualified #304 replacement is
 integrated. Do not apply both implementations in parallel or infer a
 functional waiver. See the replacement design for exact scope and

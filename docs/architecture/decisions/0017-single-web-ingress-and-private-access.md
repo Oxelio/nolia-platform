@@ -67,7 +67,7 @@ recorded on 2026-12-13. This is an AI relay of the maintainer's statement.
   Use narrowly scoped private hostname routing, client enrollment and
   effective Access/network restrictions. Remove remote HTTP after HTTPS
   qualification. Do not commit credentials.
-- D4: Gateway remains authoritative for singleton/protocol rejection
+- D4 (qualified by D23): Gateway remains authoritative for singleton/protocol rejection
   before admission. Caddy owns safe forwarding and generic HTTP
   protection. Prefer Gateway-only rejection where preservation of original
   field multiplicity and pre-admission results is proven; retain an ingress
@@ -214,6 +214,37 @@ The private tunnel requires actual trust, effective access restriction,
 lifecycle evidence and authorized operator actions under D3. No
 unapproved account-wide policy changes. Coordinate #309 with #284
 and #302 without duplicating ownership.
+
+### Accepted field semantics amendment — D23
+
+The maintainer accepted D23 in the
+[human acceptance relay](https://github.com/Oxelio/nolia-platform/issues/304#issuecomment-7677726224).
+[Task #306 evidence](https://github.com/Oxelio/nolia-platform/issues/306#issuecomment-7677610357)
+established that HTTP/2 Cookie normalization conflicts with the earlier
+Gateway singleton contract. Cookie is not an MCP credential source;
+preserving its original field count is unnecessary for that boundary.
+
+- D23: Retain HTTP/1.1 and HTTP/2 over TLS and apply field-specific
+  protocol semantics. On the exact MCP resource and protected-resource
+  metadata routes, Web removes Cookie before forwarding. Gateway treats
+  any Cookie received as irrelevant and excludes Cookie alone from
+  its singleton set. No Cookie parsing, credential selection,
+  authentication, private protocol propagation or logging at the MCP
+  boundary. Preserve generic syntax and resource limits, trusted
+  ingress/origin, other applicable singleton and protocol checks,
+  strict Authorization rejection and approved admission/Audit behavior.
+  Do not reconstruct original HTTP/2 Cookie multiplicity or normalize
+  ambiguous Authorization. Preserve API/OAuth cookies and their
+  existing authentication/consent behavior.
+
+This qualifies D4 and the scoped technical replacement contract,
+not SF-MCP-001 AC-14/15 or any other functional requirement.
+[RFC 9113 section 8.2.3](https://www.rfc-editor.org/rfc/rfc9113.html#section-8.2.3)
+requires Cookie coalescing for HTTP/2 delivery to a generic application
+or HTTP/1.1. No custom parser or additional proxy is selected.
+Both previous F1 failures remain historical evidence; qualify the
+actual revised candidate under D9/D11. D21–D22 and the private
+development/production allocation remain unchanged.
 
 If standard Caddy cannot satisfy a material guarantee without
 disproportionate workarounds, return to Architecture Design. Nginx-only with
