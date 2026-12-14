@@ -126,6 +126,11 @@ and workload mTLS boundaries. The opt-in Cloudflare connector shares only
 the tunnel ingress network. The API, OAuth and Gateway consume the same MCP
 protected-resource descriptor.
 
+[ADR-0017](decisions/0017-single-web-ingress-and-private-access.md) limits the
+selected Caddy artifact to local development, disposable synthetic validation,
+and the approved owner-only private development environment. [Work #309](https://github.com/Oxelio/nolia-platform/issues/309)
+owns production remediation and eligibility.
+
 OAuth and Gateway share access-token keys and the dedicated access-token table.
 The OAuth runtime holds the private protocol keys and accesses private
 artifacts and pending interactions. Gateway resource admission runs locally on

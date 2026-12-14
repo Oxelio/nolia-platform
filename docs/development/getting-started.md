@@ -32,8 +32,9 @@ at `http://localhost:8025`. The default stack leaves delegated authorization,
 MCP and the Cloudflare connector disabled.
 
 Set `NOLIA_WEB_PORT` to change the loopback HTTPS port. If you also set
-`NOLIA_WEB_ORIGIN`, it must match the published origin exactly. Use
-`https://localhost` with port 443. Rebuild and recreate an affected service with
+`NOLIA_WEB_ORIGIN`, it must match the published origin exactly. For port 443,
+set both `NOLIA_WEB_PORT=443` and `NOLIA_WEB_ORIGIN=https://localhost`.
+The canonical HTTPS origin omits the default port. Rebuild and recreate an affected service with
 `docker compose up -d --build <service>`.
 
 ## Debug an isolated application process

@@ -235,6 +235,11 @@ test("Caddy routes, bounds and logs HTTPS requests on the built Web image", asyn
       "authorization",
       "Bearer other",
     ];
+    const malformed = ["Authorization", canary];
+    const duplicateH2 = [
+      "Authorization: fixture-first",
+      "Authorization: fixture-second",
+    ];
     const spaPaths = [
       "/",
       "/verify?token=" + canary,
@@ -250,6 +255,9 @@ test("Caddy routes, bounds and logs HTTPS requests on the built Web image", asyn
       ),
     );
     await check("/mcp", 400, { headers: duplicate });
+    await check(metadata, 400, { headers: duplicate });
+    await check(metadata, 502, { headers: malformed });
+    assert.equal(h2(metadata, duplicateH2), "2 400");
     await check("*", 200, { method: "OPTIONS", headers: duplicate });
     const api = startMock("api");
     const oauth = startMock("oauth");
@@ -303,8 +311,10 @@ test("Caddy routes, bounds and logs HTTPS requests on the built Web image", asyn
       body: "consent=" + canary,
     });
     await check("/api/unknown/" + canary, 404);
-    await check("/mcp", 204, { headers: ["Authorization", canary] });
+    await check("/mcp", 204, { headers: malformed });
     await check("/mcp", 400, { headers: duplicate });
+    await check(metadata, 204, { headers: malformed });
+    await check(metadata, 400, { headers: duplicate });
     await check("/mcp", 400, { headers: ["Connection", "X-Fixture-Trailer"] });
     function h2(path, headers) {
       return docker(
@@ -339,13 +349,9 @@ test("Caddy routes, bounds and logs HTTPS requests on the built Web image", asyn
         "2 204",
       );
     }
-    assert.equal(
-      h2("/mcp", [
-        "Authorization: fixture-first",
-        "Authorization: fixture-second",
-      ]),
-      "2 400",
-    );
+    assert.equal(h2("/mcp", duplicateH2), "2 400");
+    assert.equal(h2(metadata, duplicateH2), "2 400");
+    assert.equal(h2(metadata, ["Authorization: " + canary]), "2 204");
 
     const max = 32 * 1024;
     await Promise.all(
