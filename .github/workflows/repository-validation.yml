@@ -91,7 +91,7 @@ jobs:
         shell: bash
         run: |
           docker build --file apps/web/Dockerfile --tag architecture-web-web:log-canary .
-          node apps/web/test/caddy-ingress.mjs architecture-web-web:log-canary
+          node apps/web/test/caddy-ingress.test.mjs architecture-web-web:log-canary /usr/bin/docker
 
       - name: Verify the Worker production image
         shell: bash

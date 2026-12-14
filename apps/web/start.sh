@@ -11,6 +11,7 @@ case "${NOLIA_WEB_MODE:-local}" in
     port=${NOLIA_WEB_PORT:-5173}
     case "$port" in
       ''|0*|*[!0-9]*) fail ;;
+      *) ;;
     esac
     [ "${#port}" -le 5 ] && [ "$port" -le 65535 ] || fail
     NOLIA_WEB_HOST=localhost
@@ -26,6 +27,7 @@ case "${NOLIA_WEB_MODE:-local}" in
       grep -Eq '^([a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z]([a-z0-9-]{0,61}[a-z0-9])?$' || fail
     case "$NOLIA_WEB_HOST" in
       *[!a-z0-9.-]*) fail ;;
+      *) ;;
     esac
     [ "${NOLIA_LOCAL_SWAGGER:-false}" = false ] || fail
     origin="https://$NOLIA_WEB_HOST"

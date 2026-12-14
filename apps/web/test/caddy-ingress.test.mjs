@@ -4,12 +4,17 @@ import { execFileSync, spawnSync } from "node:child_process";
 import { log } from "node:console";
 import { randomBytes } from "node:crypto";
 import { request } from "node:https";
+import { isAbsolute } from "node:path";
 import { argv } from "node:process";
 import { connect } from "node:tls";
 import { setTimeout as delay } from "node:timers/promises";
 
-const image = argv[2];
+const [, , image, dockerExecutable] = argv;
 assert.ok(image, "Pass the built Web image as the first argument");
+assert.ok(
+  dockerExecutable && isAbsolute(dockerExecutable),
+  "Pass the absolute Docker executable path as the second argument",
+);
 const network = "web-ingress-test-" + randomBytes(5).toString("hex");
 const web = network + "-web";
 const started = [];
@@ -18,14 +23,14 @@ const origin = "https://" + authority;
 const canary = "SYNTHETIC_INGRESS_CANARY_304";
 const discovery = "/.well-known/oauth-authorization-server";
 const metadata = "/.well-known/oauth-protected-resource/mcp";
-const mockSource = `
+const mockSource = String.raw`
 const {createServer} = require("node:http");
 const runtime = process.argv[1];
 let attempts = 0;
 const handlers = {
-  api: [3000, /^\\/(api\\/health|v1\\/iam\\/me|docs(\\/json)?)$/],
-  oauth: [3001, /^\\/(auth(\\/[a-zA-Z0-9_-]+)?|token|\\.well-known\\/oauth-authorization-server|oauth\\/consent\\/[a-zA-Z0-9_-]+\\/decision)$/],
-  "mcp-gateway": [3002, /^\\/(mcp|\\.well-known\\/oauth-protected-resource\\/mcp)$/]
+  api: [3000, /^\/(api\/health|v1\/iam\/me|docs(\/json)?)$/],
+  oauth: [3001, /^\/(auth(\/[a-zA-Z0-9_-]+)?|token|\.well-known\/oauth-authorization-server|oauth\/consent\/[a-zA-Z0-9_-]+\/decision)$/],
+  "mcp-gateway": [3002, /^\/(mcp|\.well-known\/oauth-protected-resource\/mcp)$/]
 };
 const [port, routes] = handlers[runtime];
 createServer((req, res) => {
@@ -56,7 +61,7 @@ createServer((req, res) => {
 `;
 
 function docker(args, input) {
-  return execFileSync("docker", args, {
+  return execFileSync(dockerExecutable, args, {
     encoding: "utf8",
     input,
     stdio: [input ? "pipe" : "ignore", "pipe", "pipe"],
@@ -85,15 +90,18 @@ function startMock(runtime, suffix = "") {
   return name;
 }
 
-async function eventually(operation, predicate, label) {
-  for (let attempt = 0; attempt < 30; attempt++) {
-    const result = await Promise.resolve()
-      .then(operation)
-      .catch(() => undefined);
-    if (predicate(result)) return result;
-    await delay(250);
+async function eventually(operation, predicate, label, attempts = 30) {
+  const result = await Promise.resolve()
+    .then(operation)
+    .catch(() => undefined);
+  if (predicate(result)) {
+    return result;
   }
-  assert.fail(label);
+  if (attempts === 1) {
+    throw new Error(label);
+  }
+  await delay(250);
+  return eventually(operation, predicate, label, attempts - 1);
 }
 
 const ordinaryHeaders = [
@@ -119,7 +127,7 @@ const ordinaryHeaders = [
 
 try {
   const validation = spawnSync(
-    "docker",
+    dockerExecutable,
     [
       "run",
       "--rm",
@@ -223,26 +231,25 @@ try {
     "authorization",
     "Bearer other",
   ];
-  for (const path of [
+  const spaPaths = [
     "/",
     "/verify?token=" + canary,
     "/recovery?token=" + canary,
     "/cancel-deletion?token=" + canary,
     "/unknown/" + canary,
     "/assets/missing-" + canary + ".js",
-  ]) {
-    await check(path, 200);
-  }
-  for (const path of ["/api/health", discovery, "/mcp", metadata]) {
-    await check(path, 502);
-  }
+  ];
+  await Promise.all(spaPaths.map((path) => check(path, 200)));
+  await Promise.all(
+    ["/api/health", discovery, "/mcp", metadata].map((path) =>
+      check(path, 502),
+    ),
+  );
   await check("/mcp", 400, { headers: duplicate });
   await check("*", 200, { method: "OPTIONS", headers: duplicate });
-  const original = [
-    startMock("api"),
-    startMock("oauth"),
-    startMock("mcp-gateway"),
-  ];
+  const api = startMock("api");
+  const oauth = startMock("oauth");
+  const gateway = startMock("mcp-gateway");
   const routes = [
     ["/api/health", "api"],
     ["/docs/json", "api"],
@@ -254,27 +261,32 @@ try {
     ["/mcp", "mcp-gateway"],
     [metadata, "mcp-gateway"],
   ];
-  for (const [path, runtime] of routes) {
-    const result = await eventually(
-      () => get(path),
-      (value) => value?.status === 204,
-      "Upstream did not serve " + path,
-    );
-    assert.equal(result.headers["x-fixture-service"], runtime);
-  }
+  await Promise.all(
+    routes.map(async ([path, runtime]) => {
+      const result = await eventually(
+        () => get(path),
+        (value) => value?.status === 204,
+        "Upstream did not serve " + path,
+      );
+      assert.equal(result.headers["x-fixture-service"], runtime);
+    }),
+  );
   const consent = await check("/oauth/consent/" + canary, 200);
   assert.equal(consent.headers["cache-control"], "no-store");
   assert.equal(consent.headers["referrer-policy"], "no-referrer");
-  for (const path of [
+  const unmappedPaths = [
     "/mcp/anything",
     "/MCP",
     "/consume",
     "/protocol",
     "/token/elsewhere",
-  ]) {
-    const result = await check(path, 200);
-    assert.equal(result.headers["x-fixture-service"], undefined);
-  }
+  ];
+  await Promise.all(
+    unmappedPaths.map(async (path) => {
+      const result = await check(path, 200);
+      assert.equal(result.headers["x-fixture-service"], undefined);
+    }),
+  );
   await check("/v1/iam/me?ref=" + canary, 401);
   await check("/api/health?token=" + canary, 204, {
     method: "POST",
@@ -332,14 +344,16 @@ try {
   );
 
   const max = 32 * 1024;
-  for (const chunked of [false, true]) {
-    const response = await check("/mcp", 204, {
-      method: "POST",
-      body: " ".repeat(max),
-      chunked,
-    });
-    assert.equal(response.headers["x-fixture-bytes"], String(max));
-  }
+  await Promise.all(
+    [false, true].map(async (chunked) => {
+      const response = await check("/mcp", 204, {
+        method: "POST",
+        body: " ".repeat(max),
+        chunked,
+      });
+      assert.equal(response.headers["x-fixture-bytes"], String(max));
+    }),
+  );
   await check("/mcp", 413, { method: "POST", body: " ".repeat(max + 1) });
   await check("/token", 413, {
     method: "POST",
@@ -387,22 +401,21 @@ try {
     pendingUpload.destroy();
   }
 
-  for (const [index, runtime, path] of [
-    [0, "api", "/api/health"],
-    [1, "oauth", discovery],
-    [2, "mcp-gateway", metadata],
-  ]) {
-    docker(["stop", "-t", "1", original[index]]);
+  async function replaceMock(original, runtime, path) {
+    docker(["stop", "-t", "1", original]);
     await check(path, 502);
     await check("/", 200);
     startMock(runtime, "-replacement");
-    docker(["rm", original[index]]);
+    docker(["rm", original]);
     await eventually(
       () => get(path),
       (value) => value?.status === 204,
       runtime + " DNS replacement failed",
     );
   }
+  await replaceMock(api, "api", "/api/health");
+  await replaceMock(oauth, "oauth", discovery);
+  await replaceMock(gateway, "mcp-gateway", metadata);
 
   await new Promise((resolve, reject) => {
     const socket = connect({
@@ -424,7 +437,7 @@ try {
     );
   });
 
-  const logs = spawnSync("docker", ["logs", web], {
+  const logs = spawnSync(dockerExecutable, ["logs", web], {
     encoding: "utf8",
     timeout: 8000,
   });
@@ -442,16 +455,19 @@ try {
     .map((line) => JSON.parse(line));
   assert.ok(records.length >= routes.length);
   for (const record of records) {
-    assert.deepEqual(Object.keys(record).sort(), [
-      "duration",
-      "group",
-      "level",
-      "logger",
-      "method",
-      "request_id",
-      "status",
-      "ts",
-    ]);
+    assert.deepEqual(
+      new Set(Object.keys(record)),
+      new Set([
+        "duration",
+        "group",
+        "level",
+        "logger",
+        "method",
+        "request_id",
+        "status",
+        "ts",
+      ]),
+    );
     assert.equal(record.logger, "http.log.access.ingress");
     assert.ok(
       ["api", "oauth", "mcp", "docs", "consent", "web"].includes(record.group),

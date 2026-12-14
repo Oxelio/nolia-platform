@@ -291,7 +291,8 @@ and recovery during Redis and PostgreSQL outages, and verifies that Worker
 publishes a committed IAM fact.
 
 Run the Caddy regression fixture against a built Web image with
-`node apps/web/test/caddy-ingress.mjs <web-image>`. It uses disposable upstreams
+`node apps/web/test/caddy-ingress.test.mjs <web-image> <absolute-docker-path>`.
+It uses disposable upstreams
 and the Web image's own TLS root to check routing, HTTP/1.1 and HTTP/2,
 forwarding, request limits, backend replacement, and access and runtime logs.
 
