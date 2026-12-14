@@ -23,6 +23,8 @@ import { join } from "node:path";
 import { test } from "node:test";
 import { setTimeout as delay } from "node:timers/promises";
 
+import { verifySdkOAuthJourney } from "../apps/mcp/test/sdk-oauth-journey.ts";
+
 const project = "oauth-smoke-" + randomBytes(6).toString("hex");
 const scratch = mkdtempSync(join(tmpdir(), project + "-"));
 const override = join(scratch, "compose.yml");
@@ -236,6 +238,8 @@ function probe(
     readonly body?: string;
     readonly chunked?: boolean;
     readonly trailers?: Record<string, string>;
+    readonly method?: string;
+    readonly signal?: AbortSignal;
   },
 ) {
   return new Promise<{
@@ -250,7 +254,9 @@ function probe(
         port,
         path,
         ca,
-        method: payload?.body !== undefined ? "POST" : "GET",
+        method:
+          payload?.method ?? (payload?.body !== undefined ? "POST" : "GET"),
+        signal: payload?.signal,
         headers: { host: `localhost:${port}`, ...payload?.headers },
         timeout: 9_000,
       },
@@ -485,14 +491,8 @@ function oauthJourney(port: number, issuer: string, ca: Buffer) {
     );
     return next;
   }
-  async function consentPath(
-    auth: ReturnType<typeof authorize>,
-    needsSignUp = false,
-  ) {
-    const loginPath = interaction(
-      await browser.visit(auth.path),
-      "Authorization",
-    );
+  async function consentPath(path: string, needsSignUp = false) {
+    const loginPath = interaction(await browser.visit(path), "Authorization");
     if (needsSignUp) {
       const next = continuation(
         await browser.visit(loginPath),
@@ -553,7 +553,7 @@ function oauthJourney(port: number, issuer: string, ca: Buffer) {
   }
   async function issueCode(needsSignUp = false) {
     const auth = authorize();
-    const consent = await consentPath(auth, needsSignUp);
+    const consent = await consentPath(auth.path, needsSignUp);
     if (needsSignUp) {
       const originalSession = browser.session();
       check(originalSession, "Missing authorized first-party session");
@@ -576,8 +576,18 @@ function oauthJourney(port: number, issuer: string, ca: Buffer) {
       );
       browser.replaceSession(originalSession);
     }
+    const callback = await completeConsent(consent, scopes);
+    check(
+      callback.searchParams.get("state") === auth.state,
+      "Callback state changed",
+    );
+    const code = callback.searchParams.get("code");
+    check(code, "Consent omitted the authorization code");
+    return { code, verifier: auth.verifier };
+  }
+  async function completeConsent(consent: string, selected: readonly string[]) {
     const accepted = continuation(
-      await browser.visit(consent, { selected: scopes }),
+      await browser.visit(consent, { selected }),
       "Consent approval",
     );
     const resumed = expectStatus(
@@ -590,13 +600,10 @@ function oauthJourney(port: number, issuer: string, ca: Buffer) {
     const callback = new URL(location);
     check(
       callback.origin + callback.pathname === redirect &&
-        callback.searchParams.get("state") === auth.state &&
         callback.searchParams.get("iss") === issuer,
-      "Callback issuer, state or redirect changed",
+      "Callback issuer or redirect changed",
     );
-    const code = callback.searchParams.get("code");
-    check(code, "Consent omitted the authorization code");
-    return { code, verifier: auth.verifier };
+    return callback;
   }
   function token(values: Record<string, string>) {
     return probe(port, "/token", ca, {
@@ -719,7 +726,38 @@ function oauthJourney(port: number, issuer: string, ca: Buffer) {
   }
   return {
     issueCode,
-    pendingConsent: async () => consentPath(authorize()),
+    pendingConsent: async () => consentPath(authorize().path),
+    verifySdkOAuth: () =>
+      verifySdkOAuthJourney({
+        resource: new URL(resource),
+        clientId,
+        redirect,
+        consent: async (authorization, scopes) =>
+          completeConsent(await consentPath(authorization.href), scopes),
+        fetch: async (input, init) => {
+          const request = new Request(input, init);
+          const url = new URL(request.url);
+          check(url.origin === issuer, "SDK requested an unexpected origin");
+          const response = await probe(port, url.pathname + url.search, ca, {
+            method: request.method,
+            signal: request.signal,
+            headers: Object.fromEntries(request.headers),
+            ...(request.body ? { body: await request.text() } : {}),
+          });
+          const headers = new Headers();
+          for (const [name, values] of Object.entries(response.headers)) {
+            for (const value of Array.isArray(values) ? values : [values]) {
+              if (value !== undefined) {
+                headers.append(name, value);
+              }
+            }
+          }
+          return new Response(response.body || null, {
+            status: response.status,
+            headers,
+          });
+        },
+      }),
     visit: browser.visit,
     exchange: async (
       code: Awaited<ReturnType<typeof issueCode>>,
@@ -1215,6 +1253,10 @@ async function smoke() {
   await replaceRuntime("api", apiContainer, capabilities);
   console.log(
     "OAuth exchanged the PKCE code and rotated its refresh token while API was stopped",
+  );
+  await journey.verifySdkOAuth();
+  console.log(
+    "MCP SDK discovered the retained resource and authorized only its challenged scopes",
   );
 
   const oauthContainer = container("oauth");

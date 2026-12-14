@@ -300,6 +300,7 @@ describe.skipIf(!databaseUrl || !redisUrl)(
     }
 
     function browser(sid?: string, server = runtime) {
+      let endpoint = server;
       const cookies = new Map<string, string>();
       const scopedCookies = new Map<string, Map<string, string>>();
       if (sid) {
@@ -307,12 +308,15 @@ describe.skipIf(!databaseUrl || !redisUrl)(
       }
       return {
         cookies,
+        useIssuer(next: typeof runtime) {
+          endpoint = next;
+        },
         async request(
           location: string,
           body?: object,
-          origin = server.oauth.issuer,
+          origin = endpoint.oauth.issuer,
         ) {
-          const url = new URL(location, server.oauth.issuer);
+          const url = new URL(location, endpoint.oauth.issuer);
           if (/^\/oauth\/consent\/[A-Za-z0-9_-]+$/u.test(url.pathname)) {
             url.pathname += "/decision";
           }
@@ -326,12 +330,12 @@ describe.skipIf(!databaseUrl || !redisUrl)(
             }
           }
           const response = await fetch(
-            server.address + url.pathname + url.search,
+            endpoint.address + url.pathname + url.search,
             {
               redirect: "manual",
               method: body ? "POST" : "GET",
               headers: {
-                ...forwardedTls(server.oauth.issuer),
+                ...forwardedTls(endpoint.oauth.issuer),
                 cookie: cookiePairs
                   .map(([key, value]) => `${key}=${value}`)
                   .join("; "),
@@ -1082,6 +1086,82 @@ describe.skipIf(!databaseUrl || !redisUrl)(
       await tokens(await exchange(client.state.publicId, code));
     });
 
+    it("keeps code redemption committed when the response connection is lost", async () => {
+      const { accountId, sid, client } = await fixture();
+      const clientId = client.state.publicId;
+      const user = browser(sid.value);
+      const code = await approve(user, await prompt(clientId, user), ["read"]);
+      const receiver = await start(keys);
+      receiver.app.server.prependOnceListener(
+        "request",
+        (_request, response) => {
+          response.end = () => response.destroy();
+        },
+      );
+
+      await expect(
+        token(
+          {
+            client_id: clientId,
+            grant_type: "authorization_code",
+            code,
+            code_verifier: verifier,
+            redirect_uri: redirect,
+          },
+          receiver.address,
+        ),
+      ).rejects.toThrow();
+      const persisted = await db
+        .selectFrom("iam_oauth_access_tokens")
+        .select("family_id")
+        .where("account_id", "=", accountId)
+        .executeTakeFirstOrThrow();
+      const redeemed = await db
+        .selectFrom("iam_oauth_artifacts")
+        .select("consumed")
+        .where("family_id", "=", persisted.family_id)
+        .where("model", "=", "AuthorizationCode")
+        .executeTakeFirstOrThrow();
+      expect(redeemed.consumed).not.toBeNull();
+
+      const retry = await exchange(clientId, code);
+      expect(retry.status).toBe(400);
+      expect(await retry.json()).toEqual({ error: "invalid_grant" });
+    });
+
+    it("releases an incomplete token request without consuming its code", async () => {
+      const { sid, client } = await fixture();
+      const clientId = client.state.publicId;
+      const user = browser(sid.value);
+      const code = await approve(user, await prompt(clientId, user), ["read"]);
+      const form = new URLSearchParams({
+        client_id: clientId,
+        grant_type: "authorization_code",
+        code,
+        code_verifier: verifier,
+        redirect_uri: redirect,
+        resource: resource.uri,
+      }).toString();
+
+      const request = httpRequest(runtime.address + "/token", {
+        method: "POST",
+        headers: {
+          "content-type": "application/x-www-form-urlencoded",
+          "content-length": Buffer.byteLength(form),
+        },
+      });
+      try {
+        const closed = once(request, "close", {
+          signal: AbortSignal.timeout(3500),
+        });
+        request.write(form.slice(0, -1));
+        await expect(closed).rejects.toMatchObject({ code: "ECONNRESET" });
+      } finally {
+        request.destroy();
+      }
+      await tokens(await exchange(clientId, code));
+    });
+
     it("retains grant lineage across rotation, withdrawal, regrant and cross-instance replay", async () => {
       const { accountId, sid, client } = await fixture();
       const user = browser(sid.value);
@@ -1226,6 +1306,69 @@ describe.skipIf(!databaseUrl || !redisUrl)(
       ).toBeDefined();
     });
 
+    it("accepts pending interactions during cookie-key overlap and preserves credentials after retirement", async () => {
+      const { client, sid } = await fixture();
+      const clientId = client.state.publicId;
+      const overlappingInteraction = browser(sid.value);
+      const retiredInteraction = browser(sid.value);
+      const duringOverlap = await prompt(clientId, overlappingInteraction);
+      const afterRetirement = await prompt(clientId, retiredInteraction);
+      const newKey = randomBytes(32).toString("base64url");
+      const overlap = await start({
+        ...keys,
+        cookieKeys: [newKey, keys.cookieKeys[0]],
+      });
+      overlappingInteraction.useIssuer(overlap);
+      const code = await approve(overlappingInteraction, duringOverlap, [
+        "read",
+      ]);
+      const issued = await tokens(await exchange(clientId, code));
+
+      const retired = await start({ ...keys, cookieKeys: [newKey] });
+      retiredInteraction.useIssuer(retired);
+      const refused = await retiredInteraction.request(afterRetirement);
+      expect(refused.status).toBe(403);
+      expect(location(refused)).toBe("");
+      expect(await admit(retired, issued.access_token, "read")).toBeDefined();
+      const renewed = await tokens(
+        await token(
+          {
+            client_id: clientId,
+            grant_type: "refresh_token",
+            refresh_token: issued.refresh_token,
+          },
+          retired.address,
+        ),
+      );
+      expect(await admit(retired, renewed.access_token, "read")).toBeDefined();
+    });
+
+    it("retains delegated access and renewal after the first-party session is removed", async () => {
+      const { accountId, client, sid } = await fixture();
+      const clientId = client.state.publicId;
+      const user = browser(sid.value);
+      const code = await approve(user, await prompt(clientId, user), ["read"]);
+      const issued = await tokens(await exchange(clientId, code));
+      const refresh = (refreshToken: string) =>
+        token({
+          client_id: clientId,
+          grant_type: "refresh_token",
+          refresh_token: refreshToken,
+        });
+
+      await sessions.delete(sid);
+      expect(await admit(runtime, issued.access_token, "read")).toBeDefined();
+      const renewed = await tokens(await refresh(issued.refresh_token));
+
+      await store.write(accountId, (writer) =>
+        writer.revokeAccountGrants(accountId),
+      );
+      expect(
+        await admit(runtime, renewed.access_token, "read"),
+      ).toBeUndefined();
+      expect((await refresh(renewed.refresh_token)).status).toBe(400);
+    });
+
     it("serializes concurrent redemption and commits replay invalidation of only the credential family", async () => {
       const { accountId, sid, client } = await fixture();
       const user = browser(sid.value);
@@ -1323,6 +1466,100 @@ describe.skipIf(!databaseUrl || !redisUrl)(
       expect(
         (await user.request(interaction, { selected: ["read"] })).status,
       ).toBe(403);
+    });
+
+    it("bounds persisted credential lifetimes without expiring the IAM grant", async () => {
+      const { accountId, client, sid } = await fixture();
+      const clientId = client.state.publicId;
+      const user = browser(sid.value);
+      const path = await prompt(clientId, user);
+      const artifact = (model: string) =>
+        db
+          .selectFrom("iam_oauth_artifacts")
+          .select("expires_at")
+          .where("account_id", "=", accountId)
+          .where("model", "=", model);
+      const family = db
+        .selectFrom("iam_oauth_families")
+        .select(["id", "expires_at"])
+        .where("account_id", "=", accountId);
+      const refresh = (refreshToken: string) =>
+        token({
+          client_id: clientId,
+          grant_type: "refresh_token",
+          refresh_token: refreshToken,
+        });
+      function expectTtl(
+        expiry: Date,
+        before: number,
+        after: number,
+        ttlMs: number,
+      ) {
+        expect(expiry.getTime()).toBeGreaterThanOrEqual(before + ttlMs - 1000);
+        expect(expiry.getTime()).toBeLessThanOrEqual(after + ttlMs);
+      }
+
+      const beforeCode = Date.now();
+      const code = await approve(user, path, ["read"]);
+      const afterCode = Date.now();
+      const pending =
+        await artifact("AuthorizationCode").executeTakeFirstOrThrow();
+      expectTtl(pending.expires_at, beforeCode, afterCode, 5 * 60_000);
+      const lineage = await family.executeTakeFirstOrThrow();
+      const day = 24 * 60 * 60_000;
+      expectTtl(lineage.expires_at, beforeCode, afterCode, 90 * day);
+
+      const beforeExchange = Date.now();
+      const issued = await tokens(await exchange(clientId, code));
+      const afterExchange = Date.now();
+      expect(issued.expires_in).toBe(600);
+      const initialRefresh =
+        await artifact("RefreshToken").executeTakeFirstOrThrow();
+      expectTtl(
+        initialRefresh.expires_at,
+        beforeExchange,
+        afterExchange,
+        30 * day,
+      );
+
+      let latest = issued;
+      vi.useFakeTimers({ toFake: ["Date"] });
+      try {
+        for (const days of [29, 58, 87]) {
+          vi.setSystemTime(new Date(afterExchange + days * day));
+          latest = await tokens(await refresh(latest.refresh_token));
+        }
+        vi.setSystemTime(new Date(lineage.expires_at.getTime() - 120_000));
+        const renewed = await tokens(await refresh(latest.refresh_token));
+        const currentRefresh = await artifact("RefreshToken")
+          .where("consumed", "is", null)
+          .executeTakeFirstOrThrow();
+        const currentAccess = await db
+          .selectFrom("iam_oauth_access_tokens")
+          .select("expires_at")
+          .where("family_id", "=", lineage.id)
+          .where("expires_at", ">", new Date())
+          .executeTakeFirstOrThrow();
+        for (const credential of [currentRefresh, currentAccess]) {
+          expect(credential.expires_at.getTime()).toBeLessThanOrEqual(
+            lineage.expires_at.getTime(),
+          );
+        }
+
+        vi.setSystemTime(new Date(lineage.expires_at.getTime() + 1_000));
+        expect(
+          await admit(runtime, renewed.access_token, "read"),
+        ).toBeUndefined();
+        expect((await refresh(renewed.refresh_token)).status).toBe(400);
+      } finally {
+        vi.useRealTimers();
+      }
+      const grant = await db
+        .selectFrom("iam_delegated_grants")
+        .select("revoked_at")
+        .where("account_id", "=", accountId)
+        .executeTakeFirstOrThrow();
+      expect(grant.revoked_at).toBeNull();
     });
 
     it("purges expired private artifacts by their complete model and record identity", async () => {
