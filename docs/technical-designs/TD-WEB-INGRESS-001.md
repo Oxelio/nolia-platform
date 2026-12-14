@@ -1033,4 +1033,3 @@ SEC-01 remained open. The D26 implementation delta requires focused
 re-review, candidate-bound validation and synchronized operator/current
 architecture documentation at integration. No earlier F1 failure is
 overwritten and no future evidence is represented as already obtained.
-
