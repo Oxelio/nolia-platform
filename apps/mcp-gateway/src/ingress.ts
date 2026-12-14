@@ -35,8 +35,11 @@ interface ExchangeContext {
   deadline: number;
   signal: AbortSignal;
   id: CorrelationId;
+  ownsExchange: boolean;
   releaseSlot?: () => void;
 }
+
+const maximumReceiving = 8;
 
 function failure(
   response: ServerResponse,
@@ -112,7 +115,8 @@ export function createIngress(
     signal: AbortSignal,
   ) => Promise<PeerResponse>,
 ) {
-  let active = 0;
+  let activeExchanges = 0;
+  let activeReception = 0;
   return (request: IncomingMessage, response: ServerResponse) => {
     void handle(request, response).catch(() => unavailable(response));
   };
@@ -144,27 +148,33 @@ export function createIngress(
       failure(response, 400, -32602, "Invalid MCP request");
       return;
     }
-    if (!isReady() || active >= maximumExchanges) {
+    if (!isReady() || activeExchanges >= maximumExchanges) {
       response.setHeader("connection", "close");
       unavailable(response);
       return;
     }
 
-    const context = startExchange(response, deadline);
     if (path === metadataPath) {
+      const context = startRequest(response, deadline);
+      beginExchange(context);
       serveMetadata(request, response, config);
       return;
     }
-    await handlePost(request, response, context);
+    await handlePost(request, response, deadline);
   }
 
-  function startExchange(response: ServerResponse, deadline: number) {
-    active++;
+  function beginExchange(context: ExchangeContext) {
+    activeExchanges++;
+    context.ownsExchange = true;
+  }
+
+  function startRequest(response: ServerResponse, deadline: number) {
     const controller = new AbortController();
     const context: ExchangeContext = {
       deadline,
       signal: controller.signal,
       id: null,
+      ownsExchange: false,
     };
     let released = false;
     const timer = setTimeout(
@@ -184,7 +194,9 @@ export function createIngress(
         return;
       }
       released = true;
-      active--;
+      if (context.ownsExchange) {
+        activeExchanges--;
+      }
       clearTimeout(timer);
       controller.abort();
       context.releaseSlot?.();
@@ -197,7 +209,7 @@ export function createIngress(
   async function handlePost(
     request: IncomingMessage,
     response: ServerResponse,
-    context: ExchangeContext,
+    deadline: number,
   ) {
     const headers = request.headersDistinct;
     if (request.method !== "POST") {
@@ -218,16 +230,53 @@ export function createIngress(
       );
       return;
     }
-    let original: unknown;
+    if (activeReception >= maximumReceiving) {
+      response.setHeader("connection", "close");
+      unavailable(response);
+      return;
+    }
+
+    const context = startRequest(response, deadline);
+    activeReception++;
+    let binding: ReturnType<typeof bindRequest>;
     try {
-      original = unambiguousJson(
-        await collectBody(request, externalBodyLimit),
-        externalBodyLimit,
-      );
-    } catch (error) {
-      if (!response.headersSent && !response.destroyed) {
-        response.setHeader("connection", "close");
+      const body = await collectBody(request, externalBodyLimit);
+      if (context.signal.aborted) {
+        return;
       }
+      if (!request.complete || request.rawTrailers.length > 0) {
+        throw new SyntaxError("Invalid MCP request");
+      }
+      binding = bindRequest(unambiguousJson(body, externalBodyLimit));
+      if (!("message" in binding)) {
+        failure(
+          response,
+          binding.status,
+          binding.code,
+          binding.reason,
+          binding.id,
+        );
+        return;
+      }
+      context.id = binding.message.id ?? null;
+      if (
+        performance.now() >= deadline ||
+        !isReady() ||
+        activeExchanges >= maximumExchanges
+      ) {
+        unavailable(response, context.id);
+        return;
+      }
+      beginExchange(context);
+    } catch (error) {
+      if (
+        context.signal.aborted ||
+        response.headersSent ||
+        response.destroyed
+      ) {
+        return;
+      }
+      response.setHeader("connection", "close");
       failure(
         response,
         error instanceof BodyLimitExceeded ? 413 : 400,
@@ -235,22 +284,9 @@ export function createIngress(
         "Invalid MCP request",
       );
       return;
+    } finally {
+      activeReception--;
     }
-    if (context.signal.aborted) {
-      return;
-    }
-    const binding = bindRequest(original);
-    if (!("message" in binding)) {
-      failure(
-        response,
-        binding.status,
-        binding.code,
-        binding.reason,
-        binding.id,
-      );
-      return;
-    }
-    context.id = binding.message.id ?? null;
     await forward(headers, response, context, binding);
   }
 

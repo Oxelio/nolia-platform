@@ -19,9 +19,7 @@ mkcert -cert-file .env.manual-oauth/cert.pem -key-file .env.manual-oauth/key.pem
 $env:NODE_EXTRA_CA_CERTS = Join-Path (mkcert -CAROOT) 'rootCA.pem'
 pnpm install --frozen-lockfile
 pnpm --filter api... --filter oauth... build
-$env:VITE_API_BASE_URL = '/v1'
 pnpm --filter web exec vite build --outDir ../../.env.manual-oauth/web --emptyOutDir
-Remove-Item Env:VITE_API_BASE_URL
 docker compose -f compose.manual-oauth.yml up -d --wait
 pnpm --filter api exec tsx test/manual-oauth/start.ts
 ```

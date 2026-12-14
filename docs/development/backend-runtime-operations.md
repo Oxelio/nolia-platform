@@ -66,14 +66,117 @@ private rings. Keep the previous
 key until its live artifacts have expired or an authorized transition has
 invalidated them. Keep all ring keys distinct.
 
-Web ingress must preserve the issuer's external host and HTTPS scheme. The
-local Compose stack can terminate TLS at Web with `NOLIA_TRUST_PROXY=true`,
-`NOLIA_COOKIE_SECURE=true` and `NOLIA_WEB_ORIGIN` for a controlled HTTPS
-configuration. Mount a read-only Nginx snippet at `/etc/nginx/tls.d/*.conf`
-and the matching certificate and key. Configure it to listen on container port
-8443 and publish that port in a Compose override. Compose leaves the OAuth
-service on the application network at port 3001. Web routes the exact two
-public MCP paths to Gateway and preserves the public Host and HTTPS scheme.
+Set the issuer to the same canonical HTTPS origin used by Web, API email links
+and browser requests. Keep existing issuer state and keys when upgrading a
+stack. Changing an active issuer requires a planned migration. API and OAuth
+accept forwarded requests from the exact Web address on `web-ingress`.
+`NOLIA_WEB_ADDRESS` configures that address, with `172.31.252.2` as the
+default. Set `NOLIA_WEB_INGRESS_SUBNET` with it when resolving an IPAM
+collision. The separate MCP ingress address and workload identities stay in
+effect.
+
+## Web certificate trust
+
+The base Compose stack publishes Caddy HTTPS on loopback. Web's root and key
+persist in the project-scoped `web-caddy-data` volume. Use a distinct Compose
+project for disposable fixtures. Keep existing database, Redis and Web CA
+volumes when updating the stack. The Web CA is separate from the MCP workload CA.
+When using loopback port 443, set both `NOLIA_WEB_PORT=443` and
+`NOLIA_WEB_ORIGIN=https://localhost` so Web and API receive the canonical
+origin without the default port suffix.
+
+Export only the Web root certificate from the intended running project.
+
+```sh
+docker compose cp web:/data/caddy/pki/authorities/local/root.crt ./nolia-web-root.crt
+openssl x509 -in ./nolia-web-root.crt -noout -fingerprint -sha256
+```
+
+Verify the fingerprint against the operator's trusted record before
+installing the root on an intended device. A command-line client can use the
+exported certificate directly with `curl --cacert ./nolia-web-root.crt`.
+On Windows, the operator can import the verified root into their user trust
+store with `certutil -user -addstore Root .\nolia-web-root.crt`. Keep normal
+chain, hostname and expiry validation enabled. Back up the CA volume through
+restricted operator storage. Routine leaf renewal uses the same root. For a CA
+replacement, verify the new root and client trust before removing the old root
+from each enrolled device. Never export the CA private key to a client.
+
+## Private development access
+
+Use the existing remotely managed `nolia-local` tunnel and the owner-only
+WARP/Access policy for `nolia-web.internal` on TCP 443. The private overlay
+removes the Web host publication and Swagger. Cloudflared shares only the
+dedicated `tunnel-ingress` network with Web. Set
+`NOLIA_WEB_ORIGIN=https://nolia-web.internal`. Keep the existing token in
+the operator-restricted repository-root `.env` as `CLOUDFLARE_TUNNEL_TOKEN`.
+Docker Compose places the value at `/run/secrets/tunnel_token`, owned by root
+with mode `0444` in the connector container. Cloudflared reads it through
+`--token-file`. The environment-sourced secret requires a writable container
+filesystem so Compose can install the file. Cloudflared runs as non-root,
+with no Linux capabilities, and has read-only access to the secret. Recreate
+the connector to replace the container copy. Keep the token and trust material
+out of source, transcripts and CI, and keep the connector out of container
+commits or exports.
+
+The [ADR-0017 D26 decision](../architecture/decisions/0017-single-web-ingress-and-private-access.md)
+limits the selected connector artifact to the assessed Linux/amd64 build and
+the approved private development scope. Cloudflared binds its diagnostics to
+`127.0.0.1:20241` inside the connector container. Compose publishes no connector
+ports. Verify that diagnostics respond in the connector's network namespace
+and cannot be reached from a peer on `tunnel-ingress`. Include remote diagnostic
+denial in the separately authorized WARP/Access checks.
+
+Before a cutover, inspect the route binding, WARP enrollment and profile,
+Access policy, and Gateway policy order. The eligible client is the approved
+owner identity on an approved enrolled device, using the exact private
+hostname and TCP 443 with TLS inspection disabled for that destination.
+Confirm device eligibility explicitly. An email allow rule alone does not
+establish which devices are eligible. The default private-traffic deny setting
+is currently disabled. Establish effective denial outside the approved hostname
+and port with narrowly scoped controls and origin isolation. Any account-wide
+deny change requires separate operator authorization. Configuration inspection
+is preparation for the live allow and deny checks.
+
+After isolated candidate validation, obtain approval for the maintenance window
+and the exact connector, route and client trust changes. Record the previous
+deployment and the corresponding rollback configuration. Stop the former
+connector before changing its configuration. Use the same Compose project and
+file set for startup, certificate export, restart and stop. Start Web and
+validate its certificate and backend topology before starting the connector.
+Install only the verified Web root on the approved device, with explicit
+authorization for trust-store changes.
+
+```sh
+docker compose -f docker-compose.yml -f compose.private.yml up -d --build web api oauth worker mailpit
+docker compose -f docker-compose.yml -f compose.private.yml up -d cloudflared
+```
+
+With operator authorization, exercise HTTPS from the approved enrolled device
+with normal certificate validation. Record actual denial from outside the
+approved identity or device scope and for destinations outside the approved
+hostname and port. Verify that API, OAuth and MCP workloads have no direct
+remote exposure. Use
+`docker compose -f docker-compose.yml -f compose.private.yml stop cloudflared`
+to verify loss of access, then start the connector and verify access returns.
+If qualification fails, stop the replacement connector and restore the previous
+validated deployment and matching origin, credentials and authorized routes.
+Preserve business data and the active Web and workload CA storage.
+
+After qualification and explicit operator approval, retire remote TCP 8080
+and verify it is unreachable through alternate routes. Identify the obsolete
+experimental connector, volumes and CA trust entries before removing them.
+Handle route removal, device trust removal and CA cleanup as separate authorized
+actions. Keep active and rollback resources until their dependencies are cleared.
+To rotate the token, use the existing tunnel, update the protected `.env`, and
+recreate the connector.
+
+[ADR-0017](../architecture/decisions/0017-single-web-ingress-and-private-access.md)
+limits the pinned Caddy artifact to local development, synthetic validation
+and the approved owner-only private development environment. The accepted
+temporary availability risks GO-2026-6859 and GO-2026-7051 remain open.
+[Work #309](https://github.com/Oxelio/nolia-platform/issues/309) tracks
+production eligibility and remediation.
 
 ## MCP network and workload configuration
 
@@ -107,8 +210,9 @@ ingress interface, and the private listener its exchange interface. Align the
 trusted proxy address with Web's fixed IP on the ingress network. The
 protocol container joins the internal exchange network only. The Gateway
 reaches PostgreSQL on its own database network. The two MCP services publish
-no host ports. Compose publishes the existing development database, Redis,
-API and Mailpit ports on loopback.
+no host ports. Compose publishes the existing development database, Redis and
+Mailpit ports on loopback. Web provides HTTPS access to API routes, and Compose
+does not publish the API port directly.
 
 The `MCP_PROTOCOL_CONFIG` object for the same pair is
 

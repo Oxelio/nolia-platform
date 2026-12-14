@@ -46,6 +46,32 @@ The [P1/P2 functional acceptance](https://github.com/Oxelio/nolia-platform/issue
 was incorporated in SF-MCP-001 and integrated with PR #301. It changes only
 scoped compound-error precedence and its Audit consequences.
 
+### Scoped replacement target — Work #304
+
+[TD-WEB-INGRESS-001](TD-WEB-INGRESS-001.md), under accepted
+[ADR-0017](../architecture/decisions/0017-single-web-ingress-and-private-access.md),
+owns the proposed replacement of the Nginx-specific ingress, forwarding,
+request-buffering and public reception/accounting choices for Work #304.
+It preserves the approved protocol rejection, private workload isolation,
+request-bound invocation, resource and cancellation/no-replay guarantees
+of this Work. The selected target separates bounded public reception
+from trusted exchange/invocation accounting in the existing Gateway.
+Under ADR-0017 D23–D24, the replacement excludes ordinary Cookie
+headers from the MCP upstream request and treats any received Cookie
+as irrelevant at Gateway; Cookie alone is excluded from the singleton
+set. Trailers never supply authority or private projection. A nonempty
+trailer section actually received on supported MCP POST is rejected
+after complete bounded reception and before trusted exchange/invocation
+or dispatch. Public metadata remains independent of body collection.
+The replacement design owns these scoped changes to section 3 below. Authorization, other
+applicable singleton fields, approved protocol/admission/Audit behavior,
+trusted ingress and resource limits remain protected. API/OAuth cookies
+are unaffected. The earlier qualified Nginx-specific implementation remains historical
+evidence for #254 and effective until a qualified #304 replacement is
+integrated. Do not apply both implementations in parallel or infer a
+functional waiver. See the replacement design for exact scope and
+mandatory candidate evidence.
+
 ## 1. Scope and responsibilities
 
 | Boundary                                         | Owns                                                                                                              | Must not own                                                                        |
@@ -574,8 +600,9 @@ delivery time through proxy buffering or slow external networks.
 Nginx inactivity timers do not implement a total deadline. Qualify
 proxy disconnect propagation and final response accounting. Preserve
 native early-parser confidentiality, including duplicate header values
-in potential error logs. Reuse apps/web/test/nginx-log-confidentiality.sh
-for pinned-image and DNS replacement coverage.
+in potential error logs. That original evidence used the
+[Nginx image fixture](https://github.com/Oxelio/nolia-platform/blob/d0745554ece752d31d6dee09db88730d57c64a07/apps/web/test/nginx-log-confidentiality.sh).
+The [Web ingress design](TD-WEB-INGRESS-001.md) owns the Caddy replacement checks.
 
 A configured disabled Gateway must not register active MCP resource
 routes or require OAuth/workload secrets solely for a disabled feature.

@@ -17,7 +17,6 @@ export const protocolHeaders = [
 ] as const;
 export const singletonHeaders = [
   "authorization",
-  "cookie",
   "host",
   "origin",
   "content-type",

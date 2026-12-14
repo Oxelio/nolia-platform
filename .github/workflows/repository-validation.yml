@@ -87,11 +87,11 @@ jobs:
       - name: Build
         run: pnpm build
 
-      - name: Verify pinned Nginx HTTP log confidentiality
+      - name: Verify pinned Caddy ingress and HTTP log confidentiality
         shell: bash
         run: |
           docker build --file apps/web/Dockerfile --tag architecture-web-web:log-canary .
-          bash apps/web/test/nginx-log-confidentiality.sh architecture-web-web:log-canary
+          node apps/web/test/caddy-ingress.test.mjs architecture-web-web:log-canary /usr/bin/docker
 
       - name: Verify the Worker production image
         shell: bash
@@ -222,7 +222,6 @@ jobs:
       - name: Test the isolated MCP spike with Node and Chromium coverage
         shell: bash
         env:
-          VITE_API_BASE_URL: /v1
           MCP_SPIKE_BROWSER: /usr/bin/google-chrome
           MCP_SPIKE_BROWSER_LCOV: coverage/mcp-spike-browser/lcov.info
         run: |

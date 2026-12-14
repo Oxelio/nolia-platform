@@ -284,9 +284,17 @@ and MCP protocol images, generates disposable TLS and OAuth material,
 binds fixture ports to loopback
 and removes its Compose project and volumes on exit. Through Web HTTPS, it
 checks sign-in and consent, token exchange and refresh while API is stopped,
-and MCP tool admission while OAuth is stopped. It also checks bounded failures
+and MCP tool admission while OAuth is stopped. It checks valid unknown-length
+MCP POSTs and sanitized rejection when the Gateway receives a Cookie trailer.
+It also checks bounded failures
 and recovery during Redis and PostgreSQL outages, and verifies that Worker
 publishes a committed IAM fact.
+
+Run the Caddy regression fixture against a built Web image with
+`node apps/web/test/caddy-ingress.test.mjs <web-image> <absolute-docker-path>`.
+It uses disposable upstreams
+and the Web image's own TLS root to check routing, HTTP/1.1 and HTTP/2,
+forwarding, request limits, backend replacement, and access and runtime logs.
 
 `pnpm --filter mcp-gateway test` exercises the shared binding, request
 accounting and HTTP relay. The Gateway's execution integration test uses

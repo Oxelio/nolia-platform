@@ -10,6 +10,19 @@
 >
 > **Domain:** HTTP ingress, Web serving and operational diagnostics
 
+## Scoped replacement target — Work #304
+
+[TD-WEB-INGRESS-001](TD-WEB-INGRESS-001.md) owns the proposed
+Caddy-specific replacement of the Web ingress diagnostics configuration,
+under accepted [ADR-0017](../architecture/decisions/0017-single-web-ingress-and-private-access.md).
+The confidentiality objective, safe useful diagnostics and mandatory
+candidate-bound security evidence remain applicable; the existing
+Fastify and other sink requirements are unchanged. The original
+Nginx-specific implementation and evidence below remain historical
+for Work #145. The replacement design is not effective Current Truth
+until qualified integration. Do not preserve a second proxy just to
+retain the historical implementation or infer a confidentiality waiver.
+
 ## Work / authority context
 
 - **Work:** [#145 — Redact IAM verification tokens and sensitive credentials from HTTP logs](https://github.com/Oxelio/architecture-web/issues/145)

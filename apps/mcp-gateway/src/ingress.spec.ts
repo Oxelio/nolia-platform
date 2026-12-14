@@ -81,6 +81,8 @@ async function setup(
       accept?: string;
       contentType?: string;
       raw?: string;
+      chunked?: boolean;
+      trailers?: Record<string, string>;
       signal?: AbortSignal;
       onHeaders?: (response: IncomingMessage) => void;
     } = {},
@@ -109,8 +111,9 @@ async function setup(
             options.accept ?? "application/json, text/event-stream",
             "content-type",
             options.contentType ?? "application/json",
-            "content-length",
-            String(Buffer.byteLength(body)),
+            ...(options.chunked
+              ? ["transfer-encoding", "chunked"]
+              : ["content-length", String(Buffer.byteLength(body))]),
             ...additional,
           ],
         },
@@ -130,9 +133,12 @@ async function setup(
         },
       );
       outgoing.once("error", reject);
+      if (options.trailers) {
+        outgoing.addTrailers(options.trailers);
+      }
       outgoing.end(body);
     });
-  return { send, exchange, invocations };
+  return { send, exchange, invocations, port: address.port };
 }
 
 const ok = {
@@ -141,6 +147,38 @@ const ok = {
   challenge: undefined,
   body: Buffer.from('{"jsonrpc":"2.0","id":254,"result":{}}'),
 };
+
+it("rejects received trailers after bounded reception, before reserving or forwarding", async () => {
+  const { send, exchange, invocations } = await setup(async () => ok);
+  const reserve = vi.spyOn(invocations, "reserve");
+  const trailers = { "X-Fixture-Trailer": "fixture-marker" };
+  const headers = ["Trailer", "X-Fixture-Trailer"];
+  const result = await send(fixture, headers, { chunked: true, trailers });
+  expect(result).toMatchObject({ status: 400, challenge: undefined });
+  expect(JSON.parse(result.body)).toEqual({
+    jsonrpc: "2.0",
+    id: null,
+    error: { code: -32600, message: "Invalid MCP request" },
+  });
+  expect(reserve).not.toHaveBeenCalled();
+  expect(exchange).not.toHaveBeenCalled();
+
+  const ordinary = await send(fixture);
+  expect(ordinary.status).toBe(200);
+  expect(await send(fixture, [], { chunked: true })).toEqual(ordinary);
+});
+
+it("retains body-limit precedence for a request with declared trailers", async () => {
+  const { send, exchange } = await setup(async () => ok);
+  expect(
+    await send(undefined, ["Trailer", "X-Fixture-Trailer"], {
+      chunked: true,
+      raw: " ".repeat(32 * 1024 + 1),
+      trailers: { "X-Fixture-Trailer": "fixture-marker" },
+    }),
+  ).toMatchObject({ status: 413, challenge: undefined });
+  expect(exchange).not.toHaveBeenCalled();
+});
 
 it("rejects repeated Authorization before forwarding and keeps the original bearer local", async () => {
   const { send, exchange } = await setup(async () => ok);
@@ -169,6 +207,56 @@ it("rejects repeated Authorization before forwarding and keeps the original bear
   expect(JSON.stringify(input)).not.toContain("fixture-credential");
   expect(JSON.stringify(input)).not.toContain("fixture-cookie");
   expect(JSON.stringify(input)).not.toContain("fixture-header");
+});
+
+it("ignores Cookie on both public routes without selecting a credential", async () => {
+  const { send, exchange, invocations } = await setup(async () => ok);
+  const reserve = vi.spyOn(invocations, "reserve");
+  const metadata = { path: metadataPath, method: "GET" };
+  const cookies = [
+    "Cookie",
+    "session=fixture-cookie",
+    "Cookie",
+    "authorization=fixture-cookie-credential",
+  ];
+  const bindCookie = [
+    "Cookie",
+    "session=fixture-cookie; authorization=fixture-cookie-credential",
+  ];
+
+  const expected = await send(undefined, [], metadata);
+  expect(expected.status).toBe(200);
+  expect(await send(undefined, cookies, metadata)).toEqual(expected);
+  expect(await send(undefined, bindCookie, metadata)).toEqual(expected);
+  expect(exchange).not.toHaveBeenCalled();
+
+  const missingCredential = await send(fixture);
+  expect(await send(fixture, cookies)).toEqual(missingCredential);
+  expect(await send(fixture, bindCookie)).toEqual(missingCredential);
+  expect(exchange).toHaveBeenCalledTimes(3);
+  expect(reserve.mock.calls.map(([details]) => details.credential)).toEqual([
+    undefined,
+    undefined,
+    undefined,
+  ]);
+  for (const [payload] of exchange.mock.calls) {
+    expect(JSON.stringify(payload)).not.toContain("fixture-cookie");
+  }
+});
+
+it("still rejects repeated protocol singleton fields with Cookie present", async () => {
+  const { send, exchange } = await setup(async () => ok);
+  expect(
+    await send(fixture, [
+      "Cookie",
+      "session=fixture-cookie",
+      "Mcp-Protocol-Version",
+      "2025-11-25",
+      "Mcp-Protocol-Version",
+      "2025-11-25",
+    ]),
+  ).toMatchObject({ status: 400 });
+  expect(exchange).not.toHaveBeenCalled();
 });
 
 it("relays a canonical challenge and rejects a response outside the transport boundary", async () => {
@@ -211,6 +299,55 @@ it("rejects an additional exchange while eight bounded responses are pending", a
     const responses = await Promise.all(pending);
     expect(responses.map(({ status }) => status)).toEqual(Array(8).fill(200));
   }
+});
+
+it("bounds incomplete reception independently of metadata and trusted exchange capacity", async () => {
+  let arrived = 0;
+  const { send, exchange, port } = await setup(
+    async () => ok,
+    undefined,
+    undefined,
+    (incoming) => {
+      if (incoming.method === "POST") {
+        arrived++;
+      }
+    },
+  );
+  const uploads = Array.from({ length: 8 }, () => {
+    const upload = request({
+      host: "127.0.0.1",
+      port,
+      method: "POST",
+      path: "/mcp",
+      agent: false,
+      headers: {
+        host: config.host,
+        "x-forwarded-proto": "https",
+        accept: "application/json, text/event-stream",
+        "content-type": "application/json",
+        "content-length": 100,
+      },
+    });
+    upload.on("error", () => {
+      // The fixture deliberately disconnects unfinished uploads.
+    });
+    upload.write("{");
+    return upload;
+  });
+  try {
+    await vi.waitFor(() => expect(arrived).toBe(8));
+    expect(
+      await send(undefined, [], { path: metadataPath, method: "GET" }),
+    ).toMatchObject({ status: 200 });
+    expect(await send(fixture)).toMatchObject({ status: 503 });
+    expect(exchange).not.toHaveBeenCalled();
+  } finally {
+    uploads.forEach((upload) => upload.destroy());
+  }
+  await vi.waitFor(async () => {
+    expect(await send(fixture)).toMatchObject({ status: 200 });
+  });
+  expect(exchange).toHaveBeenCalledTimes(1);
 });
 
 it("releases a disconnected final write while a claimed execution still owns its quota", async () => {

@@ -180,7 +180,9 @@ describe("IAM API client", () => {
     if (firstCall === undefined) {
       throw new Error("Fetch was not called");
     }
-    const parameters = new URL(firstCall[0] as string).searchParams;
+    const url = firstCall[0] as string;
+    expect(url).toMatch(/^\/v1\/iam\/users\?/u);
+    const parameters = new URL(url, "https://localhost:5173").searchParams;
     expect({
       search: parameters.get("search"),
       role: parameters.get("role"),
