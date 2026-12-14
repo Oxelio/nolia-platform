@@ -2,6 +2,11 @@
   "name": "@architecture/notifications",
   "version": "0.1.0",
   "type": "module",
+  "files": [
+    "dist",
+    "src",
+    "!src/**/*.spec.ts"
+  ],
   "main": "./dist/application/index.js",
   "types": "./dist/application/index.d.ts",
   "imports": {

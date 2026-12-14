@@ -2,6 +2,12 @@
   "name": "@architecture/iam",
   "version": "0.1.0",
   "type": "module",
+  "files": [
+    "dist",
+    "src",
+    "!src/**/*.spec.ts",
+    "!**/administrator.fixture.*"
+  ],
   "scripts": {
     "build": "tsc -p tsconfig.json",
     "typecheck": "tsc --noEmit -p tsconfig.json",

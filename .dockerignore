@@ -4,6 +4,11 @@ node_modules
 **/dist
 coverage
 **/coverage
+.github
+.husky
+docs
+external
+scripts/spikes
 .yarn
 .pnpm
 npm-debug.log*
