@@ -10,11 +10,6 @@ import { connect } from "node:tls";
 import { setTimeout as delay } from "node:timers/promises";
 
 const [, , image, dockerExecutable] = argv;
-assert.ok(image, "Pass the built Web image as the first argument");
-assert.ok(
-  dockerExecutable && isAbsolute(dockerExecutable),
-  "Pass the absolute Docker executable path as the second argument",
-);
 const network = "web-ingress-test-" + randomBytes(5).toString("hex");
 const web = network + "-web";
 const started = [];
@@ -126,6 +121,12 @@ const ordinaryHeaders = [
 ];
 
 test("Caddy routes, bounds and logs HTTPS requests on the built Web image", async () => {
+  assert.ok(image, "Pass the built Web image as the first argument");
+  assert.ok(
+    dockerExecutable && isAbsolute(dockerExecutable),
+    "Pass the absolute Docker executable path as the second argument",
+  );
+
   try {
     const validation = spawnSync(
       dockerExecutable,
