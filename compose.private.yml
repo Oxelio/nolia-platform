@@ -20,16 +20,19 @@ services:
     command:
       [tunnel, --no-autoupdate, run, --token-file, /run/secrets/tunnel_token]
     restart: unless-stopped
-    read_only: true
     cap_drop: [ALL]
     security_opt: [no-new-privileges:true]
     depends_on: [web]
     networks: [tunnel-ingress]
-    secrets: [tunnel_token]
+    secrets:
+      - source: tunnel_token
+        uid: "0"
+        gid: "65532"
+        mode: 0440
 
 secrets:
   tunnel_token:
-    file: ${NOLIA_TUNNEL_TOKEN_FILE:?Set the path to the existing tunnel token file}
+    environment: CLOUDFLARE_TUNNEL_TOKEN
 
 networks:
   tunnel-ingress:

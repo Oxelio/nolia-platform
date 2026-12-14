@@ -105,12 +105,16 @@ Use the existing remotely managed `nolia-local` tunnel and the owner-only
 WARP/Access policy for `nolia-web.internal` on TCP 443. The private overlay
 removes the Web host publication and Swagger. Cloudflared shares only the
 dedicated `tunnel-ingress` network with Web. Set
-`NOLIA_WEB_ORIGIN=https://nolia-web.internal`. Place the existing tunnel token
-in a protected file outside the repository and set `NOLIA_TUNNEL_TOKEN_FILE`
-to its path. Keep the host file restricted to the operator and readable by
-the connector's container user (UID 65532 on Linux). Compose mounts it
-read-only into the connector only. Keep the token and trust material out of
-source, transcripts and CI.
+`NOLIA_WEB_ORIGIN=https://nolia-web.internal`. Keep the existing token in
+the operator-restricted repository-root `.env` as `CLOUDFLARE_TUNNEL_TOKEN`.
+Docker Compose places the value at `/run/secrets/tunnel_token` with owner
+`root`, connector group `65532`, and mode `0440`. Cloudflared reads it through
+`--token-file`. The environment-sourced secret requires a writable container
+filesystem so Compose can install the file. Cloudflared runs as non-root,
+with no Linux capabilities, and has read-only access to the secret. Recreate
+the connector to replace the container copy. Keep the token and trust material
+out of source, transcripts and CI, and keep the connector out of container
+commits or exports.
 
 After isolated candidate validation, obtain operator approval for the cutover.
 Stop the former connector before changing its configuration. Use the same
@@ -131,8 +135,8 @@ approved identity or device scope and on other ports. Use
 `docker compose -f docker-compose.yml -f compose.private.yml stop cloudflared`
 to verify loss of access, then start the connector again. Retire the obsolete
 TCP 8080 route after qualification. Rotate
-the connector token through the existing tunnel and recreate the connector
-with the replacement secret. For rollback, stop the connector and restore the
+the connector token through the existing tunnel, update the protected `.env`,
+and recreate the connector. For rollback, stop the connector and restore the
 previous validated deployment and matching origin, credentials and operator
 routes. Preserve persisted data and CA volumes.
 
