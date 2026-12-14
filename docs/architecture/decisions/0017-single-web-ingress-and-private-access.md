@@ -2,7 +2,7 @@
 
 **Status:** Accepted
 
-**Content status:** Accepted Target (not effective Current Truth)
+**Content status:** Canonical
 
 **Document type:** Architecture Decision Record
 
@@ -318,8 +318,8 @@ This acceptance addresses the named residual risks, not their remediation,
 whole-binary non-applicability or independent review and validation.
 No public exposure, production use, broader enrollment, deployed
 real-account MCP access, or autonomous operator action is authorized.
-Keep connector remediation traceable separately from the Caddy
-remediation already assigned to #309; no silent expansion of #309.
+[Work #311](https://github.com/Oxelio/nolia-platform/issues/311) tracks connector
+remediation separately from the Caddy remediation assigned to #309.
 All remaining applicable gates and D1–D25 constraints are preserved.
 
 If standard Caddy cannot satisfy a material guarantee without
@@ -344,10 +344,14 @@ while replacing their Nginx-specific implementation assumptions in the
 qualified scope. The previous technical designs remain historical evidence
 of their own Works.
 
-Synchronize [current architecture](../overview.md),
+The replacement was integrated through
+[PR #310](https://github.com/Oxelio/nolia-platform/pull/310) at
+`f9ea4e6ddd2c8df2fe261e6603eb404ea57093ad`.
+The [current architecture](../overview.md),
 [backend runtime operations](../../development/backend-runtime-operations.md)
-and [testing](../../development/testing.md) when the replacement is
-effective. Until then Nginx remains Current Truth on main. No new
+and [testing](../../development/testing.md) describe the integrated source
+architecture and its operational restrictions. Nginx is no longer the Web
+runtime on main. No new
 functional behavior, public hosting, real-account exposure, hosted-client
 qualification or MCP activation is authorized. [Work #302](https://github.com/Oxelio/nolia-platform/issues/302)
 owns the separate deployed-client and activation obligations.

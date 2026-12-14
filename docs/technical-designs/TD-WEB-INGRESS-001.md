@@ -2,10 +2,10 @@
 
 **Identifier:** TD-WEB-INGRESS-001
 
-**Artifact status:** Renewed preparation — D26 accepted; connector correction and qualification pending
+**Artifact status:** Integrated implementation design
 
-**Content status:** Proposed Target (implements an Accepted structural scope;
-not effective Current Truth)
+**Content status:** Retained implementation design (integrated source
+architecture owned by current architecture documentation)
 
 **Document type:** Technical Design
 
@@ -57,7 +57,12 @@ qualified scope. This design does not silently waive them. Under accepted D9, di
 unresolved design choices from candidate-bound proof of selected choices;
 link the replacement from the affected owners with exact applicability
 once the scoped design is sufficiently resolved.
-Do not overwrite current architecture before integration.
+[PR #310](https://github.com/Oxelio/nolia-platform/pull/310) integrated
+this scope at `f9ea4e6ddd2c8df2fe261e6603eb404ea57093ad` following the
+[accepted pre-integration Validation](https://github.com/Oxelio/nolia-platform/issues/304#issuecomment-7706787267).
+The preparation checkpoints below describe their historical state.
+The [architecture overview](../architecture/overview.md) owns current
+architecture; deployment and broader activation remain separate.
 
 ## 1. Responsibilities and boundaries
 
@@ -991,8 +996,9 @@ independent Security Review. No measured exploitability or verified
 mitigation is asserted. Recheck official artifact availability and
 material advisory matches at candidate qualification and before
 activation; reassess on changes. Prefer a patched eligible official
-artifact with applicable requalification. Track the connector findings
-and remediation separately from #309's existing Caddy scope.
+artifact with applicable requalification.
+[Work #311](https://github.com/Oxelio/nolia-platform/issues/311) tracks connector
+findings and remediation separately from #309's existing Caddy scope.
 
 The selected local correction is the native cloudflared metrics bind
 option, explicitly restricted to container loopback (for example
@@ -1029,7 +1035,9 @@ the Caddy exceptions and #309 allocation are unchanged.
 
 The prior candidate `290eddb45abcefce79bb5dacbbc5037e0f3767e7`
 passed the five scoped review corrections and coordinated CI, but
-SEC-01 remained open. The D26 implementation delta requires focused
-re-review, candidate-bound validation and synchronized operator/current
-architecture documentation at integration. No earlier F1 failure is
-overwritten and no future evidence is represented as already obtained.
+SEC-01 remained open. The D26 implementation delta was reviewed and validated on the integrated
+candidate. The [final qualification record](https://github.com/Oxelio/nolia-platform/issues/308#issuecomment-7706765380)
+records the actual bounded private-development and local-mode return
+evidence and its limitations. The [pre-integration Validation](https://github.com/Oxelio/nolia-platform/issues/304#issuecomment-7706787267)
+was accepted. No earlier F1 failure is overwritten. The accepted residual
+risks remain open; this is not production eligibility.
