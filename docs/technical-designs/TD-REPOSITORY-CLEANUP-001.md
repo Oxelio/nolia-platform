@@ -70,15 +70,15 @@ Complete the historical assertion-to-current-evidence mapping during
 execution. Reuse existing product tests and add only distinct missing
 assertions, using the existing disposable test infrastructure.
 
-| Boundary | Focused evidence to resolve before retirement |
-| --- | --- |
-| OAuth transaction | Post-commit response loss and replay; existing pre-commit disconnect/commit failure tests remain. |
-| OAuth request | Incomplete input releases bounded resources under current ingress/request budgets. |
-| Credential lifetime | Exact current lifetimes, renewal cap, expiry, and grant independence. |
-| Cookie rings | Pending interaction acceptance during overlap and refusal after retirement, without unintended credential invalidation. |
-| Session independence | Access and renewal remain independent of first-party session expiry/sign-out and provider session removal. |
-| IAM persistence | Account-wide grouped facts and real writer/fence ordering; retain existing client-wide fan-out and rollback evidence. |
-| MCP client and App | Actual SDK discovery/targeted extension and distinct browser admission, privacy, parity and stale-authority assertions not already covered. |
+| Boundary             | Focused evidence to resolve before retirement                                                                                               |
+| -------------------- | ------------------------------------------------------------------------------------------------------------------------------------------- |
+| OAuth transaction    | Post-commit response loss and replay; existing pre-commit disconnect/commit failure tests remain.                                           |
+| OAuth request        | Incomplete input releases bounded resources under current ingress/request budgets.                                                          |
+| Credential lifetime  | Exact current lifetimes, renewal cap, expiry, and grant independence.                                                                       |
+| Cookie rings         | Pending interaction acceptance during overlap and refusal after retirement, without unintended credential invalidation.                     |
+| Session independence | Access and renewal remain independent of first-party session expiry/sign-out and provider session removal.                                  |
+| IAM persistence      | Account-wide grouped facts and real writer/fence ordering; retain existing client-wide fan-out and rollback evidence.                       |
+| MCP client and App   | Actual SDK discovery/targeted extension and distinct browser admission, privacy, parity and stale-authority assertions not already covered. |
 
 Compare against current owners, not historical fixture-specific constants.
 A revealed functional or structural conflict returns to its owner; do not
