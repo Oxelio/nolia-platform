@@ -289,6 +289,39 @@ F1 failures remain historical evidence. D9/D11, actual candidate
 qualification and private-development activation in #304 remain
 applicable.
 
+### Accepted connector eligibility amendment — D26
+
+The maintainer accepted D26 on 2026-12-14 in the
+[human acceptance relay](https://github.com/Oxelio/nolia-platform/issues/304#issuecomment-7686522498),
+following the [independent Security Review](https://github.com/Oxelio/nolia-platform/issues/304#issuecomment-7685824869).
+The decision is separate from the Caddy-specific D21/D25 exceptions.
+
+- D26: Temporarily permit the identified official cloudflared 2026.12.0
+  Linux/amd64 artifact with the separately assessed GO-2026-7038 and
+  GO-2026-7051 availability risks, solely for the bounded owner-only
+  private development scope under D3 and D21–D22, with isolated synthetic
+  qualification. The Technical Design identifies the exact artifact and
+  remaining applicability uncertainty. Prefer a qualified patched
+  official artifact as soon as available. Reassess upon artifact,
+  advisory or exposure changes. No custom build or blanket acceptance
+  of other findings.
+- Restrict connector diagnostics to its own loopback interface, without
+  host publication. Preserve secret isolation, effective restrictions
+  on identity, enrolled device, destination and workloads, trusted TLS,
+  and controlled stop, revoke and rollback procedures. Actual
+  positive and negative policy, diagnostic isolation and lifecycle
+  evidence remain required before qualified private activation.
+  Stop under D11 if material exposure or essential isolation evidence
+  cannot be established.
+
+This acceptance addresses the named residual risks, not their remediation,
+whole-binary non-applicability or independent review and validation.
+No public exposure, production use, broader enrollment, deployed
+real-account MCP access, or autonomous operator action is authorized.
+Keep connector remediation traceable separately from the Caddy
+remediation already assigned to #309; no silent expansion of #309.
+All remaining applicable gates and D1–D25 constraints are preserved.
+
 If standard Caddy cannot satisfy a material guarantee without
 disproportionate workarounds, return to Architecture Design. Nginx-only with
 managed TLS remains the alternative, not a second supported runtime.

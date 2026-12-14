@@ -2,7 +2,7 @@
 
 **Identifier:** TD-WEB-INGRESS-001
 
-**Artifact status:** Prepared for implementation — D24–D25 accepted; candidate qualification pending
+**Artifact status:** Renewed preparation — D26 accepted; connector correction and qualification pending
 
 **Content status:** Proposed Target (implements an Accepted structural scope;
 not effective Current Truth)
@@ -15,7 +15,7 @@ not effective Current Truth)
 
 [Work #304](https://github.com/Oxelio/nolia-platform/issues/304) —
 Architecture Change / Complex. [ADR-0017](../architecture/decisions/0017-single-web-ingress-and-private-access.md)
-owns accepted D1–D25 and rationale. Resolve owners through the
+owns accepted D1–D26 and rationale. Resolve owners through the
 [Project Method Profile](../project/project-method-profile.md); follow the
 adopted Method `703051af50189a70399d82c82ca0f2b17c35f998`.
 Main baseline `d0745554ece752d31d6dee09db88730d57c64a07`; experiment
@@ -643,8 +643,9 @@ and explicitly authorized operator actions. Confirm the intended
 private hostname and port, enrolled identity/device, denial outside
 scope, connector stop/restart behavior and absence of direct backend
 exposure. Do not infer effective policy from configuration alone.
-The tracked Go advisory is an accepted temporary development risk,
-not a reason by itself to postpone this pilot. No public ingress,
+The specifically accepted residual risks under D21/D25 and D26 do not
+by themselves postpone the bounded pilot; section 11 records the separate
+artifact dispositions and remaining evidence. No public ingress,
 production use, real-account MCP exposure or hosted-client qualification.
 Do not place live tunnel credentials in CI or qualification artifacts.
 If the private boundary cannot be established, stop under D11.
@@ -933,7 +934,8 @@ qualified integration/private activation and return to the proper
 owner if a new risk disposition is required. No additional build
 strategy or architecture decision is delegated to the Developer.
 
-The execution scope and evidence destinations are now selected.
+At the earlier D24–D25 preparation checkpoint, the execution scope and
+evidence destinations were selected.
 All three prior F1 failures remain historical. The latest candidate has
 scoped passing ordinary D23 headers, Authorization, Gateway reception
 and Web diagnostics checks. D24 candidate F1, complete F2/F3,
@@ -954,8 +956,81 @@ The scoped ingress-specific directions in TD-MCP-RUNTIME-001 and
 TD-HTTP-LOG-REDACTION-001 have been reconciled. The authorized execution
 plan is recorded in the native Task Sub-issues of Work #304. Readiness
 and execution authority remain with the applicable Method gates and
-operational owners, not this Technical Design. The earlier candidate
-failures are recorded above; F2/F3 and the revised candidate remain
-unqualified. Preserve the Developer's uncommitted candidate for rework;
-no implementation commit has been recorded. The previous Readiness
-result must be reassessed.
+operational owners, not this Technical Design. At that earlier preparation checkpoint, F2/F3 and the revised candidate
+were unqualified and the Developer's candidate was still uncommitted.
+The subsequent implementation and review evidence is recorded in #308
+and #304; the D26 amendment requires renewed Readiness.
+
+### Renewed preparation — D26 connector eligibility and diagnostics
+
+The [D26 human acceptance relay](https://github.com/Oxelio/nolia-platform/issues/304#issuecomment-7686522498)
+records the separate bounded connector risk disposition. The
+[Developer artifact inventory](https://github.com/Oxelio/nolia-platform/issues/308#issuecomment-7685612954)
+and [renewed independent review](https://github.com/Oxelio/nolia-platform/issues/304#issuecomment-7685824869)
+provide candidate-bound evidence and its limitations.
+
+- Official cloudflared 2026.12.0 image index:
+  `sha256:cfe98613e211b393c5dd7dfd7adc4d302a16d87d7601b5f193edf343cc1e0254`.
+- Qualified scope candidate platform: Linux/amd64, manifest
+  `sha256:a6be94f4f1c8099e26560097c16155037e23764ac60c1bfb1274a1bf3a01a096`.
+  Compiled Go 1.27.4, x/net v0.62.0. The inventory records source revision
+  and dirty build marker; source inspection is not complete binary
+  provenance. No patched official artifact was established on 2026-12-14.
+  Linux arm64 is outside this assessed exception.
+- [GO-2026-7038](https://pkg.go.dev/vuln/GO-2026-7038):
+  standard-library JSON decoding in configuration update remains
+  reachable through the authenticated edge. Actual adversarial input
+  constraints are unverified. Not all JSON paths use that decoder.
+- [GO-2026-7051](https://pkg.go.dev/vuln/GO-2026-7051):
+  the private TCP origin path conditionally avoids the HTTP/IDNA client
+  path; whole-binary non-applicability is not established.
+
+Only these two connector risks receive D26 disposition. The other
+inventory findings remain subject to the assessed configuration and
+independent Security Review. No measured exploitability or verified
+mitigation is asserted. Recheck official artifact availability and
+material advisory matches at candidate qualification and before
+activation; reassess on changes. Prefer a patched eligible official
+artifact with applicable requalification. Track the connector findings
+and remediation separately from #309's existing Caddy scope.
+
+The selected local correction is the native cloudflared metrics bind
+option, explicitly restricted to container loopback (for example
+`--metrics 127.0.0.1:20241` in the tunnel invocation). No published
+diagnostics port, additional proxy or service. Preserve the dedicated
+tunnel network, token-file secret, non-root and capability restrictions.
+The [official metrics documentation](https://developers.cloudflare.com/tunnel/observability/)
+and [recorded source revision](https://github.com/cloudflare/cloudflared/blob/735442ba3f83806cb7e9c350d94b1b3904de1638/metrics/metrics.go)
+explain the default container listener and native binding mechanism.
+The correction does not remediate edge configuration decoding.
+
+In Task #308, use the actual pinned image and isolated synthetic
+fixtures to establish effective listener binding, absence of host
+publication and denial from an adjacent container while retaining
+ordinary startup/secret handling evidence. Do not equate a failed
+startup or absent listener with proof of an effective loopback bind.
+If positive bind evidence needs an authorized live connection,
+record the limitation and retain that obligation for the controlled
+qualification; do not introduce a real credential into CI. Inspect
+effective proxy environment and management boundary, without disclosing
+tokens or raw secret-bearing configuration. No vulnerability
+reproduction or custom build is required.
+
+Apply section 8 and D26 during separately authorized private
+qualification: approved enrolled device, trusted HTTPS (including
+intended Windows/browser trust without bypass), effective allow and
+deny evidence, no direct backend or remote diagnostic reachability,
+and connector stop/restart/recovery and rollback evidence. A profile
+or unpublished port alone is insufficient. Do not infer activation
+authority from the risk decision. Preserve all prior review and
+validation requirements and stop on missing essential isolation
+evidence or new material risk. Work #304 retains the private pilot;
+the Caddy exceptions and #309 allocation are unchanged.
+
+The prior candidate `290eddb45abcefce79bb5dacbbc5037e0f3767e7`
+passed the five scoped review corrections and coordinated CI, but
+SEC-01 remained open. The D26 implementation delta requires focused
+re-review, candidate-bound validation and synchronized operator/current
+architecture documentation at integration. No earlier F1 failure is
+overwritten and no future evidence is represented as already obtained.
+
