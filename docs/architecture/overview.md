@@ -131,6 +131,10 @@ selected Caddy artifact to local development, disposable synthetic validation,
 and the approved owner-only private development environment. [Work #309](https://github.com/Oxelio/nolia-platform/issues/309)
 owns production remediation and eligibility.
 
+The same ADR's D26 decision defines separate private development eligibility
+for the assessed Cloudflare connector artifact. The connector's diagnostics
+listen only on its own loopback interface and have no host publication.
+
 OAuth and Gateway share access-token keys and the dedicated access-token table.
 The OAuth runtime holds the private protocol keys and accesses private
 artifacts and pending interactions. Gateway resource admission runs locally on

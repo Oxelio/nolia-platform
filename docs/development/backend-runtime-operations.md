@@ -119,6 +119,14 @@ the connector to replace the container copy. Keep the token and trust material
 out of source, transcripts and CI, and keep the connector out of container
 commits or exports.
 
+The [ADR-0017 D26 decision](../architecture/decisions/0017-single-web-ingress-and-private-access.md)
+limits the selected connector artifact to the assessed Linux/amd64 build and
+the approved private development scope. Cloudflared binds its diagnostics to
+`127.0.0.1:20241` inside the connector container. Compose publishes no connector
+ports. Verify that diagnostics respond in the connector's network namespace
+and cannot be reached from a peer on `tunnel-ingress`. Include remote diagnostic
+denial in the separately authorized WARP/Access checks.
+
 Before a cutover, inspect the route binding, WARP enrollment and profile,
 Access policy, and Gateway policy order. The eligible client is the approved
 owner identity on an approved enrolled device, using the exact private
