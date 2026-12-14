@@ -26,9 +26,7 @@ services:
     networks: [tunnel-ingress]
     secrets:
       - source: tunnel_token
-        uid: "0"
-        gid: "65532"
-        mode: 0440
+        mode: 0444
 
 secrets:
   tunnel_token:

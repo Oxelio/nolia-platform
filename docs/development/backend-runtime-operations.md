@@ -107,8 +107,8 @@ removes the Web host publication and Swagger. Cloudflared shares only the
 dedicated `tunnel-ingress` network with Web. Set
 `NOLIA_WEB_ORIGIN=https://nolia-web.internal`. Keep the existing token in
 the operator-restricted repository-root `.env` as `CLOUDFLARE_TUNNEL_TOKEN`.
-Docker Compose places the value at `/run/secrets/tunnel_token` with owner
-`root`, connector group `65532`, and mode `0440`. Cloudflared reads it through
+Docker Compose places the value at `/run/secrets/tunnel_token`, owned by root
+with mode `0444` in the connector container. Cloudflared reads it through
 `--token-file`. The environment-sourced secret requires a writable container
 filesystem so Compose can install the file. Cloudflared runs as non-root,
 with no Linux capabilities, and has read-only access to the secret. Recreate
