@@ -91,9 +91,12 @@ describes the integrated source architecture. Deployment and activation
 remain separate.
 
 [ADR-0017](0017-single-web-ingress-and-private-access.md) records the
-accepted target of Work #304: single Caddy Web ingress, integrated TLS
-and optional secure private access. [TD-WEB-INGRESS-001](../../technical-designs/TD-WEB-INGRESS-001.md)
-owns its scoped technical preparation. The target is not effective on main.
+accepted and integrated decision of Work #304: single Caddy Web ingress,
+integrated TLS and optional secure private access.
+[TD-WEB-INGRESS-001](../../technical-designs/TD-WEB-INGRESS-001.md) retains
+its scoped design; the [architecture overview](../overview.md) describes
+the integrated source architecture. Private development eligibility remains
+bounded by D21, D25 and D26.
 
 ## Open decisions
 
