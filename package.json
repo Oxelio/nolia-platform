@@ -6,13 +6,13 @@
   "main": "index.js",
   "scripts": {
     "prepare": "husky",
-    "dev:api": "pnpm --filter api dev",
+    "dev:api": "node scripts/installation.ts native api",
     "dev:mcp": "pnpm --filter mcp dev",
     "dev:mcp-gateway": "pnpm --filter mcp-gateway dev",
-    "dev:oauth": "pnpm --filter oauth dev",
-    "dev:worker": "pnpm --filter worker dev",
+    "dev:oauth": "node scripts/installation.ts native oauth",
+    "dev:worker": "node scripts/installation.ts native worker",
     "dev:web": "pnpm --filter web dev",
-    "migrate:up": "pnpm --filter api migrate:up",
+    "migrate:up": "node scripts/installation.ts dependencies",
     "migrate:down": "pnpm --filter api migrate:down",
     "build": "pnpm -r --if-present run build",
     "typecheck:scripts": "tsc --noEmit -p tsconfig.scripts.json",
@@ -30,7 +30,9 @@
     "ci:test": "node scripts/run-workspace-tests.ts",
     "ci:test:integration": "node scripts/run-integration-tests.ts",
     "ci:test:oauth-runtime": "node --test scripts/run-oauth-runtime-smoke.test.ts",
-    "ci:test:tooling": "node -e \"const fs=require('node:fs');fs.mkdirSync('coverage/scripts', { recursive: true });fs.rmSync('coverage/scripts/lcov.info', { force: true })\" && node --test --experimental-test-coverage --test-coverage-include=scripts/*.ts --test-coverage-exclude=scripts/*.test.ts --test-reporter=spec --test-reporter-destination=stdout --test-reporter=lcov --test-reporter-destination=coverage/scripts/lcov.info scripts/run-workspace-tests.test.ts scripts/merge-coverage.test.ts scripts/check-markdown-links.test.ts scripts/quality-gate.test.ts scripts/run-o2-mailpit-test.test.ts"
+    "ci:test:tooling": "node -e \"const fs=require('node:fs');fs.mkdirSync('coverage/scripts', { recursive: true });fs.rmSync('coverage/scripts/lcov.info', { force: true })\" && node --test --experimental-test-coverage --test-coverage-include=scripts/*.ts --test-coverage-exclude=scripts/*.test.ts --test-reporter=spec --test-reporter-destination=stdout --test-reporter=lcov --test-reporter-destination=coverage/scripts/lcov.info scripts/run-workspace-tests.test.ts scripts/merge-coverage.test.ts scripts/check-markdown-links.test.ts scripts/quality-gate.test.ts scripts/run-o2-mailpit-test.test.ts scripts/installation-config.test.ts scripts/installation-docker.test.ts scripts/installation.test.ts",
+    "infra": "node scripts/installation.ts",
+    "infra:test": "node --test scripts/installation-config.test.ts scripts/installation-docker.test.ts scripts/installation.test.ts"
   },
   "lint-staged": {
     "**/*.{js,mjs,cjs,ts,tsx}": [

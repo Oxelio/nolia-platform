@@ -17,6 +17,7 @@ import type { Secrets, Settings } from "./installation-config.ts";
 import {
   digest,
   newSecrets,
+  origin,
   projectEnvironment,
   rawEnvironment,
   requireCondition,
@@ -29,6 +30,11 @@ export interface Identity {
   lifecycle: "pending" | "established";
   settingsDigest: string;
   secretsDigest: string;
+  creationStarted?: boolean;
+  workloadsDigest?: string;
+  caddyExpected?: boolean;
+  caddy?: { certificate: string; key: string };
+  previousAuthority?: string;
   adoption?: { backup: string; snapshot: string };
 }
 export interface Installation {
@@ -72,7 +78,7 @@ if ($env:NOLIA_PROTECT_WRITE -eq 'yes') {
   Set-Acl -LiteralPath $path -AclObject $acl
 }
 $acl = Get-Acl -LiteralPath $path
-if ($acl.GetOwner([System.Security.Principal.SecurityIdentifier]).Value -ne $sid.Value -or -not $acl.AreAccessRulesProtected) { throw 'owner' }
+if ($acl.GetOwner([System.Security.Principal.SecurityIdentifier]).Value -ne $sid.Value) { throw 'owner' }
 $rules = $acl.GetAccessRules($true, $true, [System.Security.Principal.SecurityIdentifier])
 if ($rules.Count -eq 0) { throw 'empty' }
 foreach ($rule in $rules) { if ($rule.IdentityReference.Value -ne $sid.Value -or $rule.AccessControlType -ne 'Allow') { throw 'access' } }
@@ -174,9 +180,21 @@ export function withInstallationLock<T>(directory: string, work: () => T): T {
     rmdirSync(lock);
   }
 }
-export function loadInstallation(directory: string): Installation {
+export function authorityDirectory(directory: string, id?: string): string {
+  const selected =
+    id ?? (readJson(join(directory, "authority.json")) as { id: string }).id;
+  requireCondition(
+    /^[a-f0-9]{64}$/u.test(selected),
+    "INVALID_AUTHORITY_POINTER",
+  );
+  return join(directory, "authorities", selected);
+}
+export function identityPath(directory: string): string {
+  return join(authorityDirectory(directory), "identity.json");
+}
+export function loadInstallation(directory: string, id?: string): Installation {
   protection(directory);
-  const persistent = join(directory, "persistent");
+  const persistent = authorityDirectory(directory, id);
   protection(persistent);
   const settings = validateSettings(
     readJson(join(persistent, "settings.json")),
@@ -206,8 +224,17 @@ export function persistInstallation(
 ): Installation {
   validateSettings(settings);
   validateSecrets(secrets, settings);
-  const target = join(directory, "persistent");
-  requireCondition(!existsSync(target), "INSTALLATION_ALREADY_EXISTS");
+  requireCondition(
+    !existsSync(join(directory, "authority.json")),
+    "INSTALLATION_ALREADY_EXISTS",
+  );
+  const authorities = join(directory, "authorities");
+  if (existsSync(authorities)) {
+    requireCondition(
+      readdirSync(authorities).length === 0,
+      "INTERRUPTED_INITIALIZATION_RECOVER_AUTHORITY",
+    );
+  }
   // A fixed pending directory prevents retries from creating new keys after interruption.
   const pending = join(directory, "pending-initialization");
   requireCondition(
@@ -231,7 +258,10 @@ export function persistInstallation(
     join(pending, "identity.json"),
     JSON.stringify(identity, null, 2),
   );
-  renameSync(pending, target);
+  privateDirectory(authorities);
+  const id = digest({ settings, secrets });
+  renameSync(pending, join(authorities, id));
+  atomicJson(join(directory, "authority.json"), { id });
   return { settings, secrets, identity };
 }
 export function initializeInstallation(
@@ -242,7 +272,7 @@ export function initializeInstallation(
     !existsSync(join(directory, "pending-initialization")),
     "INTERRUPTED_INITIALIZATION_RECOVER_PENDING",
   );
-  if (existsSync(join(directory, "persistent"))) {
+  if (existsSync(join(directory, "authority.json"))) {
     const installation = loadInstallation(directory);
     requireCondition(
       installation.identity.lifecycle === "pending" &&
@@ -252,6 +282,69 @@ export function initializeInstallation(
     return installation;
   }
   return persistInstallation(directory, settings, newSecrets());
+}
+export function reconfigureInstallation(
+  directory: string,
+  settings: Settings,
+  secrets: Secrets,
+): Installation {
+  const current = loadInstallation(directory);
+  requireCondition(
+    !current.identity.previousAuthority,
+    "APPLY_OR_RECOVER_PENDING_RECONFIGURATION_FIRST",
+  );
+  validateSettings(settings);
+  validateSecrets(secrets, settings);
+  for (const key of [
+    "project",
+    "context",
+    "database",
+    "users",
+    "volumes",
+  ] as const) {
+    requireCondition(
+      digest(settings[key]) === digest(current.settings[key]),
+      "INSTALLATION_IDENTITY_CHANGE_REQUIRES_SEPARATE_ADOPTION",
+    );
+  }
+  requireCondition(
+    digest(secrets.passwords) === digest(current.secrets.passwords) &&
+      secrets.encryptionKey === current.secrets.encryptionKey,
+    "CREDENTIAL_ROTATION_REQUIRES_CONTROLLED_MIGRATION",
+  );
+  requireCondition(
+    !current.secrets.oauth ||
+      digest(secrets.oauth) === digest(current.secrets.oauth),
+    "ISSUER_KEY_CHANGE_REQUIRES_CONTROLLED_ROTATION",
+  );
+  requireCondition(
+    !current.secrets.oauth || origin(settings) === origin(current.settings),
+    "ACTIVE_ISSUER_CHANGE_REQUIRES_CONTROLLED_CUTOVER",
+  );
+  const previousAuthority = digest({
+    settings: current.settings,
+    secrets: current.secrets,
+  });
+  const id = digest({ settings, secrets });
+  requireCondition(id !== previousAuthority, "CONFIGURATION_UNCHANGED");
+  const pending = join(directory, "pending-reconfiguration");
+  requireCondition(
+    !existsSync(pending) && !existsSync(join(directory, "authorities", id)),
+    "INTERRUPTED_RECONFIGURATION_RECOVER_STAGED_AUTHORITY",
+  );
+  privateDirectory(pending);
+  const identity: Identity = {
+    ...current.identity,
+    previousAuthority,
+    settingsDigest: digest(settings),
+    secretsDigest: digest(secrets),
+  };
+  privateWrite(join(pending, "settings.json"), JSON.stringify(settings));
+  privateWrite(join(pending, "secrets.json"), JSON.stringify(secrets));
+  privateWrite(join(pending, "identity.json"), JSON.stringify(identity));
+  renameSync(pending, join(directory, "authorities", id));
+  atomicJson(join(directory, "authority.json"), { id });
+  return { settings, secrets, identity };
 }
 export interface Generation {
   version: 1;

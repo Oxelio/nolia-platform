@@ -8,3 +8,6 @@ coverage
 .npmrc
 release-output
 release-plan.json
+
+# Protected installation authority and projections
+.nolia

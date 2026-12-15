@@ -4,10 +4,12 @@ import { z } from "zod";
 export function loadDatabasePreparationConfig(
   env: NodeJS.ProcessEnv = process.env,
 ) {
-  config({
-    path: new URL("../../.env.preparation", import.meta.url),
-    quiet: true,
-  });
+  if (env["NOLIA_MANAGED_ENV"] !== "1") {
+    config({
+      path: new URL("../../.env.preparation", import.meta.url),
+      quiet: true,
+    });
+  }
   const result = z
     .object({
       host: z.string().min(1),

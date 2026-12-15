@@ -137,7 +137,7 @@ export function assertResources(
   for (const [key, name] of Object.entries(settings.volumes)) {
     if (!allVolumes.has(name)) {
       requireCondition(
-        identity.lifecycle === "pending",
+        identity.lifecycle === "pending" && !identity.creationStarted,
         "MISSING_PERSISTENT_VOLUME_RECOVER_BACKUP",
       );
       continue;
@@ -192,8 +192,9 @@ export function assertResources(
       );
     }
     requireCondition(
-      !(service === "cloudflared" && settings.mode !== "private") &&
-        !(["mcp", "mcp-gateway"].includes(service) && !settings.mcp),
+      !container.State.Running ||
+        (!(service === "cloudflared" && settings.mode !== "private") &&
+          !(["mcp", "mcp-gateway"].includes(service) && !settings.mcp)),
       "OLD_OPTIONAL_WORKLOAD_REQUIRES_EXPLICIT_STOP_AND_CUTOVER",
     );
   }
@@ -395,7 +396,20 @@ export function composeTopology(
     !/[\r\n$'"#]/u.test(directory),
     "UNSUPPORTED_INSTALLATION_PATH_CHARACTERS",
   );
+  const uid = process.platform === "win32" ? 65532 : process.getuid?.();
+  const gid = process.platform === "win32" ? 65532 : process.getgid?.();
+  requireCondition(uid && gid, "RUN_INSTALLATION_AS_NONROOT_OPERATOR");
   return {
+    NOLIA_CREDENTIAL_UID: String(uid),
+    NOLIA_CREDENTIAL_GID: String(gid),
+    NOLIA_WEB_INGRESS_SUBNET: settings.network.webSubnet,
+    NOLIA_WEB_ADDRESS: settings.network.webAddress,
+    NOLIA_MCP_INGRESS_SUBNET: settings.network.ingressSubnet,
+    NOLIA_MCP_WEB_IP: settings.network.webMcpAddress,
+    NOLIA_MCP_GATEWAY_PUBLIC_IP: settings.network.gatewayPublicAddress,
+    NOLIA_MCP_EXCHANGE_SUBNET: settings.network.exchangeSubnet,
+    NOLIA_MCP_GATEWAY_PRIVATE_IP: settings.network.gatewayPrivateAddress,
+    NOLIA_MCP_PROTOCOL_PRIVATE_IP: settings.network.protocolAddress,
     NOLIA_GENERATION_DIR: directory.replaceAll("\\", "/"),
     NOLIA_IMAGE_TAG: source,
     NOLIA_POSTGRES_PORT: String(settings.ports.postgres),
@@ -450,7 +464,10 @@ export function validateModel(
     requireCondition(config.services[service], "MISSING_COMPOSE_SERVICE");
     for (const [name, value] of Object.entries(env)) {
       requireCondition(
-        String(config.services[service]?.environment?.[name]) === value,
+        String(config.services[service]?.environment?.[name]).replaceAll(
+          "$$",
+          "$",
+        ) === value,
         "COMPOSE_ENVIRONMENT_ROUND_TRIP_FAILED",
       );
     }

@@ -23,6 +23,7 @@ import {
   validateSettings,
 } from "./installation-config.ts";
 import {
+  authorityDirectory,
   initializeInstallation,
   loadInstallation,
   privateDirectory,
@@ -31,11 +32,57 @@ import {
   protection,
   publishGeneration,
   readJson,
+  reconfigureInstallation,
   verifyGeneration,
   withInstallationLock,
 } from "./installation-state.ts";
 
 const source = "a".repeat(40);
+test(
+  "reconfiguration atomically switches authority and refuses credential or issuer replacement",
+  { timeout: 240_000 },
+  () => {
+    const scratch = mkdtempSync(join(tmpdir(), "nolia-reconfigure-test-"));
+    try {
+      const directory = join(scratch, "installation");
+      privateDirectory(directory);
+      const initial = initializeInstallation(
+        directory,
+        newSettings("fixture", "default"),
+      );
+      const originalAuthority = authorityDirectory(directory);
+      const settings = structuredClone(initial.settings);
+      settings.ports.web = 5443;
+      const changed = reconfigureInstallation(
+        directory,
+        settings,
+        initial.secrets,
+      );
+      assert.equal(loadInstallation(directory).settings.ports.web, 5443);
+      assert.notEqual(authorityDirectory(directory), originalAuthority);
+      assert.equal(
+        (
+          readJson(join(originalAuthority, "settings.json")) as {
+            ports: { web: number };
+          }
+        ).ports.web,
+        5173,
+      );
+      assert.equal(
+        changed.secrets.encryptionKey,
+        initial.secrets.encryptionKey,
+      );
+      const pointer = privateRead(join(directory, "authority.json"));
+      assert.throws(
+        () => reconfigureInstallation(directory, settings, newSecrets()),
+        /PENDING_RECONFIGURATION/u,
+      );
+      assert.equal(privateRead(join(directory, "authority.json")), pointer);
+    } finally {
+      rmSync(scratch, { recursive: true, force: true });
+    }
+  },
+);
 test("canonical origins, dependency endpoints and narrow secret distribution", () => {
   for (const port of [443, 5173, 5443]) {
     const settings = newSettings("fixture", "desktop-linux");
@@ -214,7 +261,7 @@ test(
         () => verifyGeneration(directory, generation, initial, "b".repeat(40)),
         /STALE_GENERATION/u,
       );
-      const secretPath = join(directory, "persistent", "secrets.json");
+      const secretPath = join(authorityDirectory(directory), "secrets.json");
       const before = readFileSync(secretPath);
       rmSync(secretPath);
       assert.throws(
@@ -223,7 +270,7 @@ test(
       );
       assert.equal(
         readFileSync(
-          join(directory, "persistent", "settings.json"),
+          join(authorityDirectory(directory), "settings.json"),
           "utf8",
         ).includes(settings.project),
         true,

@@ -1,12 +1,15 @@
 x-api-image: &api-image
-  image: architecture-web-api:${NOLIA_IMAGE_TAG:-latest}
+  image: architecture-web-api:${NOLIA_IMAGE_TAG:?Prepare a coherent source candidate}
   build:
     context: .
     dockerfile: apps/api/Dockerfile
+    labels:
+      org.opencontainers.image.revision: ${NOLIA_IMAGE_TAG:?Prepare a coherent source candidate}
 
 x-mcp-runtime: &mcp-runtime
   profiles: [mcp]
   restart: on-failure
+  user: "${NOLIA_CREDENTIAL_UID:?Prepare workload file ownership}:${NOLIA_CREDENTIAL_GID:?Prepare workload file ownership}"
   stop_grace_period: 20s
   read_only: true
   cap_drop: [ALL]
@@ -20,17 +23,16 @@ services:
   postgres:
     image: postgres:18.4-alpine3.24
     restart: unless-stopped
-    environment:
-      POSTGRES_DB: architecture
-      POSTGRES_USER: architecture
-      POSTGRES_PASSWORD: ${NOLIA_PREPARATION_DATABASE_PASSWORD:-architecture}
+    env_file:
+      - path: ${NOLIA_GENERATION_DIR:?Prepare an installation first}/postgres.env
+        format: raw
     ports:
       - "127.0.0.1:${NOLIA_POSTGRES_PORT:-5432}:5432"
     networks: [default, mcp-database]
     volumes:
       - postgres-data:/var/lib/postgresql
     healthcheck:
-      test: ["CMD-SHELL", "pg_isready -U architecture -d architecture"]
+      test: ["CMD-SHELL", 'pg_isready -U "$$POSTGRES_USER" -d "$$POSTGRES_DB"']
       interval: 5s
       timeout: 5s
       retries: 10
@@ -57,33 +59,9 @@ services:
         condition: service_completed_successfully
       redis:
         condition: service_healthy
-    environment:
-      NODE_ENV: production
-      COOKIE_SECURE: "true"
-      TRUSTED_WEB_ADDRESS: ${NOLIA_WEB_ADDRESS:-172.31.252.2}
-      NOLIA_LOCAL_SWAGGER: "true"
-      DATABASE_HOST: postgres
-      DATABASE_PORT: 5432
-      DATABASE_NAME: architecture
-      DATABASE_USER: architecture_api
-      DATABASE_PASSWORD: ${NOLIA_API_DATABASE_PASSWORD:-architecture-local-api}
-      REDIS_HOST: redis
-      REDIS_PORT: 6379
-      WEB_ORIGIN: ${NOLIA_WEB_ORIGIN:-https://localhost:${NOLIA_WEB_PORT:-5173}}
-      SMTP_HOST: mailpit
-      SMTP_PORT: 1025
-      SMTP_USERNAME: user
-      SMTP_PASSWORD: user
-      SMTP_FROM_ADDRESS: no-reply@architecture.local
-      # Complete web URL; the page forwards the token to the API.
-      SMTP_VERIFY_URL: ${NOLIA_WEB_ORIGIN:-https://localhost:${NOLIA_WEB_PORT:-5173}}/verify
-      SMTP_RECOVERY_URL: ${NOLIA_WEB_ORIGIN:-https://localhost:${NOLIA_WEB_PORT:-5173}}/recovery
-      SMTP_DELETION_CANCELLATION_URL: ${NOLIA_WEB_ORIGIN:-https://localhost:${NOLIA_WEB_PORT:-5173}}/cancel-deletion
-      # Replace in every non-local deployment; rotating this key requires a
-      # controlled MFA secret migration.
-      SECURITY_ENCRYPTION_KEY: ${NOLIA_API_ENCRYPTION_KEY:-local-development-key-change-me-32chars}
-      DELEGATED_OAUTH_ISSUER:
-      MCP_CONFIG:
+    env_file:
+      - path: ${NOLIA_GENERATION_DIR:?Prepare an installation first}/api.env
+        format: raw
     networks: [default, web-ingress]
 
   migrate:
@@ -91,69 +69,42 @@ services:
     depends_on:
       postgres:
         condition: service_healthy
-    environment:
-      DATABASE_HOST: postgres
-      DATABASE_PORT: 5432
-      DATABASE_NAME: architecture
-      PREPARATION_DATABASE_USER: architecture
-      PREPARATION_DATABASE_PASSWORD: ${NOLIA_PREPARATION_DATABASE_PASSWORD:-architecture}
-      API_DATABASE_USER: architecture_api
-      API_DATABASE_PASSWORD: ${NOLIA_API_DATABASE_PASSWORD:-architecture-local-api}
-      WORKER_DATABASE_USER: architecture_worker
-      WORKER_DATABASE_PASSWORD: ${NOLIA_WORKER_DATABASE_PASSWORD:-architecture-local-worker}
-      OAUTH_DATABASE_USER: architecture_oauth
-      OAUTH_DATABASE_PASSWORD: ${NOLIA_OAUTH_DATABASE_PASSWORD:-architecture-local-oauth}
-      MCP_GATEWAY_DATABASE_USER: architecture_mcp_gateway
-      MCP_GATEWAY_DATABASE_PASSWORD: ${NOLIA_MCP_GATEWAY_DATABASE_PASSWORD:-architecture-local-mcp-gateway}
+    env_file:
+      - path: ${NOLIA_GENERATION_DIR:?Prepare an installation first}/migrate.env
+        format: raw
     command: ["dist/scripts/migrate-up.mjs"]
 
   oauth:
-    image: architecture-web-oauth:${NOLIA_IMAGE_TAG:-latest}
+    image: architecture-web-oauth:${NOLIA_IMAGE_TAG:?Prepare a coherent source candidate}
     build:
       context: .
       dockerfile: apps/oauth/Dockerfile
+      labels:
+        org.opencontainers.image.revision: ${NOLIA_IMAGE_TAG:?Prepare a coherent source candidate}
     restart: unless-stopped
     stop_grace_period: 20s
     depends_on:
       migrate:
         condition: service_completed_successfully
-    environment:
-      NODE_ENV: production
-      OAUTH_DATABASE_HOST: postgres
-      OAUTH_DATABASE_PORT: 5432
-      OAUTH_DATABASE_NAME: architecture
-      OAUTH_DATABASE_USER: architecture_oauth
-      OAUTH_DATABASE_PASSWORD: ${NOLIA_OAUTH_DATABASE_PASSWORD:-architecture-local-oauth}
-      OAUTH_REDIS_HOST: redis
-      OAUTH_REDIS_PORT: 6379
-      TRUSTED_WEB_ADDRESS: ${NOLIA_WEB_ADDRESS:-172.31.252.2}
-      WEB_ORIGIN: ${NOLIA_WEB_ORIGIN:-https://localhost:${NOLIA_WEB_PORT:-5173}}
-      DELEGATED_OAUTH_ISSUER:
-      DELEGATED_OAUTH_ACCESS_TOKEN_KEYS:
-      DELEGATED_OAUTH_CONFIG:
-      MCP_CONFIG:
+    env_file:
+      - path: ${NOLIA_GENERATION_DIR:?Prepare an installation first}/oauth.env
+        format: raw
     networks: [default, web-ingress]
 
   mcp-gateway:
     <<: *mcp-runtime
-    image: architecture-web-mcp-gateway:${NOLIA_IMAGE_TAG:-latest}
+    image: architecture-web-mcp-gateway:${NOLIA_IMAGE_TAG:?Prepare a coherent source candidate}
     build:
       context: .
       dockerfile: apps/mcp-gateway/Dockerfile
+      labels:
+        org.opencontainers.image.revision: ${NOLIA_IMAGE_TAG:?Prepare a coherent source candidate}
     depends_on:
       migrate:
         condition: service_completed_successfully
-    environment:
-      NODE_ENV: production
-      MCP_CONFIG:
-      MCP_GATEWAY_CONFIG:
-      MCP_GATEWAY_DATABASE_HOST: postgres
-      MCP_GATEWAY_DATABASE_PORT: 5432
-      MCP_GATEWAY_DATABASE_NAME: architecture
-      MCP_GATEWAY_DATABASE_USER: architecture_mcp_gateway
-      MCP_GATEWAY_DATABASE_PASSWORD: ${NOLIA_MCP_GATEWAY_DATABASE_PASSWORD:-architecture-local-mcp-gateway}
-      DELEGATED_OAUTH_ISSUER:
-      DELEGATED_OAUTH_ACCESS_TOKEN_KEYS:
+    env_file:
+      - path: ${NOLIA_GENERATION_DIR:?Prepare an installation first}/mcp-gateway.env
+        format: raw
     networks:
       mcp-ingress:
         ipv4_address: ${NOLIA_MCP_GATEWAY_PUBLIC_IP:-172.31.254.3}
@@ -163,7 +114,7 @@ services:
       mcp-database:
     volumes:
       - type: bind
-        source: ${NOLIA_MCP_GATEWAY_TLS_DIR:-./.env.mcp-gateway}
+        source: ${NOLIA_MCP_GATEWAY_TLS_DIR:?Prepare workload credentials}
         target: /run/mcp-tls
         read_only: true
         bind:
@@ -171,56 +122,49 @@ services:
 
   mcp:
     <<: *mcp-runtime
-    image: architecture-web-mcp:${NOLIA_IMAGE_TAG:-latest}
+    image: architecture-web-mcp:${NOLIA_IMAGE_TAG:?Prepare a coherent source candidate}
     build:
       context: .
       dockerfile: apps/mcp/Dockerfile
-    environment:
-      NODE_ENV: production
-      MCP_PROTOCOL_CONFIG:
+      labels:
+        org.opencontainers.image.revision: ${NOLIA_IMAGE_TAG:?Prepare a coherent source candidate}
+    env_file:
+      - path: ${NOLIA_GENERATION_DIR:?Prepare an installation first}/mcp.env
+        format: raw
     networks:
       mcp-exchange:
         ipv4_address: ${NOLIA_MCP_PROTOCOL_PRIVATE_IP:-172.31.253.3}
         aliases: [mcp-protocol-1]
     volumes:
       - type: bind
-        source: ${NOLIA_MCP_PROTOCOL_TLS_DIR:-./.env.mcp-protocol}
+        source: ${NOLIA_MCP_PROTOCOL_TLS_DIR:?Prepare workload credentials}
         target: /run/mcp-tls
         read_only: true
         bind:
           create_host_path: false
 
   worker:
-    image: architecture-web-worker:${NOLIA_IMAGE_TAG:-latest}
+    image: architecture-web-worker:${NOLIA_IMAGE_TAG:?Prepare a coherent source candidate}
     build:
       context: .
       dockerfile: apps/worker/Dockerfile
+      labels:
+        org.opencontainers.image.revision: ${NOLIA_IMAGE_TAG:?Prepare a coherent source candidate}
     restart: unless-stopped
     stop_grace_period: 75s
     depends_on:
       migrate:
         condition: service_completed_successfully
-    environment:
-      NODE_ENV: production
-      WORKER_DATABASE_HOST: postgres
-      WORKER_DATABASE_PORT: 5432
-      WORKER_DATABASE_NAME: architecture
-      WORKER_DATABASE_USER: architecture_worker
-      WORKER_DATABASE_PASSWORD: ${NOLIA_WORKER_DATABASE_PASSWORD:-architecture-local-worker}
-      WORKER_SMTP_HOST: ${NOLIA_WORKER_SMTP_HOST:-mailpit}
-      WORKER_SMTP_PORT: ${NOLIA_WORKER_SMTP_PORT:-1025}
-      WORKER_SMTP_USERNAME: ${NOLIA_WORKER_SMTP_USERNAME:-user}
-      WORKER_SMTP_PASSWORD: ${NOLIA_WORKER_SMTP_PASSWORD:-user}
-      WORKER_SMTP_FROM_ADDRESS: ${NOLIA_WORKER_SMTP_FROM_ADDRESS:-no-reply@architecture.local}
-      WORKER_NOTIFICATION_CHANNELS: ${NOLIA_WORKER_NOTIFICATION_CHANNELS:-email}
-      WORKER_SLACK_WEBHOOK_URL: ${NOLIA_WORKER_SLACK_WEBHOOK_URL:-}
-      WORKER_SMS_WEBHOOK_URL: ${NOLIA_WORKER_SMS_WEBHOOK_URL:-}
-
+    env_file:
+      - path: ${NOLIA_GENERATION_DIR:?Prepare an installation first}/worker.env
+        format: raw
   web:
-    image: architecture-web-web:${NOLIA_IMAGE_TAG:-latest}
+    image: architecture-web-web:${NOLIA_IMAGE_TAG:?Prepare a coherent source candidate}
     build:
       context: .
       dockerfile: apps/web/Dockerfile
+      labels:
+        org.opencontainers.image.revision: ${NOLIA_IMAGE_TAG:?Prepare a coherent source candidate}
     restart: unless-stopped
     read_only: true
     cap_drop: [ALL]
@@ -229,11 +173,9 @@ services:
       net.ipv4.ip_unprivileged_port_start: "443"
     tmpfs:
       - /config:size=1m,uid=10001,gid=10001,mode=0700,noexec,nosuid,nodev
-    environment:
-      NOLIA_WEB_MODE: local
-      NOLIA_WEB_ORIGIN: ${NOLIA_WEB_ORIGIN:-https://localhost:${NOLIA_WEB_PORT:-5173}}
-      NOLIA_WEB_PORT: ${NOLIA_WEB_PORT:-5173}
-      NOLIA_LOCAL_SWAGGER: "true"
+    env_file:
+      - path: ${NOLIA_GENERATION_DIR:?Prepare an installation first}/web.env
+        format: raw
     networks:
       web-ingress:
         ipv4_address: ${NOLIA_WEB_ADDRESS:-172.31.252.2}
@@ -252,8 +194,11 @@ services:
 
 volumes:
   postgres-data:
+    name: ${NOLIA_POSTGRES_VOLUME:?Prepare persistent volume identity}
   redis-data:
+    name: ${NOLIA_REDIS_VOLUME:?Prepare persistent volume identity}
   web-caddy-data:
+    name: ${NOLIA_CADDY_VOLUME:?Prepare persistent volume identity}
 
 networks:
   web-ingress:

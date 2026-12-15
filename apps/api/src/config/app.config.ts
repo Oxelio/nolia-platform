@@ -3,10 +3,12 @@
 import { config as loadDotenv } from "dotenv";
 import { z } from "zod";
 
-loadDotenv({
-  path: new URL("../../.env", import.meta.url),
-  quiet: true,
-});
+if (process.env["NOLIA_MANAGED_ENV"] !== "1") {
+  loadDotenv({
+    path: new URL("../../.env", import.meta.url),
+    quiet: true,
+  });
+}
 
 const ConfigSchema = z.object({
   database: z.object({

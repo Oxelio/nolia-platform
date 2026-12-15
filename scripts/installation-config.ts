@@ -5,6 +5,9 @@ import {
   randomBytes,
 } from "node:crypto";
 
+import type { NetworkSettings } from "./installation-network.ts";
+import { defaultNetwork, validateNetwork } from "./installation-network.ts";
+
 export type Environment = Record<string, string>;
 export type RuntimeEnvironments = Record<
   | "postgres"
@@ -53,6 +56,7 @@ export interface Settings {
   volumes: { postgres: string; redis: string; caddy: string };
   channels: ("email" | "slack" | "sms")[];
   mail: Record<"api" | "worker", { host: string; port: number }>;
+  network: NetworkSettings;
 }
 export interface Secrets {
   version: 1;
@@ -141,6 +145,7 @@ export function newSettings(project: string, context: string): Settings {
       caddy: project + "_web-caddy-data",
     },
     channels: ["email"],
+    network: { ...defaultNetwork },
     mail: {
       api: { host: "mailpit", port: 1025 },
       worker: { host: "mailpit", port: 1025 },
@@ -164,6 +169,7 @@ export function validateSettings(value: unknown): Settings {
       "volumes",
       "channels",
       "mail",
+      "network",
     ],
     "INVALID_SETTINGS",
   );
@@ -218,6 +224,7 @@ export function validateSettings(value: unknown): Settings {
     "CONFLICTING_PORTS",
   );
   identifier(s["database"]);
+  validateNetwork(s["network"]);
   const mail = object(s["mail"], ["api", "worker"], "INVALID_MAIL_PROVIDERS");
   for (const name of ["api", "worker"]) {
     const provider = object(
@@ -499,10 +506,11 @@ export function projectEnvironment(
     OAUTH_REDIS_PORT: redis["REDIS_PORT"] as string,
     WEB_ORIGIN: webOrigin,
     NODE_ENV: api["NODE_ENV"] as string,
+    ...(native ? { OAUTH_LISTEN_ADDRESS: "127.0.0.1" } : {}),
   };
   if (!native) {
-    api["TRUSTED_WEB_ADDRESS"] = "172.31.252.2";
-    oauth["TRUSTED_WEB_ADDRESS"] = "172.31.252.2";
+    api["TRUSTED_WEB_ADDRESS"] = settings.network.webAddress;
+    oauth["TRUSTED_WEB_ADDRESS"] = settings.network.webAddress;
   }
   // Native issuer is isolated local debugging; never a supported ingress path.
   else if (settings.issuer) {
@@ -597,9 +605,15 @@ export function projectEnvironment(
         secrets.oauth.accessTokenKeys,
       ),
       MCP_GATEWAY_CONFIG: JSON.stringify({
-        trustedProxyAddress: "172.31.254.2",
-        publicListen: { address: "172.31.254.3", port: 3002 },
-        privateListen: { address: "172.31.253.2", port: 3003 },
+        trustedProxyAddress: settings.network.webMcpAddress,
+        publicListen: {
+          address: settings.network.gatewayPublicAddress,
+          port: 3002,
+        },
+        privateListen: {
+          address: settings.network.gatewayPrivateAddress,
+          port: 3003,
+        },
         tls,
         peer: {
           identity: "mcp-protocol-1",
@@ -611,7 +625,7 @@ export function projectEnvironment(
       NODE_ENV: "production",
       MCP_PROTOCOL_CONFIG: JSON.stringify({
         issuer: webOrigin,
-        listen: { address: "172.31.253.3", port: 3004 },
+        listen: { address: settings.network.protocolAddress, port: 3004 },
         tls,
         origins: [
           {
@@ -637,7 +651,7 @@ export function rawEnvironment(env: Environment): string {
   );
 }
 export const managedVariable =
-  /^(?:NOLIA_|COMPOSE_|DELEGATED_|MCP_|DATABASE_|PREPARATION_|API_DATABASE_|OAUTH_|WORKER_|REDIS_|SMTP_|SECURITY_ENCRYPTION_KEY$|WEB_ORIGIN$|TRUSTED_WEB_ADDRESS$|COOKIE_SECURE$|CLOUDFLARE_|NODE_OPTIONS$|NODE_TLS_REJECT_UNAUTHORIZED$|PG)/iu;
+  /^(?:NOLIA_|COMPOSE_|DELEGATED_|MCP_|DATABASE_|PREPARATION_|API_DATABASE_|OAUTH_|WORKER_|REDIS_|SMTP_|SECURITY_ENCRYPTION_KEY$|WEB_ORIGIN$|TRUSTED_WEB_ADDRESS$|COOKIE_SECURE$|CLOUDFLARE_|NODE_ENV$|NODE_OPTIONS$|NODE_TLS_REJECT_UNAUTHORIZED$|PG|DOCKER_(?:HOST|CONTEXT|API_VERSION|TLS_VERIFY)$)/iu;
 export function cleanEnvironment(
   env: NodeJS.ProcessEnv,
   expected: Environment = {},
