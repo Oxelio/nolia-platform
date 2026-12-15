@@ -124,13 +124,18 @@ material, using the existing controlled signing procedure; report missing,
 wrong-identity or expiring material. Do not silently mint a replacement CA
 or install trust. Preserve certificate enrollment and verification.
 
-Native Compose status/logs/stop/start of the same prepared, unchanged
-installation remain available to a Docker-only host. Document exact project,
+Native Compose status/logs/stop and targeted start of already-created
+runtime/dependency containers of the same prepared, unchanged installation
+remain available to a Docker-only host. Exclude the one-shot migrate service
+from a routine restart; check readiness after resuming. Document exact project,
 files, profiles and clean interpolation environment. A securely transferred
 prepared bundle can be used without Node during ordinary operation.
 Initialization, adoption, reconfiguration, rebuild/update or any operation
 that invokes preparation must first pass managed validation on the target
-Docker context (tool may run from a separate operator workstation).
+Docker context. For remote contexts, verify target-host paths and file
+access separately; local path existence is not remote mount evidence.
+The tool may run from a separate operator workstation only where it can
+establish these prerequisites, otherwise use managed preparation on the host.
 Raw privileged Docker commands are not a bypass-proof security boundary;
 do not advertise unvalidated direct up as a safe alternative. Do not create a
 wrapper for every Docker command.
@@ -164,8 +169,12 @@ reconstructed from database state; refuse until operator recovers it.
 Do not reset protocol state or enable legacy migration reset flags.
 
 **Ordinary restart/update:** Reconcile target Docker context, project labels,
-volume names and stored identity; refuse unexpected absent or foreign
-resources and mismatched persistent configuration before preparation.
+volume names and stored identity; refuse missing expected persistent volumes,
+foreign resources and mismatched persistent configuration before preparation.
+Expected recreation of stopped/removed containers and networks is distinct
+from recreation of persistent storage. For a stopped database, start only the
+verified existing dependency against its existing storage before read-only
+credential checks; do not run the migration service to discover identity.
 Use unchanged credential/key material and validate existing DB logins
 before role reconciliation. Preserve source-candidate alignment across all
 six images and one-shot API preparation image. Start/wait dependencies,
