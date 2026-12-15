@@ -1,0 +1,657 @@
+import {
+  createHash,
+  createPrivateKey,
+  generateKeyPairSync,
+  randomBytes,
+} from "node:crypto";
+
+export type Environment = Record<string, string>;
+export type RuntimeEnvironments = Record<
+  | "postgres"
+  | "api"
+  | "oauth"
+  | "worker"
+  | "migrate"
+  | "web"
+  | "mcp-gateway"
+  | "mcp",
+  Environment
+>;
+export const runtimeNames = [
+  "api",
+  "oauth",
+  "worker",
+  "mcp-gateway",
+  "mcp",
+  "web",
+] as const;
+export const loginNames = [
+  "owner",
+  "api",
+  "oauth",
+  "worker",
+  "gateway",
+] as const;
+export type LoginName = (typeof loginNames)[number];
+export interface Settings {
+  version: 1;
+  project: string;
+  context: string;
+  mode: "local" | "private";
+  hostname?: string;
+  issuer: boolean;
+  mcp: boolean;
+  ports: {
+    web: number;
+    postgres: number;
+    redis: number;
+    smtp: number;
+    mailpit: number;
+  };
+  database: string;
+  users: Record<LoginName, string>;
+  volumes: { postgres: string; redis: string; caddy: string };
+  channels: ("email" | "slack" | "sms")[];
+  mail: Record<"api" | "worker", { host: string; port: number }>;
+}
+export interface Secrets {
+  version: 1;
+  passwords: Record<LoginName, string>;
+  encryptionKey: string;
+  smtp: { username: string; password: string; from: string };
+  workerSmtp: { username: string; password: string; from: string };
+  slack?: string;
+  sms?: string;
+  oauth?: {
+    accessTokenKeys: string[];
+    cookieKeys: string[];
+    artifactKeys: string[];
+    bindingKeys: string[];
+    jwks: { keys: Record<string, string>[] };
+  };
+  tunnelToken?: string;
+}
+
+export function requireCondition(value: unknown, code: string): asserts value {
+  if (!value) {
+    throw new Error(code);
+  }
+}
+function object(
+  value: unknown,
+  keys: string[],
+  code: string,
+): Record<string, unknown> {
+  requireCondition(
+    value && typeof value === "object" && !Array.isArray(value),
+    code,
+  );
+  requireCondition(
+    Object.keys(value).every((key) => keys.includes(key)),
+    code,
+  );
+  return value as Record<string, unknown>;
+}
+export function textValue(value: unknown): asserts value is string {
+  requireCondition(
+    typeof value === "string" &&
+      value.length > 0 &&
+      ![...value].some(
+        (character) =>
+          character.charCodeAt(0) < 32 || character.charCodeAt(0) === 127,
+      ),
+    "INVALID_TEXT",
+  );
+}
+function identifier(value: unknown) {
+  textValue(value);
+  requireCondition(
+    /^[a-z_][a-z0-9_]{0,62}$/u.test(value) &&
+      !value.startsWith("pg_") &&
+      !["none", "public"].includes(value),
+    "INVALID_DATABASE_IDENTITY",
+  );
+}
+export function newSettings(project: string, context: string): Settings {
+  return validateSettings({
+    version: 1,
+    project,
+    context,
+    mode: "local",
+    issuer: false,
+    mcp: false,
+    ports: {
+      web: 5173,
+      postgres: 5432,
+      redis: 6379,
+      smtp: 1025,
+      mailpit: 8025,
+    },
+    database: "architecture",
+    users: {
+      owner: "architecture",
+      api: "architecture_api",
+      oauth: "architecture_oauth",
+      worker: "architecture_worker",
+      gateway: "architecture_mcp_gateway",
+    },
+    volumes: {
+      postgres: project + "_postgres-data",
+      redis: project + "_redis-data",
+      caddy: project + "_web-caddy-data",
+    },
+    channels: ["email"],
+    mail: {
+      api: { host: "mailpit", port: 1025 },
+      worker: { host: "mailpit", port: 1025 },
+    },
+  });
+}
+export function validateSettings(value: unknown): Settings {
+  const s = object(
+    value,
+    [
+      "version",
+      "project",
+      "context",
+      "mode",
+      "hostname",
+      "issuer",
+      "mcp",
+      "ports",
+      "database",
+      "users",
+      "volumes",
+      "channels",
+      "mail",
+    ],
+    "INVALID_SETTINGS",
+  );
+  requireCondition(s["version"] === 1, "UNSUPPORTED_SETTINGS_VERSION");
+  requireCondition(
+    typeof s["project"] === "string" &&
+      /^[a-z0-9][a-z0-9_-]{0,62}$/u.test(s["project"]),
+    "INVALID_PROJECT",
+  );
+  textValue(s["context"]);
+  requireCondition(
+    s["mode"] === "local" || s["mode"] === "private",
+    "INVALID_MODE",
+  );
+  requireCondition(
+    typeof s["issuer"] === "boolean" &&
+      typeof s["mcp"] === "boolean" &&
+      (!s["mcp"] || s["issuer"]),
+    "INVALID_FEATURES",
+  );
+  if (s["mode"] === "private") {
+    requireCondition(
+      typeof s["hostname"] === "string" &&
+        s["hostname"].length <= 253 &&
+        /^(?:[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z](?:[a-z0-9-]{0,61}[a-z0-9])?$/u.test(
+          s["hostname"],
+        ),
+      "INVALID_PRIVATE_HOSTNAME",
+    );
+  } else {
+    requireCondition(
+      s["hostname"] === undefined,
+      "UNEXPECTED_PRIVATE_HOSTNAME",
+    );
+  }
+  const ports = object(
+    s["ports"],
+    ["web", "postgres", "redis", "smtp", "mailpit"],
+    "INVALID_PORTS",
+  );
+  for (const name of ["web", "postgres", "redis", "smtp", "mailpit"]) {
+    requireCondition(
+      Number.isInteger(ports[name]) &&
+        Number(ports[name]) > 0 &&
+        Number(ports[name]) <= 65535,
+      "INVALID_PORTS",
+    );
+  }
+  requireCondition(
+    new Set(Object.values(ports)).size === 5 &&
+      (s["mode"] !== "private" || ports["web"] === 443),
+    "CONFLICTING_PORTS",
+  );
+  identifier(s["database"]);
+  const mail = object(s["mail"], ["api", "worker"], "INVALID_MAIL_PROVIDERS");
+  for (const name of ["api", "worker"]) {
+    const provider = object(
+      mail[name],
+      ["host", "port"],
+      "INVALID_MAIL_PROVIDER",
+    );
+    textValue(provider["host"]);
+    requireCondition(
+      Number.isInteger(provider["port"]) &&
+        Number(provider["port"]) > 0 &&
+        Number(provider["port"]) <= 65535,
+      "INVALID_MAIL_PROVIDER_PORT",
+    );
+  }
+  const users = object(s["users"], [...loginNames], "INVALID_USERS");
+  loginNames.forEach((name) => identifier(users[name]));
+  requireCondition(new Set(Object.values(users)).size === 5, "DUPLICATE_USERS");
+  const volumes = object(
+    s["volumes"],
+    ["postgres", "redis", "caddy"],
+    "INVALID_VOLUMES",
+  );
+  for (const name of ["postgres", "redis", "caddy"]) {
+    requireCondition(
+      typeof volumes[name] === "string" &&
+        /^[a-zA-Z0-9][a-zA-Z0-9_.-]+$/u.test(volumes[name]),
+      "INVALID_VOLUMES",
+    );
+  }
+  requireCondition(
+    new Set(Object.values(volumes)).size === 3,
+    "DUPLICATE_VOLUMES",
+  );
+  requireCondition(
+    Array.isArray(s["channels"]) &&
+      s["channels"].includes("email") &&
+      s["channels"].every((v) => ["email", "slack", "sms"].includes(v)) &&
+      new Set(s["channels"]).size === s["channels"].length,
+    "INVALID_CHANNELS",
+  );
+  return value as Settings;
+}
+const randomKey = () => randomBytes(32).toString("base64url");
+export function newOAuthSecrets(): NonNullable<Secrets["oauth"]> {
+  const { privateKey } = generateKeyPairSync("ec", { namedCurve: "P-256" });
+  return {
+    accessTokenKeys: [randomKey()],
+    cookieKeys: [randomKey()],
+    artifactKeys: [randomKey()],
+    bindingKeys: [randomKey()],
+    jwks: {
+      keys: [
+        {
+          ...privateKey.export({ format: "jwk" }),
+          kid: randomBytes(16).toString("hex"),
+          alg: "ES256",
+          use: "sig",
+        } as Record<string, string>,
+      ],
+    },
+  };
+}
+export function newSecrets(): Secrets {
+  return {
+    version: 1,
+    passwords: Object.fromEntries(
+      loginNames.map((name) => [name, randomKey()]),
+    ) as Record<LoginName, string>,
+    encryptionKey: randomKey(),
+    workerSmtp: {
+      username: "user",
+      password: "user",
+      from: "no-reply@architecture.local",
+    },
+    smtp: {
+      username: "user",
+      password: "user",
+      from: "no-reply@architecture.local",
+    },
+  };
+}
+export function validateSecrets(value: unknown, settings: Settings): Secrets {
+  const s = object(
+    value,
+    [
+      "version",
+      "passwords",
+      "encryptionKey",
+      "smtp",
+      "workerSmtp",
+      "slack",
+      "sms",
+      "oauth",
+      "tunnelToken",
+    ],
+    "INVALID_SECRETS",
+  );
+  requireCondition(s["version"] === 1, "UNSUPPORTED_SECRETS_VERSION");
+  const passwords = object(
+    s["passwords"],
+    [...loginNames],
+    "INVALID_PASSWORDS",
+  );
+  loginNames.forEach((name) => textValue(passwords[name]));
+  requireCondition(
+    new Set(Object.values(passwords).map((v) => String(v).normalize("NFKC")))
+      .size === 5,
+    "DUPLICATE_PASSWORDS",
+  );
+  textValue(s["encryptionKey"]);
+  requireCondition(s["encryptionKey"].length >= 32, "INVALID_ENCRYPTION_KEY");
+  for (const field of ["smtp", "workerSmtp"]) {
+    const smtp = object(
+      s[field],
+      ["username", "password", "from"],
+      "INVALID_SMTP",
+    );
+    for (const name of ["username", "password", "from"]) {
+      textValue(smtp[name]);
+    }
+    requireCondition(
+      typeof smtp["from"] === "string" &&
+        /^[^\s@]+@[^\s@]+\.[^\s@]+$/u.test(smtp["from"]),
+      "INVALID_SMTP_FROM",
+    );
+  }
+  for (const name of ["slack", "sms"] as const) {
+    requireCondition(
+      settings.channels.includes(name) === (s[name] !== undefined),
+      "INVALID_WEBHOOKS",
+    );
+    if (s[name] !== undefined) {
+      textValue(s[name]);
+      requireCondition(
+        /^https?:$/u.test(new URL(s[name]).protocol),
+        "INVALID_WEBHOOKS",
+      );
+    }
+  }
+  if (s["tunnelToken"] !== undefined) {
+    textValue(s["tunnelToken"]);
+  }
+  requireCondition(
+    settings.mode !== "private" || s["tunnelToken"] !== undefined,
+    "MISSING_TUNNEL_TOKEN",
+  );
+  requireCondition(
+    !settings.issuer || s["oauth"] !== undefined,
+    "MISSING_ISSUER_KEYS",
+  );
+  if (s["oauth"] !== undefined) {
+    const oauth = object(
+      s["oauth"],
+      ["accessTokenKeys", "cookieKeys", "artifactKeys", "bindingKeys", "jwks"],
+      "INVALID_ISSUER_KEYS",
+    );
+    const rings = [
+      "accessTokenKeys",
+      "cookieKeys",
+      "artifactKeys",
+      "bindingKeys",
+    ].flatMap((name) => {
+      const ring = oauth[name];
+      requireCondition(
+        Array.isArray(ring) &&
+          ring.length >= 1 &&
+          ring.length <= 2 &&
+          ring.every(
+            (v) =>
+              typeof v === "string" &&
+              /^[A-Za-z0-9_-]{43}$/u.test(v) &&
+              Buffer.from(v, "base64url").toString("base64url") === v,
+          ),
+        "INVALID_ISSUER_KEYS",
+      );
+      return ring;
+    });
+    requireCondition(
+      new Set(rings).size === rings.length,
+      "DEPENDENT_ISSUER_KEYS",
+    );
+    const jwks = object(oauth["jwks"], ["keys"], "INVALID_JWKS");
+    requireCondition(
+      Array.isArray(jwks["keys"]) &&
+        jwks["keys"].length >= 1 &&
+        jwks["keys"].length <= 2,
+      "INVALID_JWKS",
+    );
+    const kids = new Set<string>();
+    for (const raw of jwks["keys"]) {
+      const key = object(
+        raw,
+        ["kty", "crv", "kid", "alg", "use", "x", "y", "d"],
+        "INVALID_JWKS",
+      );
+      for (const name of ["x", "y", "d", "kid"]) {
+        textValue(key[name]);
+      }
+      requireCondition(
+        key["kty"] === "EC" &&
+          key["crv"] === "P-256" &&
+          key["alg"] === "ES256" &&
+          key["use"] === "sig" &&
+          !kids.has(key["kid"] as string),
+        "INVALID_JWKS",
+      );
+      kids.add(key["kid"] as string);
+      createPrivateKey({ key: raw, format: "jwk" });
+    }
+  }
+  return value as Secrets;
+}
+export function origin(settings: Settings): string {
+  return settings.mode === "private"
+    ? "https://" + settings.hostname
+    : "https://localhost" +
+        (settings.ports.web === 443 ? "" : ":" + settings.ports.web);
+}
+export function digest(value: unknown): string {
+  return createHash("sha256").update(JSON.stringify(value)).digest("hex");
+}
+
+// Installation tooling has no runtime authority. Each process still validates its own contract.
+export function projectEnvironment(
+  settings: Settings,
+  secrets: Secrets,
+  native = false,
+): RuntimeEnvironments {
+  validateSettings(settings);
+  validateSecrets(secrets, settings);
+  const webOrigin = origin(settings);
+  const host = native ? "127.0.0.1" : "postgres";
+  const port = String(native ? settings.ports.postgres : 5432);
+  const db = (prefix: string, login: LoginName) =>
+    Object.fromEntries(
+      Object.entries({
+        HOST: host,
+        PORT: port,
+        NAME: settings.database,
+        USER: settings.users[login],
+        PASSWORD: secrets.passwords[login],
+      }).map(([name, value]) => [prefix + name, value]),
+    );
+  const redis = {
+    REDIS_HOST: native ? "127.0.0.1" : "redis",
+    REDIS_PORT: String(native ? settings.ports.redis : 6379),
+  };
+  const smtp = {
+    SMTP_HOST:
+      native && settings.mail.api.host === "mailpit"
+        ? "127.0.0.1"
+        : settings.mail.api.host,
+    SMTP_PORT: String(
+      native && settings.mail.api.host === "mailpit"
+        ? settings.ports.smtp
+        : settings.mail.api.port,
+    ),
+    SMTP_USERNAME: secrets.smtp.username,
+    SMTP_PASSWORD: secrets.smtp.password,
+    SMTP_FROM_ADDRESS: secrets.smtp.from,
+  };
+  const api: Environment = {
+    ...db("DATABASE_", "api"),
+    ...redis,
+    ...smtp,
+    WEB_ORIGIN: webOrigin,
+    SECURITY_ENCRYPTION_KEY: secrets.encryptionKey,
+    SMTP_VERIFY_URL: webOrigin + "/verify",
+    SMTP_RECOVERY_URL: webOrigin + "/recovery",
+    SMTP_DELETION_CANCELLATION_URL: webOrigin + "/cancel-deletion",
+    NODE_ENV: native ? "development" : "production",
+    COOKIE_SECURE: native ? "false" : "true",
+    NOLIA_LOCAL_SWAGGER: String(settings.mode === "local"),
+  };
+  const oauth: Environment = {
+    ...db("OAUTH_DATABASE_", "oauth"),
+    OAUTH_REDIS_HOST: redis["REDIS_HOST"] as string,
+    OAUTH_REDIS_PORT: redis["REDIS_PORT"] as string,
+    WEB_ORIGIN: webOrigin,
+    NODE_ENV: api["NODE_ENV"] as string,
+  };
+  if (!native) {
+    api["TRUSTED_WEB_ADDRESS"] = "172.31.252.2";
+    oauth["TRUSTED_WEB_ADDRESS"] = "172.31.252.2";
+  }
+  // Native issuer is isolated local debugging; never a supported ingress path.
+  else if (settings.issuer) {
+    oauth["TRUSTED_WEB_ADDRESS"] = "127.0.0.1";
+  }
+  const worker: Environment = {
+    ...db("WORKER_DATABASE_", "worker"),
+    ...Object.fromEntries(
+      Object.entries(smtp).map(([key, value]) => ["WORKER_" + key, value]),
+    ),
+    WORKER_NOTIFICATION_CHANNELS: settings.channels.join(","),
+    WORKER_SMTP_HOST:
+      native && settings.mail.worker.host === "mailpit"
+        ? "127.0.0.1"
+        : settings.mail.worker.host,
+    WORKER_SMTP_PORT: String(
+      native && settings.mail.worker.host === "mailpit"
+        ? settings.ports.smtp
+        : settings.mail.worker.port,
+    ),
+    WORKER_SMTP_USERNAME: secrets.workerSmtp.username,
+    WORKER_SMTP_PASSWORD: secrets.workerSmtp.password,
+    WORKER_SMTP_FROM_ADDRESS: secrets.workerSmtp.from,
+  };
+  for (const channel of ["slack", "sms"] as const) {
+    if (secrets[channel]) {
+      worker["WORKER_" + channel.toUpperCase() + "_WEBHOOK_URL"] =
+        secrets[channel];
+    }
+  }
+  const migrate: Environment = {
+    DATABASE_HOST: host,
+    DATABASE_PORT: port,
+    DATABASE_NAME: settings.database,
+    PREPARATION_DATABASE_USER: settings.users.owner,
+    PREPARATION_DATABASE_PASSWORD: secrets.passwords.owner,
+    OAUTH_ALLOW_PROTOCOL_RESET: "false",
+  };
+  for (const [login, prefix] of [
+    ["api", "API"],
+    ["oauth", "OAUTH"],
+    ["worker", "WORKER"],
+    ["gateway", "MCP_GATEWAY"],
+  ] as const) {
+    migrate[prefix + "_DATABASE_USER"] = settings.users[login];
+    migrate[prefix + "_DATABASE_PASSWORD"] = secrets.passwords[login];
+  }
+  const web: Environment = {
+    NOLIA_WEB_MODE: settings.mode,
+    NOLIA_WEB_PORT: String(settings.ports.web),
+    NOLIA_WEB_ORIGIN: webOrigin,
+    NOLIA_LOCAL_SWAGGER: String(settings.mode === "local"),
+    ...(settings.hostname ? { NOLIA_PRIVATE_HOSTNAME: settings.hostname } : {}),
+  };
+  const result: RuntimeEnvironments = {
+    postgres: {
+      POSTGRES_DB: settings.database,
+      POSTGRES_USER: settings.users.owner,
+      POSTGRES_PASSWORD: secrets.passwords.owner,
+    },
+    api,
+    oauth,
+    worker,
+    migrate,
+    web,
+    "mcp-gateway": {},
+    mcp: {},
+  };
+  if (settings.issuer && secrets.oauth) {
+    const { accessTokenKeys, ...privateSettings } = secrets.oauth;
+    api["DELEGATED_OAUTH_ISSUER"] = webOrigin;
+    oauth["DELEGATED_OAUTH_ISSUER"] = webOrigin;
+    oauth["DELEGATED_OAUTH_ACCESS_TOKEN_KEYS"] =
+      JSON.stringify(accessTokenKeys);
+    oauth["DELEGATED_OAUTH_CONFIG"] = JSON.stringify(privateSettings);
+  }
+  if (settings.mcp && secrets.oauth) {
+    const mcp = JSON.stringify({ enabled: true, resource: webOrigin + "/mcp" });
+    api["MCP_CONFIG"] = mcp;
+    oauth["MCP_CONFIG"] = mcp;
+    const tls = {
+      caFile: "/run/mcp-tls/ca.pem",
+      certFile: "/run/mcp-tls/cert.pem",
+      keyFile: "/run/mcp-tls/key.pem",
+    };
+    result["mcp-gateway"] = {
+      ...db("MCP_GATEWAY_DATABASE_", "gateway"),
+      NODE_ENV: "production",
+      MCP_CONFIG: mcp,
+      DELEGATED_OAUTH_ISSUER: webOrigin,
+      DELEGATED_OAUTH_ACCESS_TOKEN_KEYS: JSON.stringify(
+        secrets.oauth.accessTokenKeys,
+      ),
+      MCP_GATEWAY_CONFIG: JSON.stringify({
+        trustedProxyAddress: "172.31.254.2",
+        publicListen: { address: "172.31.254.3", port: 3002 },
+        privateListen: { address: "172.31.253.2", port: 3003 },
+        tls,
+        peer: {
+          identity: "mcp-protocol-1",
+          endpoint: "https://mcp-protocol-1:3004/protocol",
+        },
+      }),
+    };
+    result["mcp"] = {
+      NODE_ENV: "production",
+      MCP_PROTOCOL_CONFIG: JSON.stringify({
+        issuer: webOrigin,
+        listen: { address: "172.31.253.3", port: 3004 },
+        tls,
+        origins: [
+          {
+            identity: "mcp-gateway-1",
+            endpoint: "https://mcp-gateway-1:3003/consume",
+          },
+        ],
+      }),
+    };
+  }
+  return result;
+}
+export function rawEnvironment(env: Environment): string {
+  return (
+    Object.entries(env)
+      .sort(([a], [b]) => a.localeCompare(b))
+      .map(([key, value]) => {
+        requireCondition(/^[A-Z][A-Z0-9_]*$/u.test(key), "INVALID_ENV_NAME");
+        textValue(value);
+        return key + "=" + value;
+      })
+      .join("\n") + "\n"
+  );
+}
+export const managedVariable =
+  /^(?:NOLIA_|COMPOSE_|DELEGATED_|MCP_|DATABASE_|PREPARATION_|API_DATABASE_|OAUTH_|WORKER_|REDIS_|SMTP_|SECURITY_ENCRYPTION_KEY$|WEB_ORIGIN$|TRUSTED_WEB_ADDRESS$|COOKIE_SECURE$|CLOUDFLARE_|NODE_OPTIONS$|NODE_TLS_REJECT_UNAUTHORIZED$|PG)/iu;
+export function cleanEnvironment(
+  env: NodeJS.ProcessEnv,
+  expected: Environment = {},
+): NodeJS.ProcessEnv {
+  const result: NodeJS.ProcessEnv = {};
+  for (const [name, value] of Object.entries(env)) {
+    if (managedVariable.test(name)) {
+      requireCondition(
+        value === expected[name.toUpperCase()],
+        "AMBIENT_CONFIGURATION_CONFLICT",
+      );
+    } else {
+      result[name] = value;
+    }
+  }
+  return { ...result, ...expected };
+}

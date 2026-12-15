@@ -1,0 +1,266 @@
+import assert from "node:assert/strict";
+import {
+  mkdirSync,
+  mkdtempSync,
+  readFileSync,
+  rmSync,
+  writeFileSync,
+} from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { test } from "node:test";
+
+import {
+  cleanEnvironment,
+  digest,
+  newOAuthSecrets,
+  newSecrets,
+  newSettings,
+  origin,
+  projectEnvironment,
+  rawEnvironment,
+  validateSecrets,
+  validateSettings,
+} from "./installation-config.ts";
+import {
+  initializeInstallation,
+  loadInstallation,
+  privateDirectory,
+  privateRead,
+  privateWrite,
+  protection,
+  publishGeneration,
+  readJson,
+  verifyGeneration,
+  withInstallationLock,
+} from "./installation-state.ts";
+
+const source = "a".repeat(40);
+test("canonical origins, dependency endpoints and narrow secret distribution", () => {
+  for (const port of [443, 5173, 5443]) {
+    const settings = newSettings("fixture", "desktop-linux");
+    settings.ports.web = port;
+    const secrets = newSecrets();
+    const env = projectEnvironment(settings, secrets);
+    const native = projectEnvironment(settings, secrets, true);
+    assert.equal(
+      origin(settings),
+      port === 443 ? "https://localhost" : "https://localhost:" + port,
+    );
+    assert.equal(env["api"]["WEB_ORIGIN"], origin(settings));
+    assert.equal(env["api"]["DATABASE_HOST"], "postgres");
+    assert.equal(native["api"]["DATABASE_HOST"], "127.0.0.1");
+    assert.equal(
+      native["api"]["SECURITY_ENCRYPTION_KEY"],
+      env["api"]["SECURITY_ENCRYPTION_KEY"],
+    );
+    for (const name of ["api", "oauth", "worker"]) {
+      assert.equal(
+        Object.keys(env[name as "api" | "oauth" | "worker"]).filter((key) =>
+          /DATABASE_PASSWORD/u.test(key),
+        ).length,
+        1,
+      );
+    }
+    assert.equal(
+      Object.keys(env["migrate"]).filter((key) =>
+        /DATABASE_PASSWORD/u.test(key),
+      ).length,
+      5,
+    );
+    assert.equal(
+      Object.keys(env["web"]).some((key) => /PASSWORD|KEY/u.test(key)),
+      false,
+    );
+    assert.equal("DELEGATED_OAUTH_ISSUER" in env["oauth"], false);
+    assert.deepEqual(env["mcp"], {});
+  }
+});
+test("issuer only, MCP and private configuration stay coherent with independent rings", () => {
+  const settings = newSettings("fixture", "desktop-linux");
+  const secrets = newSecrets();
+  settings.issuer = true;
+  assert.throws(
+    () => projectEnvironment(settings, secrets),
+    /MISSING_ISSUER_KEYS/u,
+  );
+  secrets.oauth = newOAuthSecrets();
+  let env = projectEnvironment(settings, secrets);
+  assert.equal("MCP_CONFIG" in env["api"], false);
+  settings.mcp = true;
+  settings.mode = "private";
+  settings.hostname = "nolia-web.internal";
+  settings.ports.web = 443;
+  secrets.tunnelToken = "synthetic-token";
+  env = projectEnvironment(settings, secrets);
+  assert.equal(
+    env["api"]["MCP_CONFIG"],
+    JSON.stringify({
+      enabled: true,
+      resource: "https://nolia-web.internal/mcp",
+    }),
+  );
+  assert.equal(
+    env["oauth"]["DELEGATED_OAUTH_ACCESS_TOKEN_KEYS"],
+    env["mcp-gateway"]["DELEGATED_OAUTH_ACCESS_TOKEN_KEYS"],
+  );
+  assert.equal(
+    Object.keys(env["api"]).some((key) => /TOKEN_KEYS|OAUTH_CONFIG/u.test(key)),
+    false,
+  );
+  assert.equal(
+    Object.keys(env["mcp"]).some((key) => /DATABASE|KEYS/u.test(key)),
+    false,
+  );
+  assert.equal(JSON.stringify(env).includes("synthetic-token"), false);
+  secrets.oauth.bindingKeys = secrets.oauth.artifactKeys;
+  assert.throws(
+    () => validateSecrets(secrets, settings),
+    /DEPENDENT_ISSUER_KEYS/u,
+  );
+});
+test("invalid inputs fail without including values in diagnostics", () => {
+  const settings = newSettings("fixture", "desktop-linux");
+  for (const bad of [
+    { ...settings, unexpected: "secret-marker" },
+    { ...settings, version: 2 },
+    { ...settings, mcp: true },
+    { ...settings, mode: "private", hostname: "https://host" },
+    { ...settings, ports: { ...settings.ports, web: 0 } },
+  ]) {
+    assert.throws(() => validateSettings(bad));
+  }
+  const secrets = newSecrets();
+  secrets.passwords.api = secrets.passwords.owner;
+  assert.throws(
+    () => validateSecrets(secrets, settings),
+    /DUPLICATE_PASSWORDS/u,
+  );
+  assert.throws(() => rawEnvironment({ VALUE: "secret-marker\nnext" }), {
+    message: "INVALID_TEXT",
+  });
+  assert.equal(
+    rawEnvironment({
+      JSON: '{"keys":["$one","a#b"]}',
+      PASSWORD: " $='\"#\\ end ",
+    }),
+    'JSON={"keys":["$one","a#b"]}\nPASSWORD= $=\'"#\\ end \n',
+  );
+});
+test("managed environment conflicts include Windows casing and Compose control values", () => {
+  for (const name of [
+    "MCP_CONFIG",
+    "nolia_web_origin",
+    "Compose_File",
+    "DATABASE_PASSWORD",
+    "PGPASSWORD",
+    "NODE_OPTIONS",
+    "NODE_TLS_REJECT_UNAUTHORIZED",
+  ]) {
+    assert.throws(() => cleanEnvironment({ [name]: "secret-marker" }), {
+      message: "AMBIENT_CONFIGURATION_CONFLICT",
+    });
+  }
+  assert.deepEqual(
+    cleanEnvironment(
+      { PATH: "path", web_origin: "https://localhost" },
+      { WEB_ORIGIN: "https://localhost" },
+    ),
+    { PATH: "path", WEB_ORIGIN: "https://localhost" },
+  );
+});
+test(
+  "persistent initialization, atomic projection, locks and missing identity fail closed",
+  { timeout: 240_000 },
+  () => {
+    const scratch = mkdtempSync(join(tmpdir(), "nolia-config-test-"));
+    try {
+      const directory = join(scratch, "installation");
+      privateDirectory(directory);
+      const settings = newSettings("fixture", "desktop-linux");
+      const initial = withInstallationLock(directory, () =>
+        initializeInstallation(directory, settings),
+      );
+      const repeat = initializeInstallation(directory, settings);
+      assert.equal(digest(initial.secrets), digest(repeat.secrets));
+      assert.equal(initial.identity.lifecycle, "pending");
+      assert.throws(
+        () =>
+          withInstallationLock(directory, () =>
+            withInstallationLock(directory, () => 1),
+          ),
+        /INSTALLATION_LOCKED/u,
+      );
+      const generation = publishGeneration(directory, initial, source);
+      verifyGeneration(directory, generation, initial, source);
+      assert.equal(
+        digest(readJson(join(directory, "current.json"))),
+        digest(generation),
+      );
+      const apiProjection = join(
+        directory,
+        "generations",
+        generation.id,
+        "api.env",
+      );
+      const saved = privateRead(apiProjection);
+      writeFileSync(apiProjection, saved + "FOREIGN=yes\n");
+      assert.throws(
+        () => verifyGeneration(directory, generation, initial, source),
+        /PARTIAL_OR_MODIFIED/u,
+      );
+      writeFileSync(apiProjection, saved);
+      assert.throws(
+        () => verifyGeneration(directory, generation, initial, "b".repeat(40)),
+        /STALE_GENERATION/u,
+      );
+      const secretPath = join(directory, "persistent", "secrets.json");
+      const before = readFileSync(secretPath);
+      rmSync(secretPath);
+      assert.throws(
+        () => initializeInstallation(directory, settings),
+        /PROTECTED_INPUT_UNREADABLE/u,
+      );
+      assert.equal(
+        readFileSync(
+          join(directory, "persistent", "settings.json"),
+          "utf8",
+        ).includes(settings.project),
+        true,
+      );
+      assert.equal(
+        before.includes(Buffer.from(initial.secrets.encryptionKey)),
+        true,
+      );
+      const interrupted = join(scratch, "interrupted");
+      privateDirectory(interrupted);
+      privateDirectory(join(interrupted, "pending-initialization"));
+      privateWrite(
+        join(interrupted, "pending-initialization", "secrets.json"),
+        "partial",
+      );
+      assert.throws(
+        () => initializeInstallation(interrupted, settings),
+        /INTERRUPTED_INITIALIZATION/u,
+      );
+      assert.equal(
+        readFileSync(
+          join(interrupted, "pending-initialization", "secrets.json"),
+          "utf8",
+        ),
+        "partial",
+      );
+      const unsafe = join(scratch, "unsafe");
+      mkdirSync(unsafe);
+      if (process.platform !== "win32") {
+        assert.throws(() => protection(unsafe), /UNSAFE_FILE_PERMISSIONS/u);
+      }
+      assert.throws(
+        () => loadInstallation(directory),
+        /PROTECTED_INPUT_UNREADABLE/u,
+      );
+    } finally {
+      rmSync(scratch, { recursive: true, force: true });
+    }
+  },
+);
