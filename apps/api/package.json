@@ -3,7 +3,10 @@
   "private": true,
   "version": "0.1.0",
   "description": "",
-  "main": "main.mjs",
+  "main": "dist/main.mjs",
+  "files": [
+    "dist"
+  ],
   "scripts": {
     "dev": "tsx watch src/main.ts",
     "build": "tsdown",

@@ -1,3 +1,4 @@
+import assert from "node:assert/strict";
 import { execFileSync, spawnSync } from "node:child_process";
 import {
   createHash,
@@ -22,6 +23,16 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { test } from "node:test";
 import { setTimeout as delay } from "node:timers/promises";
+
+import {
+  Client,
+  type FetchLike,
+  type OAuthClientProvider,
+  type OAuthDiscoveryState,
+  type StoredOAuthTokens,
+  StreamableHTTPClientTransport,
+  UnauthorizedError,
+} from "@modelcontextprotocol/client";
 
 const project = "oauth-smoke-" + randomBytes(6).toString("hex");
 const scratch = mkdtempSync(join(tmpdir(), project + "-"));
@@ -236,6 +247,8 @@ function probe(
     readonly body?: string;
     readonly chunked?: boolean;
     readonly trailers?: Record<string, string>;
+    readonly method?: string;
+    readonly signal?: AbortSignal;
   },
 ) {
   return new Promise<{
@@ -250,7 +263,9 @@ function probe(
         port,
         path,
         ca,
-        method: payload?.body !== undefined ? "POST" : "GET",
+        method:
+          payload?.method ?? (payload?.body !== undefined ? "POST" : "GET"),
+        signal: payload?.signal,
         headers: { host: `localhost:${port}`, ...payload?.headers },
         timeout: 9_000,
       },
@@ -445,6 +460,119 @@ function grantFactStatus() {
   );
 }
 
+const preferenceRead = "notifications.preferences.read";
+const accountRead = "account.read";
+
+async function verifySdkOAuthJourney(options: {
+  resource: URL;
+  clientId: string;
+  redirect: string;
+  fetch: FetchLike;
+  consent: (authorization: URL, scopes: string[]) => Promise<URL>;
+}) {
+  let authorization: URL | undefined;
+  let discovery: OAuthDiscoveryState | undefined;
+  let state = "";
+  let verifier = "";
+  let tokens: StoredOAuthTokens | undefined;
+  const provider: OAuthClientProvider = {
+    redirectUrl: options.redirect,
+    clientMetadata: {
+      redirect_uris: [options.redirect],
+      token_endpoint_auth_method: "none",
+    },
+    clientInformation: () => ({ client_id: options.clientId }),
+    state: () => (state = randomBytes(24).toString("base64url")),
+    redirectToAuthorization: (url) => {
+      authorization = url;
+    },
+    saveDiscoveryState: (value) => {
+      discovery = value;
+    },
+    discoveryState: () => discovery,
+    saveCodeVerifier: (value) => {
+      verifier = value;
+    },
+    codeVerifier: () => verifier,
+    saveTokens: (value) => {
+      tokens = value;
+    },
+    tokens: () => tokens,
+  };
+
+  const transport = () =>
+    new StreamableHTTPClientTransport(options.resource, {
+      authProvider: provider,
+      fetch: options.fetch,
+    });
+  const client = () => new Client({ name: "Runtime smoke", version: "1.0.0" });
+  async function completeAuthorization(
+    pending: StreamableHTTPClientTransport,
+    scopes: string[],
+  ) {
+    const request = authorization;
+    assert(request, "SDK did not start OAuth authorization");
+    authorization = undefined;
+    assert.equal(request.origin, options.resource.origin);
+    assert.equal(request.searchParams.get("resource"), options.resource.href);
+    assert.equal(request.searchParams.get("code_challenge_method"), "S256");
+    assert.deepEqual(
+      new Set(request.searchParams.get("scope")?.split(" ")),
+      new Set(scopes),
+    );
+    const callback = await options.consent(request, scopes);
+    assert.equal(callback.searchParams.get("state"), state);
+    await pending.finishAuth(callback.searchParams);
+    assert.deepEqual(new Set(tokens?.scope?.split(" ")), new Set(scopes));
+  }
+
+  const anonymous = client();
+  const first = transport();
+  try {
+    await assert.rejects(anonymous.connect(first), UnauthorizedError);
+    assert.equal(discovery?.resourceMetadata?.resource, options.resource.href);
+    assert.deepEqual(discovery?.resourceMetadata?.scopes_supported, [
+      preferenceRead,
+    ]);
+    assert.equal(
+      discovery?.authorizationServerMetadata?.issuer,
+      options.resource.origin,
+    );
+    await completeAuthorization(first, [preferenceRead]);
+  } finally {
+    await anonymous.close();
+  }
+
+  const authorized = client();
+  const session = transport();
+  try {
+    await authorized.connect(session);
+    const listed = await authorized.listTools();
+    assert(
+      listed.tools.some(({ name }) => name === "get_notification_preferences"),
+    );
+    const preferences = await authorized.callTool({
+      name: "get_notification_preferences",
+      arguments: {},
+    });
+    assert(!preferences.isError);
+    const snapshot = preferences.structuredContent;
+    assert(snapshot && typeof snapshot === "object" && "canChange" in snapshot);
+    assert.equal(snapshot.canChange, false);
+
+    const account = { name: "get_my_account", arguments: {} };
+    await assert.rejects(authorized.callTool(account), UnauthorizedError);
+    await completeAuthorization(session, [preferenceRead, accountRead]);
+    const summary = await authorized.callTool(account);
+    assert(!summary.isError);
+    const subject = summary.structuredContent;
+    assert(subject && typeof subject === "object" && "identifier" in subject);
+    assert.equal(typeof subject.identifier, "string");
+  } finally {
+    await authorized.close();
+  }
+}
+
 function oauthJourney(port: number, issuer: string, ca: Buffer) {
   const resource = issuer + "/mcp";
   const browser = browserSession(port, issuer, ca);
@@ -485,14 +613,8 @@ function oauthJourney(port: number, issuer: string, ca: Buffer) {
     );
     return next;
   }
-  async function consentPath(
-    auth: ReturnType<typeof authorize>,
-    needsSignUp = false,
-  ) {
-    const loginPath = interaction(
-      await browser.visit(auth.path),
-      "Authorization",
-    );
+  async function consentPath(path: string, needsSignUp = false) {
+    const loginPath = interaction(await browser.visit(path), "Authorization");
     if (needsSignUp) {
       const next = continuation(
         await browser.visit(loginPath),
@@ -553,7 +675,7 @@ function oauthJourney(port: number, issuer: string, ca: Buffer) {
   }
   async function issueCode(needsSignUp = false) {
     const auth = authorize();
-    const consent = await consentPath(auth, needsSignUp);
+    const consent = await consentPath(auth.path, needsSignUp);
     if (needsSignUp) {
       const originalSession = browser.session();
       check(originalSession, "Missing authorized first-party session");
@@ -576,8 +698,18 @@ function oauthJourney(port: number, issuer: string, ca: Buffer) {
       );
       browser.replaceSession(originalSession);
     }
+    const callback = await completeConsent(consent, scopes);
+    check(
+      callback.searchParams.get("state") === auth.state,
+      "Callback state changed",
+    );
+    const code = callback.searchParams.get("code");
+    check(code, "Consent omitted the authorization code");
+    return { code, verifier: auth.verifier };
+  }
+  async function completeConsent(consent: string, selected: readonly string[]) {
     const accepted = continuation(
-      await browser.visit(consent, { selected: scopes }),
+      await browser.visit(consent, { selected }),
       "Consent approval",
     );
     const resumed = expectStatus(
@@ -590,13 +722,10 @@ function oauthJourney(port: number, issuer: string, ca: Buffer) {
     const callback = new URL(location);
     check(
       callback.origin + callback.pathname === redirect &&
-        callback.searchParams.get("state") === auth.state &&
         callback.searchParams.get("iss") === issuer,
-      "Callback issuer, state or redirect changed",
+      "Callback issuer or redirect changed",
     );
-    const code = callback.searchParams.get("code");
-    check(code, "Consent omitted the authorization code");
-    return { code, verifier: auth.verifier };
+    return callback;
   }
   function token(values: Record<string, string>) {
     return probe(port, "/token", ca, {
@@ -719,7 +848,38 @@ function oauthJourney(port: number, issuer: string, ca: Buffer) {
   }
   return {
     issueCode,
-    pendingConsent: async () => consentPath(authorize()),
+    pendingConsent: async () => consentPath(authorize().path),
+    verifySdkOAuth: () =>
+      verifySdkOAuthJourney({
+        resource: new URL(resource),
+        clientId,
+        redirect,
+        consent: async (authorization, scopes) =>
+          completeConsent(await consentPath(authorization.href), scopes),
+        fetch: async (input, init) => {
+          const request = new Request(input, init);
+          const url = new URL(request.url);
+          check(url.origin === issuer, "SDK requested an unexpected origin");
+          const response = await probe(port, url.pathname + url.search, ca, {
+            method: request.method,
+            signal: request.signal,
+            headers: Object.fromEntries(request.headers),
+            ...(request.body ? { body: await request.text() } : {}),
+          });
+          const headers = new Headers();
+          for (const [name, values] of Object.entries(response.headers)) {
+            for (const value of Array.isArray(values) ? values : [values]) {
+              if (value !== undefined) {
+                headers.append(name, value);
+              }
+            }
+          }
+          return new Response(response.body || null, {
+            status: response.status,
+            headers,
+          });
+        },
+      }),
     visit: browser.visit,
     exchange: async (
       code: Awaited<ReturnType<typeof issueCode>>,
@@ -1215,6 +1375,10 @@ async function smoke() {
   await replaceRuntime("api", apiContainer, capabilities);
   console.log(
     "OAuth exchanged the PKCE code and rotated its refresh token while API was stopped",
+  );
+  await journey.verifySdkOAuth();
+  console.log(
+    "MCP SDK discovered the retained resource and authorized only its challenged scopes",
   );
 
   const oauthContainer = container("oauth");

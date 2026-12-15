@@ -951,9 +951,38 @@ describe.skipIf(!enabled)("IAM PostgreSQL/Redis security boundaries", () => {
           })
         ).statusCode,
       ).toBe(204);
+      const another = await seedDelegation(user);
+      const priorFacts = new Set(
+        (await delegatedFacts(user)).map(({ id }) => id),
+      );
       expect(
         (await app.inject({ method: "DELETE", url: path, headers })).statusCode,
       ).toBe(204);
+      const groupedFacts = (await delegatedFacts(user)).filter(
+        ({ id }) => !priorFacts.has(id),
+      );
+      expect(groupedFacts).toEqual([
+        expect.objectContaining({
+          payload: expect.objectContaining({
+            userId: user.identifier.value,
+            reason: "user_revocation",
+            affectedGrantCount: 2,
+          }),
+        }),
+      ]);
+      const revokedGrants = await db
+        .selectFrom("iam_delegated_grants")
+        .select("id")
+        .where("id", "in", [grant, another])
+        .where("revoked_at", "is not", null)
+        .execute();
+      expect(revokedGrants.map(({ id }) => id).sort()).toEqual(
+        [grant, another].sort(),
+      );
+      expect(
+        (await app.inject({ method: "DELETE", url: path, headers })).statusCode,
+      ).toBe(204);
+      expect(await delegatedFacts(user)).toHaveLength(priorFacts.size + 1);
       expect((await app.inject({ url: path, headers })).json()).toEqual({
         data: [],
       });

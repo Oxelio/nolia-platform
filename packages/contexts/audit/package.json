@@ -2,6 +2,11 @@
   "name": "@architecture/audit",
   "version": "0.1.0",
   "type": "module",
+  "files": [
+    "dist",
+    "src",
+    "!src/**/*.spec.ts"
+  ],
   "imports": {
     "#domain/*": {
       "types": "./src/domain/*.ts",

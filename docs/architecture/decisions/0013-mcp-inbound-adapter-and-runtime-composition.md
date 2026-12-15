@@ -21,7 +21,7 @@ account self-service through MCP. [ADR-0012](0012-oauth-authorization-server-int
 is effective in the generic delegated authorization path. IAM owns grants
 and admission. Notifications owns preferences. The
 [technical design](../../technical-designs/TD-MCP-001.md) and
-[loopback spike](../../../scripts/spikes/mcp/README.md) provide evidence for
+[loopback spike](https://github.com/Oxelio/nolia-platform/blob/09043448770c8a96bcc13f3c6e90b8b1feb514f8/scripts/spikes/mcp/README.md) provide evidence for
 deciding where MCP should run.
 
 ## Problem

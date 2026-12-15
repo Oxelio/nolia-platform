@@ -100,7 +100,8 @@ export function createOAuthProvider(
     scopes: [],
     pkce: { required: () => true },
     ttl: {
-      AccessToken: 600,
+      AccessToken: (_context, token) =>
+        token.resourceServer?.accessTokenTTL ?? 600,
       AuthorizationCode: 300,
       Grant: familyLifetime,
       Interaction: interactionLifetime,
