@@ -250,7 +250,7 @@ the approved behavior.
 ## 12. Migration and compatibility
 
 The executable versions are pinned in the
-[standalone spike lockfile](../../scripts/spikes/mcp/package-lock.json).
+[standalone spike lockfile](https://github.com/Oxelio/nolia-platform/blob/09043448770c8a96bcc13f3c6e90b8b1feb514f8/scripts/spikes/mcp/package-lock.json).
 The run used MCP server and client SDK 2.4.0, Node transport 2.1.2, Apps 2.0.4,
 Inspector 2.17.0 and Fastify 5.12.8. SDK v2 and Apps 2.x worked together at
 runtime. Keep a protocol matrix for the exact client builds and the private
@@ -312,7 +312,7 @@ mode or emits both challenges for the same refusal. Keep the tool's
 
 ### Executed feasibility
 
-The [standalone test](../../scripts/spikes/mcp/feasibility.test.mts) exercises
+The [historical standalone test](https://github.com/Oxelio/nolia-platform/blob/09043448770c8a96bcc13f3c6e90b8b1feb514f8/scripts/spikes/mcp/feasibility.test.mts) exercised
 the real Fastify, OAuth, PostgreSQL and Redis composition over loopback TLS.
 The earlier [hosted closeout](https://github.com/Oxelio/architecture-web/issues/214#issuecomment-7249684968)
 records initial linkage with the previous all-scopes configuration. The
@@ -377,7 +377,7 @@ candidates and checks. Cover the following on the definitive composition:
   revocation. Include protocol negotiation, representation and ingress limits
   for the supported client builds.
 
-Use the [targeted pilot checklist](../../scripts/spikes/mcp/pilot.md#targeted-hosted-experiment)
+Use the [historical targeted pilot checklist](https://github.com/Oxelio/nolia-platform/blob/09043448770c8a96bcc13f3c6e90b8b1feb514f8/scripts/spikes/mcp/pilot.md#targeted-hosted-experiment)
 as reference for the bounded ChatGPT investigation in section 18. Reuse the
 successful pilot observations to focus diagnosis on the observed scope and
 feedback mismatch. Definitive acceptance evidence still refers to the definitive
@@ -471,14 +471,19 @@ inherited Work #215 obligations remain in the validation and activation plan.
 The separately reviewable D07 OAuth correction preserves the existing issuer
 profile and does not depend on the MCP adapter or its activation.
 
-Retain `scripts/spikes/mcp` with its locked dependencies, tests and guide as
-reproducible feasibility evidence through definitive validation. The harness
-stays outside production composition and deployment. Do not promote its
-provider-artifact inspection, synthetic seeding or ingress launcher to
-production. Use production-facing tests for definitive acceptance. Once those
-tests cover the corresponding behavior, the design and validation owners can
-review whether to retire the standalone harness while preserving the commit
-and Work evidence links.
+The [design and validation disposition](https://github.com/Oxelio/nolia-platform/issues/315#issuecomment-7717974959)
+authorizes retiring the standalone harness under [Work #305](https://github.com/Oxelio/nolia-platform/issues/305).
+The [original harness and lockfile](https://github.com/Oxelio/nolia-platform/blob/09043448770c8a96bcc13f3c6e90b8b1feb514f8/scripts/spikes/mcp)
+remain reproducible from Git. The [coordinated HTTPS smoke](../../scripts/run-oauth-runtime-smoke.test.ts)
+now exercises SDK discovery, minimal preference-read consent, targeted
+permission extension and protected calls on the retained stack. The Gateway,
+protocol and Chromium App suites cover admission and presentation.
+
+[Work #302](https://github.com/Oxelio/nolia-platform/issues/302) still owns
+qualification with two clients on the officially deployed stack. The historical
+FAIL and NOT RUN observations in section 15 and the existing interoperability
+and activation gates apply. The local replacement evidence covers the retained
+runtime and leaves deployed-client qualification pending.
 
 ## 19. Task-planning inputs
 

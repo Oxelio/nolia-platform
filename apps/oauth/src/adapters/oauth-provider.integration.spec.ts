@@ -1468,7 +1468,7 @@ describe.skipIf(!databaseUrl || !redisUrl)(
       ).toBe(403);
     });
 
-    it("bounds persisted credential lifetimes without expiring the IAM grant", async () => {
+    it("bounds advertised and persisted credential lifetimes without expiring the IAM grant", async () => {
       const { accountId, client, sid } = await fixture();
       const clientId = client.state.publicId;
       const user = browser(sid.value);
@@ -1540,6 +1540,12 @@ describe.skipIf(!databaseUrl || !redisUrl)(
           .where("family_id", "=", lineage.id)
           .where("expires_at", ">", new Date())
           .executeTakeFirstOrThrow();
+        expect(renewed.expires_in).toBeGreaterThan(0);
+        expect(renewed.expires_in).toBeLessThanOrEqual(120);
+        expect(renewed.expires_in).toBe(
+          Math.floor(currentAccess.expires_at.getTime() / 1000) -
+            Math.floor(Date.now() / 1000),
+        );
         for (const credential of [currentRefresh, currentAccess]) {
           expect(credential.expires_at.getTime()).toBeLessThanOrEqual(
             lineage.expires_at.getTime(),

@@ -284,7 +284,10 @@ and MCP protocol images, generates disposable TLS and OAuth material,
 binds fixture ports to loopback
 and removes its Compose project and volumes on exit. Through Web HTTPS, it
 checks sign-in and consent, token exchange and refresh while API is stopped,
-and MCP tool admission while OAuth is stopped. It checks valid unknown-length
+and MCP tool admission while OAuth is stopped. The pinned MCP SDK discovers
+the protected resource and issuer, requests minimal preference-read consent,
+and extends access only for the challenged account-read permission. The suite
+also checks valid unknown-length
 MCP POSTs and sanitized rejection when the Gateway receives a Cookie trailer.
 It also checks bounded failures
 and recovery during Redis and PostgreSQL outages, and verifies that Worker
