@@ -5,6 +5,7 @@ import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 
 import type { Fixture } from "./fixture.ts";
+import { supervised } from "./supervisor.ts";
 
 const cli = fileURLToPath(import.meta.resolve("@playwright/test/cli"));
 const directory = import.meta.dirname;
@@ -100,32 +101,36 @@ export async function runSuite(
   try {
     const args = mode === "fixture" ? [] : argumentsFor(mode, origin);
     const interactive = mode === "ui" || mode === "codegen";
-    const launch = (command: string[], timeout: number) =>
-      new Promise<number | null>((resolve, reject) => {
+    const env = {
+      ...browserEnvironment(fixture),
+      E2E_PRIVATE_DIR: dir,
+      E2E_SUITE: suite,
+      E2E_ORIGIN: origin,
+      E2E_MATRIX: mode === "matrix" ? "1" : "0",
+    };
+    const launch = (command: string[], timeout: number) => {
+      if (fixture) {
+        return supervised(
+          [process.execPath, ...command],
+          env,
+          timeout,
+          fixture.signal,
+          fixture.profile,
+        );
+      }
+      // Offline reporter tests have no fixture, browser or private trust.
+      return new Promise<number | null>((resolve, reject) => {
         const child = spawn(process.execPath, command, {
           cwd: directory,
           stdio: "ignore",
           timeout,
           killSignal: "SIGKILL",
-          ...(fixture ? { signal: fixture.signal } : {}),
-          env: {
-            ...browserEnvironment(fixture),
-            E2E_PRIVATE_DIR: dir,
-            E2E_SUITE: suite,
-            E2E_ORIGIN: origin,
-            E2E_MATRIX: mode === "matrix" ? "1" : "0",
-          },
+          env,
         });
-        let failed = false;
-        child.once("error", () => {
-          failed = true;
-        });
-        child.once("close", (status) =>
-          failed
-            ? reject(new Error("E2E interrupted or failed to start"))
-            : resolve(status),
-        );
+        child.once("error", reject);
+        child.once("close", resolve);
       });
+    };
     if (
       fixture &&
       mode !== "codegen" &&
@@ -156,6 +161,8 @@ export async function runSuite(
       summary,
     };
   } finally {
-    rmSync(dir, { recursive: true, force: true });
+    if (!fixture || fixture.profile.drained) {
+      rmSync(dir, { recursive: true, force: true });
+    }
   }
 }

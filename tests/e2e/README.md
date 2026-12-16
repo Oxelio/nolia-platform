@@ -3,7 +3,10 @@
 Run from the repository root in a clean, trusted candidate checkout. This
 runner targets non-root Linux, a local Docker Engine on its default socket,
 system-wide Compose with `!override` / `!reset`, isolated bridge gateway mode,
-NSS `certutil`, and sandbox-capable Chromium. Do not mount Docker credentials,
+NSS `certutil`, and sandbox-capable Chromium. Fixture launches also require
+Python 3.9+ (standard library only), Linux child subreaper support and readable
+`/proc/self/task/<pid>/children`. These are checked before any Docker action.
+No application image or CI dependency changes. Do not mount Docker credentials,
 set a remote context, pass an origin, or reuse a development stack. No native
 Windows or Docker Desktop rehearsal is implied. Use a disposable Linux host
 without other users, credentials or sensitive files.
@@ -12,8 +15,14 @@ without other users, credentials or sensitive files.
 pnpm install --frozen-lockfile
 pnpm --filter @architecture/browser-e2e exec playwright install chromium
 pnpm test:e2e:runner
+python3 -I -B tests/e2e/supervisor.test.py -v
 node tests/e2e/run.ts fixture
 ```
+
+The offline tests use a synthetic merged model and synthetic children. On a
+minimal kernel the supervisor test explicitly substitutes only its own known
+test PIDs for the missing child list; this does not qualify procfs enumeration.
+The fixture itself has no such fallback.
 
 The last command alone builds and probes the real fixture, including browser
 trust. It is not journey evidence. It requires public dependency downloads
@@ -23,6 +32,9 @@ loopback tunnel to Caddy; it passes TLS bytes unchanged. The runner imports
 that project's Caddy root only in a temporary home. It verifies the expected
 authority and wrong-port rejection, a supported synthetic IAM registration,
 Mailpit verification and session notification, and a Secure HttpOnly cookie.
+On the public password-policy path, expect 200 via Caddy and 403 on a plain
+request by the private worker directly to the API. This tests the direct
+request as a whole; it does not isolate individual forwarding checks.
 The OAuth process runs in its normal disabled-issuer mode. MCP stays off.
 
 - `pnpm test:e2e` and `pnpm test:e2e:headed` run Chromium. Missing journeys
@@ -44,7 +56,15 @@ and assert the origin and route before following any synthetic link.
 
 Build and service setup share a ten-minute budget. The outer deadline is
 27 minutes, with a separate 90-second Docker cleanup budget. SIGINT / SIGTERM
-stop the active run; teardown failure also fails the command. Test an
+stop the active run. A separate supervisor adopts orphaned browser processes
+even across sessions. It gives children two seconds to stop gracefully before
+escalating, with five seconds total for reaping and an eight-second outer
+shutdown bound. No private profile is removed without confirmed exit of
+the supervised tree. If confirmation is missing, verify no processes from
+that run remain before manual recovery, or discard the disposable host.
+
+Cleanup removes verified resources individually, leaves unknown resources
+untouched and fails the run on leftovers or a failed removal. Test an
 interruption separately while setup and the runner are active and verify the
 inventory below is empty after each, including after a failed run.
 
@@ -54,7 +74,7 @@ First confirm the runner has stopped, then inspect without dumping secrets:
 
 ```sh
 # Set P to that exact identifier, never a prefix.
-docker ps -a --filter "label=com.docker.compose.project=$P" --format '{{.ID}} {{.Names}} {{.Label "nolia.e2e"}}'
+docker ps -a --filter "label=com.docker.compose.project=$P" --format '{{.ID}} {{.Names}} {{.Label "com.docker.compose.service"}} {{.Label "nolia.e2e"}}'
 docker network ls --filter "label=com.docker.compose.project=$P" --format '{{.ID}} {{.Name}} {{.Label "nolia.e2e"}}'
 docker image ls --filter "label=nolia.e2e=$P" --format '{{.Repository}}:{{.Tag}}'
 docker volume ls --filter "label=com.docker.compose.project=$P"

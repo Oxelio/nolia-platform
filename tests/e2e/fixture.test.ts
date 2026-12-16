@@ -5,6 +5,7 @@ import { lifecycle, resources } from "./fixture.ts";
 import { type Model, settings, verifyRuntime } from "./isolation.ts";
 import { mailbox, newMailbox } from "./mailbox.ts";
 import { until } from "./probe.ts";
+import { supervised } from "./supervisor.ts";
 
 const project = "nolia-e2e-" + "a".repeat(24);
 
@@ -39,29 +40,110 @@ test("cleanup refuses foreign resources even if Compose project matches", async 
   assert.ok(calls.every((c) => !c.includes("rm")));
 });
 
-test("cleanup removes only recorded IDs, networks and tags and checks again", async () => {
-  const removed = new Set<string>();
+const containerId = "1".repeat(64);
+const networkId = "2".repeat(64);
+const tag = "architecture-web-api:" + project;
+
+for (const mixed of [false, true]) {
+  test(
+    "cleanup rechecks inventory and preserves unknown resources: mixed=" +
+      mixed,
+    async () => {
+      const removed: string[] = [];
+      const owned = resources(async (args) => {
+        if (args.includes("rm")) {
+          removed.push(args.at(-1) ?? "");
+          return "";
+        }
+        const marked = args.includes("label=nolia.e2e=" + project);
+        const rows = (items: string[]) =>
+          items
+            .filter((row) => !removed.includes(row.split("|")[0] ?? ""))
+            .join("\n");
+        if (args[0] === "ps") {
+          assert.ok(args.some((a) => a.includes("com.docker.compose.service")));
+          return rows([
+            containerId + "|" + project + "|web",
+            ...(mixed
+              ? [
+                  "3".repeat(64) + "||api",
+                  "4".repeat(64) + "|" + project + "|unexpected",
+                ]
+              : []),
+          ]);
+        }
+        if (args[0] === "network") {
+          return rows([
+            networkId + "|" + project + "_default",
+            ...(mixed
+              ? [
+                  "5".repeat(64) + "|" + project + "_other",
+                  ...(marked
+                    ? []
+                    : ["6".repeat(64) + "|" + project + "_web-ingress"]),
+                ]
+              : []),
+          ]);
+        }
+        if (args[0] === "image") {
+          return rows([
+            tag,
+            ...(mixed
+              ? [
+                  "other:" + project,
+                  ...(marked ? [] : ["architecture-web-web:" + project]),
+                ]
+              : []),
+          ]);
+        }
+        return mixed ? "unexpected-volume" : "";
+      }, project);
+      const cleanup = owned.cleanup(AbortSignal.timeout(1000));
+      if (mixed) {
+        await assert.rejects(cleanup, /mismatch/u);
+      } else {
+        await cleanup;
+      }
+      assert.deepEqual(removed, [containerId, networkId, tag]);
+    },
+  );
+}
+
+test("a missing supervisor cannot certify profile removal", async () => {
+  const profile = { drained: true };
+  await assert.rejects(
+    supervised(
+      [process.execPath, "-v"],
+      { PATH: "/missing-fixture-tools" },
+      1000,
+      AbortSignal.timeout(2000),
+      profile,
+    ),
+    /supervisor/u,
+  );
+  assert.equal(profile.drained, false);
+});
+
+test("cleanup continues after a removal failure and fails the run", async () => {
+  const calls: string[] = [];
   const owned = resources(async (args) => {
     if (args.includes("rm")) {
-      const id = args.at(-1) ?? "";
-      removed.add(id);
+      calls.push(args.at(-1) ?? "");
+      if (args[0] === "rm") {
+        throw new Error("synthetic");
+      }
       return "";
     }
-    const value =
-      args[0] === "ps"
-        ? "owned"
-        : args[0] === "network"
-          ? project + "_default"
-          : args[0] === "image"
-            ? "architecture-web-api:" + project
-            : "";
-    return removed.has(value) ? "" : value;
+    if (args[0] === "ps" && !calls.length) {
+      return containerId + "|" + project + "|web";
+    }
+    if (args[0] === "network" && !calls.length) {
+      return networkId + "|" + project + "_default";
+    }
+    return "";
   }, project);
-  await owned.cleanup(AbortSignal.timeout(1000));
-  assert.deepEqual(
-    [...removed],
-    ["owned", project + "_default", "architecture-web-api:" + project],
-  );
+  await assert.rejects(owned.cleanup(AbortSignal.timeout(1000)));
+  assert.deepEqual(calls, [containerId, networkId]);
 });
 
 for (const outcome of [

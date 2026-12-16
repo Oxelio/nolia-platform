@@ -18,6 +18,7 @@ import {
 } from "./isolation.ts";
 import { mailbox } from "./mailbox.ts";
 import { smoke, until } from "./probe.ts";
+import { type Profile, requireSupervisor } from "./supervisor.ts";
 
 const execute = promisify(execFile);
 const root = resolve(import.meta.dirname, "../..");
@@ -82,50 +83,116 @@ export function resources(docker: Command, project: string) {
   const filter = ["--filter", "label=com.docker.compose.project=" + project];
   const scope = ["--filter", "label=nolia.e2e=" + project];
   const images = apps.map((name) => "architecture-web-" + name + ":" + project);
-  async function inventory(signal: AbortSignal) {
-    const list = async (args: string[], filters: string[]) =>
-      lines(await docker([...args, ...filters], signal));
-    const containers = ["ps", "-aq", "--no-trunc"];
-    const networks = ["network", "ls", "--format", "{{.Name}}"];
-    const tags = [
-      "image",
-      "ls",
+  const services = [...apps, ...dependencies, "migrate"];
+  const expected = [project + "_default", project + "_web-ingress"];
+  const tags = [
+    "image",
+    "ls",
+    "--format",
+    "{{.Repository}}:{{.Tag}}",
+    "--filter",
+    "reference=*:" + project,
+  ];
+  async function classify(signal: AbortSignal) {
+    const list = async (args: string[]) => lines(await docker(args, signal));
+    const containers = await list([
+      "ps",
+      "-a",
+      "--no-trunc",
       "--format",
-      "{{.Repository}}:{{.Tag}}",
-      "--filter",
-      "reference=*:" + project,
+      '{{.ID}}|{{.Label "nolia.e2e"}}|{{.Label "com.docker.compose.service"}}',
+      ...filter,
+    ]);
+    const ids: string[] = [];
+    for (const row of containers) {
+      const [id, owner, service, ...rest] = row.split("|");
+      if (
+        id &&
+        /^[0-9a-f]{64}$/u.test(id) &&
+        owner === project &&
+        service &&
+        services.includes(service) &&
+        !rest.length
+      ) {
+        ids.push(id);
+      }
+    }
+    const networks = [
+      "network",
+      "ls",
+      "--no-trunc",
+      "--format",
+      "{{.ID}}|{{.Name}}",
+      ...filter,
     ];
-    const ids = await list(containers, filter);
-    const names = await list(networks, filter);
-    const built = await list(tags, []);
-    same(ids, await list(containers, [...filter, ...scope]));
-    same(names, await list(networks, [...filter, ...scope]));
-    same(built, await list(tags, scope));
-    check(
-      names.every((n) =>
-        [project + "_default", project + "_web-ingress"].includes(n),
-      ),
-    );
-    check(built.every((tag) => images.includes(tag)));
-    check(!(await docker(["volume", "ls", "-q", ...filter], signal)));
-    return { ids, names, built };
+    const found = await list(networks);
+    const labelled = new Set(await list([...networks, ...scope]));
+    const names: string[] = [];
+    const networkIds: string[] = [];
+    for (const row of found) {
+      const [id, name] = row.split("|");
+      if (
+        id &&
+        /^[0-9a-f]{64}$/u.test(id) &&
+        name &&
+        expected.includes(name) &&
+        labelled.has(row)
+      ) {
+        names.push(name);
+        networkIds.push(id);
+      }
+    }
+    const refs = await list(tags);
+    const marked = new Set(await list([...tags, ...scope]));
+    const built = refs.filter((tag) => images.includes(tag) && marked.has(tag));
+    const volumes = await list(["volume", "ls", "-q", ...filter]);
+    const unknown =
+      ids.length !== containers.length ||
+      names.length !== found.length ||
+      refs.length !== built.length ||
+      volumes.length > 0;
+    return { ids, names, networkIds, built, unknown };
+  }
+  async function inventory(signal: AbortSignal) {
+    const result = await classify(signal);
+    check(!result.unknown);
+    return result;
   }
   async function empty(signal: AbortSignal) {
     const { ids, names, built } = await inventory(signal);
     check(!ids.length && !names.length && !built.length);
   }
   async function cleanup(signal: AbortSignal) {
-    const { ids, names, built } = await inventory(signal);
-    if (ids.length) {
-      await docker(["rm", "-f", ...ids], signal);
+    const { ids, networkIds, built, unknown } = await classify(signal);
+    if (unknown) {
+      console.error(
+        "E2E teardown preserved unknown resources (" + project + ").",
+      );
     }
-    if (names.length) {
-      await docker(["network", "rm", ...names], signal);
+    let failed = false;
+    const remove = async (args: string[]) => {
+      try {
+        await docker(args, signal);
+      } catch {
+        failed = true;
+      }
+    };
+    for (const id of ids) {
+      await remove(["rm", "-f", id]);
     }
-    if (built.length) {
-      await docker(["image", "rm", ...built], signal);
+    for (const id of networkIds) {
+      await remove(["network", "rm", id]);
+    }
+    for (const tag of built) {
+      // Mutable references must still belong to this run at removal time.
+      if (lines(await docker([...tags, ...scope], signal)).includes(tag)) {
+        await remove(["image", "rm", tag]);
+      } else {
+        failed = true;
+      }
     }
     await empty(signal);
+    check(!unknown && !failed);
   }
   return { inventory, empty, cleanup };
 }
@@ -210,6 +277,7 @@ export async function trust(home: string, ca: string, signal: AbortSignal) {
 }
 
 export interface Fixture {
+  profile: Profile;
   origin: string;
   home: string;
   api: string;
@@ -235,6 +303,8 @@ export async function lifecycle<T>(
 
 export async function withFixture<T>(run: (fixture: Fixture) => Promise<T>) {
   check(process.platform === "linux" && process.getuid?.() !== 0);
+  await requireSupervisor(AbortSignal.timeout(6000));
+  const profile = { drained: true };
   const project = "nolia-e2e-" + randomBytes(12).toString("hex");
   const home = mkdtempSync(join(tmpdir(), project + "-"));
   const tunnel = ingress(home);
@@ -319,7 +389,7 @@ export async function withFixture<T>(run: (fixture: Fixture) => Promise<T>) {
           model,
           JSON.parse(await docker(["inspect", ...ids], setup)),
         );
-        check(services.api && services.web);
+        check(services.api && services.web && services.worker);
         api = services.api;
         const web = services.web;
         tunnel.attach(web);
@@ -337,15 +407,35 @@ export async function withFixture<T>(run: (fixture: Fixture) => Promise<T>) {
           mode: 0o600,
         });
         await smoke(env.NOLIA_WEB_ORIGIN, ca, mailbox(api, home), ready);
+        // Same public policy as the 200 via Caddy, now without a trusted
+        // ingress hop. No credentials, forwarding headers or published port.
+        const denied = await docker(
+          [
+            "exec",
+            services.worker,
+            "/nodejs/bin/node",
+            "-e",
+            'fetch("http://api:3000/v1/iam/password-policy",{redirect:"error",signal:AbortSignal.timeout(4000)}).then(r=>console.log(r.status))',
+          ],
+          ready,
+        );
+        check(denied === "403");
       },
       async () => {
         stage = "runner";
-        return run({ origin: env.NOLIA_WEB_ORIGIN, api, home, signal });
+        return run({
+          origin: env.NOLIA_WEB_ORIGIN,
+          api,
+          home,
+          signal,
+          profile,
+        });
       },
       async (cleanup) => {
         tunnel.close();
         try {
           await owned.cleanup(cleanup);
+          check(profile.drained);
         } catch {
           stage = "teardown";
           throw new Error("Owned cleanup failed");
@@ -368,6 +458,8 @@ export async function withFixture<T>(run: (fixture: Fixture) => Promise<T>) {
     tunnel.close();
     process.off("SIGTERM", stop);
     process.off("SIGINT", stop);
-    rmSync(home, { recursive: true, force: true });
+    if (profile.drained) {
+      rmSync(home, { recursive: true, force: true });
+    }
   }
 }

@@ -6,7 +6,7 @@
     "typecheck": "tsc -p tsconfig.json",
     "lint": "eslint .",
     "lint:fix": "eslint . --fix",
-    "test:runner": "node --test runner.test.ts fixture.test.ts"
+    "test:runner": "node --test runner.test.ts fixture.test.ts model.test.ts"
   },
   "devDependencies": {
     "@playwright/test": "1.65.1"
