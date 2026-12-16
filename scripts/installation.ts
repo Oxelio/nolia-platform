@@ -362,9 +362,46 @@ function snapshotEvidence(
     "EMPTY_SNAPSHOT",
   );
 }
+const commandOptions: Record<string, string[]> = {
+  init: ["context", "project", "settings", "secrets"],
+  diagnose: [],
+  project: [],
+  up: ["build"],
+  dependencies: ["build"],
+  update: ["build"],
+  native: ["build", "inspect"],
+  reconfigure: [
+    "settings",
+    "secrets",
+    "backup",
+    "snapshot",
+    "initialize-issuer",
+  ],
+  admin: ["build"],
+};
+
+function checkOptions(command: string, names: string[]): void {
+  const allowed = new Set([
+    "dir",
+    "git-exe",
+    "docker-exe",
+    "powershell-exe",
+    ...(commandOptions[command] ?? []),
+  ]);
+  requireCondition(
+    new Set(names).size === names.length,
+    "DUPLICATE_INSTALLATION_OPTION",
+  );
+  requireCondition(
+    names.every((name) => allowed.has(name)),
+    "UNEXPECTED_COMMAND_OPTION",
+  );
+}
+
 function parseInvocation(argv: string[]) {
-  const { positionals, values } = parseArgs({
+  const { positionals, values, tokens } = parseArgs({
     args: argv,
+    tokens: true,
     allowPositionals: true,
     options: {
       dir: { type: "string" },
@@ -382,21 +419,9 @@ function parseInvocation(argv: string[]) {
       inspect: { type: "boolean", default: false },
     },
   });
-  configureInstallationTools(values);
   const [command, runtime] = positionals;
   requireCondition(
-    command &&
-      [
-        "init",
-        "diagnose",
-        "project",
-        "up",
-        "dependencies",
-        "update",
-        "native",
-        "reconfigure",
-        "admin",
-      ].includes(command),
+    command && Object.hasOwn(commandOptions, command),
     "USAGE_INSTALLATION_INIT_DIAGNOSE_PROJECT_UP_DEPENDENCIES_UPDATE_NATIVE",
   );
   requireCondition(values.dir, "EXPLICIT_INSTALLATION_DIRECTORY_REQUIRED");
@@ -410,6 +435,11 @@ function parseInvocation(argv: string[]) {
     !values.inspect || command === "native",
     "INSPECT_REQUIRES_NATIVE_DEBUG",
   );
+  checkOptions(
+    command,
+    tokens.flatMap((token) => (token.kind === "option" ? [token.name] : [])),
+  );
+  configureInstallationTools(values);
   for (const key of ["settings", "secrets", "backup", "snapshot"] as const) {
     const path = values[key];
     if (path !== undefined) {
@@ -427,35 +457,62 @@ function parseInvocation(argv: string[]) {
 
 type Options = ReturnType<typeof parseInvocation>["values"];
 
+function assertTarget(
+  settings: Settings,
+  requested: { project?: string | undefined; context?: string | undefined },
+): void {
+  requireCondition(
+    (requested.project === undefined ||
+      requested.project === settings.project) &&
+      (requested.context === undefined ||
+        requested.context === settings.context),
+    "INSTALLATION_TARGET_CONFLICT",
+  );
+}
+
+function pendingInstallation(
+  directory: string,
+  settings: Settings,
+  supplied: Installation["secrets"] | undefined,
+): Installation | undefined {
+  if (!existsSync(join(directory, "authority.json"))) {
+    return undefined;
+  }
+  const installation = loadInstallation(directory);
+  requireCondition(
+    installation.identity.lifecycle === "pending" &&
+      !installation.identity.creationStarted &&
+      digest(settings) === digest(installation.settings),
+    "INITIALIZATION_IDENTITY_CONFLICT",
+  );
+  requireCondition(
+    !supplied || equivalentJson(supplied, installation.secrets),
+    "INITIALIZATION_SECRETS_CONFLICT",
+  );
+  return installation;
+}
+
 function initializeFromOptions(
   directory: string,
   settings: Settings,
-  values: Options,
+  supplied: Installation["secrets"] | undefined,
 ): Installation {
   const initialFacts = settings.mcp
     ? { workloadsDigest: digest(verifyWorkloads(directory)) }
     : {};
-  if (existsSync(join(directory, "authority.json"))) {
-    const installation = loadInstallation(directory);
+  const existing = pendingInstallation(directory, settings, supplied);
+  if (existing) {
     requireCondition(
-      installation.identity.lifecycle === "pending" &&
-        !installation.identity.creationStarted &&
-        installation.identity.workloadsDigest ===
-          initialFacts.workloadsDigest &&
-        digest(settings) === digest(installation.settings),
+      existing.identity.workloadsDigest === initialFacts.workloadsDigest,
       "INITIALIZATION_IDENTITY_CONFLICT",
     );
-    return installation;
+    return existing;
   }
 
-  if (values.secrets) {
-    return persistInstallation(
-      directory,
-      settings,
-      validateSecrets(readJson(values.secrets), settings),
-      initialFacts,
-    );
-  } else if (settings.issuer) {
+  if (supplied) {
+    return persistInstallation(directory, settings, supplied, initialFacts);
+  }
+  if (settings.issuer) {
     requireCondition(
       !existsSync(join(directory, "authority.json")),
       "USE_EXISTING_PERSISTENT_IDENTITY",
@@ -467,11 +524,22 @@ function initializeFromOptions(
   return initializeInstallation(directory, settings);
 }
 
-function saveInstallation(directory: string, values: Options): void {
+function saveInstallation(
+  directory: string,
+  values: Options,
+  createRunner: typeof dockerRunner,
+): void {
   const settings = values.settings
     ? validateSettings(readJson(values.settings))
     : newSettings(values.project ?? "", values.context ?? "");
-  const run = dockerRunner(settings);
+  assertTarget(settings, values);
+  const supplied = values.secrets
+    ? validateSecrets(readJson(values.secrets), settings)
+    : undefined;
+  // Refuse conflicting retries before contacting Docker. Recheck under the
+  // installation lock before using or publishing an authority.
+  pendingInstallation(directory, settings, supplied);
+  const run = createRunner(settings);
   capabilities(run, settings.context);
   assertFresh(run, settings);
   verifyNetworkAvailability(run, settings);
@@ -486,7 +554,7 @@ function saveInstallation(directory: string, values: Options): void {
   privateDirectory(directory);
   withInstallationLock(directory, () => {
     assertFresh(run, settings);
-    const installation = initializeFromOptions(directory, settings, values);
+    const installation = initializeFromOptions(directory, settings, supplied);
     assertResources(run, installation);
   });
   console.log(
@@ -494,16 +562,30 @@ function saveInstallation(directory: string, values: Options): void {
   );
 }
 
-function stageReconfiguration(
-  run: Run,
-  directory: string,
-  installation: Installation,
+function reconfigurationSettings(
+  command: string,
+  current: Settings,
   values: Options,
-): void {
+): Settings | undefined {
+  if (command !== "reconfigure") {
+    return undefined;
+  }
   requireCondition(
     values.settings,
     "EXPLICIT_RECONFIGURATION_SETTINGS_REQUIRED",
   );
+  const settings = validateSettings(readJson(values.settings));
+  assertTarget(current, settings);
+  return settings;
+}
+
+function stageReconfiguration(
+  run: Run,
+  directory: string,
+  installation: Installation,
+  settings: Settings,
+  values: Options,
+): void {
   const current = containers(run, installation.settings.project);
   requireCondition(
     !current.some(
@@ -515,7 +597,6 @@ function stageReconfiguration(
     ),
     "STOP_RUNTIME_SET_FOR_RECONFIGURATION",
   );
-  const settings = validateSettings(readJson(values.settings));
   const secrets = values.secrets
     ? (readJson(values.secrets) as Installation["secrets"])
     : structuredClone(installation.secrets);
@@ -905,17 +986,25 @@ function runStack(
   });
 }
 
-export function main(argv = process.argv.slice(2)): void {
+export function main(
+  argv = process.argv.slice(2),
+  createRunner = dockerRunner,
+): void {
   const { command, runtime, subject, directoryInput, values } =
     parseInvocation(argv);
   cleanEnvironment(process.env);
   const directory = installationPath(repository, directoryInput);
   if (command === "init") {
-    saveInstallation(directory, values);
+    saveInstallation(directory, values, createRunner);
     return;
   }
   withInstallationLock(directory, () => {
     const installation = loadInstallation(directory);
+    const requested = reconfigurationSettings(
+      command,
+      installation.settings,
+      values,
+    );
     requireCondition(
       command !== "dependencies" || installation.settings.mode === "local",
       "DEPENDENCIES_DEBUG_REQUIRES_LOCAL_MODE",
@@ -925,7 +1014,7 @@ export function main(argv = process.argv.slice(2)): void {
     );
     cleanCandidate();
     const source = sourceCandidate();
-    const run = dockerRunner(installation.settings);
+    const run = createRunner(installation.settings);
     capabilities(run, installation.settings.context);
     verifyNetworkAvailability(run, installation.settings);
     assertResources(run, installation);
@@ -933,8 +1022,8 @@ export function main(argv = process.argv.slice(2)): void {
     if (command === "up") {
       startupPath(run, directory, installation);
     }
-    if (command === "reconfigure") {
-      stageReconfiguration(run, directory, installation, values);
+    if (requested) {
+      stageReconfiguration(run, directory, installation, requested, values);
       return;
     }
     const generation = projections(directory, installation, source);

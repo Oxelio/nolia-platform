@@ -9,6 +9,7 @@ import {
   applyPreparation,
   assertCurrentConfiguration,
   composeArguments,
+  main,
   requirePrepared,
   startupPath,
 } from "./installation.ts";
@@ -38,6 +39,132 @@ import {
   readJson,
   reconfigureInstallation,
 } from "./installation-state.ts";
+
+function noDocker(): never {
+  assert.fail("Rejected input must not reach Docker");
+}
+
+test("installation commands reject ignored and repeated options before selecting a runner", () => {
+  for (const args of [
+    ["up", "--project", "other"],
+    ["update", "--context", "other"],
+    ["dependencies", "--settings", "settings.json"],
+    ["diagnose", "--build"],
+    ["project", "--secrets", "secrets.json"],
+    ["reconfigure", "--context", "other"],
+    ["native", "api", "--snapshot", "snapshot"],
+    ["admin", "id", "example", "--backup", "backup"],
+    ["init", "--initialize-issuer"],
+  ]) {
+    assert.throws(
+      () => main([...args, "--dir", "unused"], noDocker),
+      /UNEXPECTED_COMMAND_OPTION/u,
+    );
+  }
+  assert.throws(
+    () =>
+      main(
+        ["init", "--dir", "unused", "--project", "first", "--project=second"],
+        noDocker,
+      ),
+    /DUPLICATE_INSTALLATION_OPTION/u,
+  );
+});
+
+function emptyEngine(): Run {
+  return ([command]) => {
+    switch (command) {
+      case "context":
+        return JSON.stringify([
+          {
+            Name: "default",
+            Endpoints: { docker: { Host: "unix:///fixture" } },
+          },
+        ]);
+      case "version":
+        return JSON.stringify({ Os: "linux", Version: "28.0" });
+      case "compose":
+        return "2.30.0";
+      case "ps":
+      case "network":
+      case "volume":
+        return "";
+      default:
+        assert.fail("Unexpected Docker operation");
+    }
+  };
+}
+
+test("explicit targets must match the settings and the pending installation before Docker", () => {
+  const scratch = mkdtempSync(join(tmpdir(), "nolia-target-"));
+  try {
+    const directory = join(scratch, "installation");
+    privateDirectory(directory);
+    const input = join(directory, "input.json");
+    const settings = newSettings("fixture", "default");
+    atomicJson(input, settings);
+    const options = ["--dir", directory, "--settings", input];
+    for (const key of ["project", "context"]) {
+      assert.throws(
+        () => main(["init", ...options, "--" + key, "other"], noDocker),
+        /INSTALLATION_TARGET_CONFLICT/u,
+      );
+    }
+    const saved = persistInstallation(directory, settings, newSecrets());
+    for (const key of ["project", "context"]) {
+      atomicJson(input, { ...settings, [key]: "other" });
+      assert.throws(
+        () => main(["init", ...options], noDocker),
+        /INITIALIZATION_IDENTITY_CONFLICT/u,
+      );
+      assert.throws(
+        () => main(["reconfigure", ...options], noDocker),
+        /INSTALLATION_TARGET_CONFLICT/u,
+      );
+    }
+    assert.deepEqual(loadInstallation(directory), saved);
+  } finally {
+    rmSync(scratch, { recursive: true, force: true });
+  }
+});
+
+test("pending init accepts equivalent or omitted secrets without replacing the saved authority", () => {
+  const scratch = mkdtempSync(join(tmpdir(), "nolia-retry-"));
+  try {
+    const directory = join(scratch, "installation");
+    privateDirectory(directory);
+    const settings = join(directory, "input.json");
+    const input = join(directory, "supplied.json");
+    const secrets = newSecrets();
+    atomicJson(settings, newSettings("fixture", "default"));
+    atomicJson(input, secrets);
+    const init = [
+      "init",
+      "--dir",
+      directory,
+      "--settings",
+      settings,
+      "--context",
+      "default",
+      "--project",
+      "fixture",
+    ];
+    const supplied = [...init, "--secrets", input];
+    main(supplied, emptyEngine);
+    const saved = loadInstallation(directory);
+    assert.deepEqual(saved.secrets, secrets);
+    atomicJson(input, Object.fromEntries(Object.entries(secrets).toReversed()));
+    main(supplied, emptyEngine);
+    main(init, emptyEngine);
+    atomicJson(input, newSecrets());
+    assert.throws(() => main(supplied, noDocker), {
+      message: "INITIALIZATION_SECRETS_CONFLICT",
+    });
+    assert.deepEqual(loadInstallation(directory), saved);
+  } finally {
+    rmSync(scratch, { recursive: true, force: true });
+  }
+});
 
 test("Compose accepts only validated project names as the project operand", () => {
   const settings = newSettings("local_1-dev", "default");
