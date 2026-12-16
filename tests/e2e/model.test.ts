@@ -154,6 +154,16 @@ const changes: Record<string, (m: ReturnType<typeof effective>) => void> = {
   "persistent volume": (m) => Object.assign(m, { volumes: { old: {} } }),
   "published port": (m) => Object.assign(m.services.redis, { ports: [{}] }),
   "bind mount": (m) => Object.assign(m.services.api, { volumes: [{}] }),
+  "empty entrypoint string": (m) =>
+    Object.assign(m.services.api, { entrypoint: "" }),
+  "empty entrypoint list": (m) =>
+    Object.assign(m.services.web, { entrypoint: [] }),
+  "entrypoint string override": (m) =>
+    Object.assign(m.services.migrate, { entrypoint: "custom" }),
+  "entrypoint list override": (m) =>
+    Object.assign(m.services.redis, { entrypoint: ["custom"] }),
+  "unrelated null field": (m) =>
+    Object.assign(m.services.worker, { entrypoint: null, ports: null }),
   "external network": (m) => {
     m.networks.default.internal = false;
   },
@@ -197,6 +207,13 @@ const changes: Record<string, (m: ReturnType<typeof effective>) => void> = {
 };
 test("synthetic merged fixture model accepts the isolated control", () =>
   verifyModel(effective(), env, root));
+test("merged model accepts null entrypoints on all services", () => {
+  const model = effective();
+  for (const service of Object.values(model.services)) {
+    Object.assign(service, { entrypoint: null });
+  }
+  verifyModel(model, env, root);
+});
 for (const [name, mutate] of Object.entries(changes)) {
   test("merged model rejects " + name, () => {
     const model = effective();

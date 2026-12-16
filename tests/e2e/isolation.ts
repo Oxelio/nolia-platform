@@ -32,6 +32,7 @@ interface Service {
   logging: { driver: string };
   restart: string;
   read_only?: boolean;
+  entrypoint?: string | string[] | null;
   command?: string[];
   depends_on?: Record<string, { condition: string }>;
 }
@@ -113,6 +114,8 @@ export function verifyModel(
         s.logging.driver === "none" &&
         s.restart === "no",
     );
+    // Compose may emit null for the image default. Empty strings and lists clear it.
+    check(!Object.hasOwn(s, "entrypoint") || s.entrypoint === null);
     for (const forbidden of [
       "ports",
       "volumes",
@@ -125,7 +128,6 @@ export function verifyModel(
       "configs",
       "extra_hosts",
       "container_name",
-      "entrypoint",
       "env_file",
       "pid",
       "ipc",
