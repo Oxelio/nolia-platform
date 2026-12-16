@@ -8,3 +8,10 @@ coverage
 .npmrc
 release-output
 release-plan.json
+
+# Browser E2E diagnostics, disposable credentials and interactive state
+/tests/e2e/.private/
+/tests/e2e/test-results/
+/tests/e2e/playwright-report/
+/tests/e2e/playwright/.auth/
+/tests/e2e/.runner-*/

@@ -1,0 +1,127 @@
+import { spawn } from "node:child_process";
+import { mkdtempSync, readFileSync, rmSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { fileURLToPath } from "node:url";
+
+const cli = fileURLToPath(import.meta.resolve("@playwright/test/cli"));
+const directory = import.meta.dirname;
+export const modes = ["headless", "headed", "ui", "codegen", "matrix"] as const;
+export type Mode = (typeof modes)[number];
+
+export function argumentsFor(mode: Mode, origin: string) {
+  if (mode === "codegen") {
+    return ["codegen", origin];
+  }
+  const args = ["test", "--config=playwright.config.ts"];
+  if (mode !== "matrix") {
+    args.push("--project=chromium");
+  }
+  if (mode === "headed") {
+    args.push("--headed");
+  }
+  if (mode === "ui") {
+    args.push("--ui");
+  }
+  return args;
+}
+
+const row =
+  /^(?:chromium|firefox|webkit) E2E-(?:0[1-9]|1[0-5]) (?:passed|failed|skipped|missing|flaky|timedOut|interrupted) \d+ms retries=\d+$/u;
+const totals =
+  /^suite (?:passed|failed|timedout|interrupted) cases=\d+ missing=\d+ skipped=\d+ duration=\d+ms$/u;
+
+export function readSummary(path: string) {
+  const lines = readFileSync(path, "utf8").trimEnd().split("\n");
+  const last = lines.pop();
+  if (!last || !totals.test(last) || !lines.every((line) => row.test(line))) {
+    throw new Error("Invalid E2E summary");
+  }
+  return [...lines, last].join("\n") + "\n";
+}
+
+function browserEnvironment() {
+  const env: NodeJS.ProcessEnv = {};
+  for (const name of [
+    "PATH",
+    "HOME",
+    "USERPROFILE",
+    "SystemRoot",
+    "TEMP",
+    "TMP",
+    "TMPDIR",
+    "LOCALAPPDATA",
+    "DISPLAY",
+    "XAUTHORITY",
+    "WAYLAND_DISPLAY",
+    "XDG_RUNTIME_DIR",
+    "PLAYWRIGHT_BROWSERS_PATH",
+    "CI",
+  ]) {
+    const value = process.env[name];
+    if (value) {
+      env[name] = value;
+    }
+  }
+  return env;
+}
+
+export async function runSuite(
+  mode: Mode,
+  suite: string,
+  origin: string,
+  signal?: AbortSignal,
+) {
+  const url = new URL(origin);
+  if (
+    url.origin !== origin ||
+    url.protocol !== "https:" ||
+    !["localhost", "127.0.0.1"].includes(url.hostname) ||
+    !url.port
+  ) {
+    throw new Error("Expected an isolated HTTPS loopback origin");
+  }
+  const dir = mkdtempSync(join(tmpdir(), "nolia-e2e-"));
+  try {
+    const args = argumentsFor(mode, origin);
+    const interactive = mode === "ui" || mode === "codegen";
+    const code = await new Promise<number | null>((resolve, reject) => {
+      const child = spawn(process.execPath, [cli, ...args], {
+        cwd: directory,
+        stdio: "ignore",
+        timeout: 16 * 60_000,
+        signal,
+        env: {
+          ...browserEnvironment(),
+          E2E_PRIVATE_DIR: dir,
+          E2E_SUITE: suite,
+          E2E_ORIGIN: origin,
+          E2E_MATRIX: mode === "matrix" ? "1" : "0",
+        },
+      });
+      let failed = false;
+      child.once("error", () => {
+        failed = true;
+      });
+      child.once("close", (status) =>
+        failed
+          ? reject(new Error("E2E interrupted or failed to start"))
+          : resolve(status),
+      );
+    });
+    // Interactive tools are never acceptance evidence.
+    if (interactive) {
+      return {
+        exitCode: code ?? 1,
+        summary: "interactive session (not evidence)\n",
+      };
+    }
+    const summary = readSummary(join(dir, "summary.txt"));
+    return {
+      exitCode: code === 0 && summary.includes("suite passed ") ? 0 : 1,
+      summary,
+    };
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+}

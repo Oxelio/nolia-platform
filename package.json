@@ -30,7 +30,14 @@
     "ci:test": "node scripts/run-workspace-tests.ts",
     "ci:test:integration": "node scripts/run-integration-tests.ts",
     "ci:test:oauth-runtime": "node --test scripts/run-oauth-runtime-smoke.test.ts",
-    "ci:test:tooling": "node -e \"const fs=require('node:fs');fs.mkdirSync('coverage/scripts', { recursive: true });fs.rmSync('coverage/scripts/lcov.info', { force: true })\" && node --test --experimental-test-coverage --test-coverage-include=scripts/*.ts --test-coverage-exclude=scripts/*.test.ts --test-reporter=spec --test-reporter-destination=stdout --test-reporter=lcov --test-reporter-destination=coverage/scripts/lcov.info scripts/run-workspace-tests.test.ts scripts/merge-coverage.test.ts scripts/check-markdown-links.test.ts scripts/quality-gate.test.ts scripts/run-o2-mailpit-test.test.ts"
+    "ci:test:tooling": "node -e \"const fs=require('node:fs');fs.mkdirSync('coverage/scripts', { recursive: true });fs.rmSync('coverage/scripts/lcov.info', { force: true })\" && node --test --experimental-test-coverage --test-coverage-include=scripts/*.ts --test-coverage-exclude=scripts/*.test.ts --test-reporter=spec --test-reporter-destination=stdout --test-reporter=lcov --test-reporter-destination=coverage/scripts/lcov.info scripts/run-workspace-tests.test.ts scripts/merge-coverage.test.ts scripts/check-markdown-links.test.ts scripts/quality-gate.test.ts scripts/run-o2-mailpit-test.test.ts",
+    "test:e2e": "node tests/e2e/run.ts headless",
+    "test:e2e:headed": "node tests/e2e/run.ts headed",
+    "test:e2e:ui": "node tests/e2e/run.ts ui",
+    "test:e2e:codegen": "node tests/e2e/run.ts codegen",
+    "test:e2e:report": "node tests/e2e/run.ts report",
+    "test:e2e:matrix": "node tests/e2e/run.ts matrix",
+    "test:e2e:runner": "pnpm --filter @architecture/browser-e2e test:runner"
   },
   "lint-staged": {
     "**/*.{js,mjs,cjs,ts,tsx}": [

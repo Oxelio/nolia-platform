@@ -31,3 +31,6 @@ pnpm-debug.log*
 **/*.key
 **/*.crt
 **/*.p12
+
+# Never stage the test harness, its dependencies or browser state.
+tests/e2e
