@@ -303,7 +303,10 @@ test("first creations serialize across databases and recheck shared storage", ()
   let volume = "";
   const run: Run = (args) => {
     if (args[0] === "create") {
-      const name = args[args.indexOf("--name") + 1];
+      const nameIndex = args.indexOf("--name");
+      assert.ok(nameIndex >= 0);
+      const name = args[nameIndex + 1];
+      assert.ok(name);
       if (owners.has(name)) {
         throw new Error("busy");
       }
