@@ -235,7 +235,7 @@ function stopAffected(run: Run, current: ReturnType<typeof containers>): void {
       ),
   );
   if (affected.length) {
-    run(["stop", "--time", "75", ...affected.map((c) => c.Id)]);
+    run(["stop", ...affected.map((c) => c.Id)]);
   }
 }
 export function prepareAndStart(

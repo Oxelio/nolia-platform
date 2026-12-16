@@ -115,6 +115,7 @@ test("canonical origins, dependency endpoints and narrow secret distribution", (
     assert.equal(env["api"]["WEB_ORIGIN"], origin(settings));
     assert.equal(env["api"]["DATABASE_HOST"], "postgres");
     assert.equal(native["api"]["DATABASE_HOST"], "127.0.0.1");
+    assert.equal(native["api"]["NOLIA_LOCAL_SWAGGER"], "false");
     assert.equal(
       native["api"]["SECURITY_ENCRYPTION_KEY"],
       env["api"]["SECURITY_ENCRYPTION_KEY"],

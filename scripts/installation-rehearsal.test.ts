@@ -317,9 +317,16 @@ test(
       );
       const inspector = await fetch("http://127.0.0.1:9229/json/list");
       assert.equal(inspector.status, 200);
-      const targets = (await inspector.json()) as { url?: string }[];
+      const targets = (await inspector.json()) as {
+        url?: string;
+        webSocketDebuggerUrl?: string;
+      }[];
       assert.equal(
-        targets.some(({ url }) => url?.endsWith("/apps/api/dist/main.mjs")),
+        targets.some(
+          ({ url, webSocketDebuggerUrl }) =>
+            url?.replaceAll("\\", "/").endsWith("/apps/api/dist/main.mjs") &&
+            webSocketDebuggerUrl?.startsWith("ws://127.0.0.1:9229/"),
+        ),
         true,
       );
       assert.equal(

@@ -522,7 +522,7 @@ export function projectEnvironment(
     SMTP_DELETION_CANCELLATION_URL: webOrigin + "/cancel-deletion",
     NODE_ENV: native ? "development" : "production",
     COOKIE_SECURE: native ? "false" : "true",
-    NOLIA_LOCAL_SWAGGER: String(settings.mode === "local"),
+    NOLIA_LOCAL_SWAGGER: String(!native && settings.mode === "local"),
   };
   const oauth: Environment = {
     ...db("OAUTH_DATABASE_", "oauth"),
