@@ -72,6 +72,7 @@ test(
     const account = await verifiedAccount(first);
     await signIn(first, { ...account, password: password() }, 401);
     await signIn(first, account);
+    const target = await ownSession(first);
     const second = await actor();
     await signIn(second, account);
     const revoke = button(second, "Revoke");
@@ -96,8 +97,24 @@ test(
         await dialog.dismiss();
       }
     });
-    await action.click();
-    await expect(revoke).toHaveCount(1);
+    // The pending button is renamed before the server has revoked anything.
+    const endpoint = new URL("/v1/iam/me/sessions/" + target, second.url());
+    const [revocation] = await Promise.all([
+      second.waitForResponse(
+        (reply) =>
+          reply.request().method() === "DELETE" &&
+          reply.url() === endpoint.href,
+      ),
+      action.click(),
+    ]);
+    expect(revocation.status()).toBe(204);
+    await expect(
+      second.getByText("The session was revoked.", { exact: true }),
+    ).toBeVisible();
+    await expect(second.getByText(/Last activity:/u)).toHaveCount(1);
+    await expect(
+      second.getByText("Current session", { exact: true }),
+    ).toBeVisible();
     await protectedAccess(first);
     await protectedAccess(second, account);
     await signOut(second);
@@ -125,9 +142,37 @@ async function ownSession(page: Page) {
   return session;
 }
 
-// Effective GET /me/sessions: each account sees only its own active session.
+// NotificationsPage defaults an unconfigured channel to enabled. Check a
+// fresh server read as well as the UI: an optimistic checkbox is not evidence.
+async function emailPreference(page: Page, enabled: boolean) {
+  const endpoint = new URL("/v1/notifications/preferences", page.url());
+  const [reply] = await Promise.all([
+    page.waitForResponse(
+      (response) =>
+        response.request().method() === "GET" &&
+        response.url() === endpoint.href,
+    ),
+    page.goto("/notifications"),
+  ]);
+  expect(reply.status()).toBe(200);
+  const body = await reply.json().catch(() => null);
+  check(Array.isArray(body?.data));
+  const rows = body.data.filter(
+    (row: { channel: string }) => row.channel === "email",
+  );
+  expect(
+    rows.length === 0
+      ? enabled
+      : rows.length === 1 && rows[0].enabled === enabled,
+  ).toBe(true);
+  const email = page.getByRole("checkbox", { name: "Email", exact: true });
+  await expect(email).toBeChecked({ checked: enabled });
+  return email;
+}
+
+// Effective session lists and notification preferences are scoped to each account.
 test(
-  "keep two account session lists independent",
+  "keep two account session lists and preferences independent",
   { tag: "@E2E-15" },
   async ({ actor }) => {
     const a = await actor();
@@ -138,6 +183,21 @@ test(
     await signIn(b, second);
     const session = await ownSession(a);
     expect(session !== (await ownSession(b))).toBe(true);
+    const email = await emailPreference(a, true);
+    await emailPreference(b, true);
+    const endpoint = new URL("/v1/notifications/preferences/email", a.url());
+    const [update] = await Promise.all([
+      a.waitForResponse(
+        (reply) =>
+          reply.request().method() === "PUT" && reply.url() === endpoint.href,
+      ),
+      email.click(),
+    ]);
+    expect(update.status()).toBe(204);
+    await expect(email).not.toBeChecked();
+    await emailPreference(a, false);
+    await emailPreference(b, true);
+    await b.goto("/profile");
     await signOut(b);
     await protectedAccess(a, first);
     expect((await ownSession(a)) === session).toBe(true);

@@ -72,11 +72,15 @@ definitions. The following references identify test oracles, not new policy:
 - 04–08 and 15: effective SignInPage, ProfilePage and IAM sign-in, sign-out,
   current-user and session routes. Check each actor's own session list and
   continued access independently; do not infer server denial from navigation.
+  For 08, wait for the targeted session deletion and profile confirmation.
+  For 15, change one account’s email preference via NotificationsPage and
+  check fresh preference responses and checkbox states for both accounts.
 - 09–11: [MFA](../../docs/specifications/SF-MFA-001.md), enrollment, other
   session invalidation, second-factor challenge and single-use backup code.
   The authenticator waits for a new time step within the scenario budget.
 - 12–14: [account recovery](../../docs/specifications/SF-ACCOUNT-RECOVERY-001.md),
-  equivalent public feedback, reset, invalidation of two active sessions and
+  the same generic 202 JSON envelope and UI feedback for both request cases,
+  reset, invalidation of two active sessions and
   rejection of consumed links. The recovery token uses a query, not a fragment.
 
 Only a completed product run demonstrates the exercised behavior. Discovery,

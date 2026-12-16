@@ -1,3 +1,5 @@
+import { isDeepStrictEqual } from "node:util";
+
 import { expect, type Page } from "@playwright/test";
 
 import { newMailbox } from "#fixture/mailbox";
@@ -15,7 +17,20 @@ import {
 async function requestInstructions(page: Page, email: string) {
   await page.goto("/recovery");
   await page.getByLabel("Email address").fill(email);
-  await submit(page, "Send instructions", "recovery", 202);
+  const response = await submit(page, "Send instructions", "recovery", 202);
+  // Both cases must match the same public contract, with no extra fields.
+  // Never send the actual payload or a JSON parse error to an assertion.
+  const generic = await response.json().then(
+    (body: unknown) =>
+      isDeepStrictEqual(body, {
+        data: {
+          message:
+            "If the account is eligible, recovery instructions will be sent.",
+        },
+      }),
+    () => false,
+  );
+  expect(generic).toBe(true);
   await expect(
     page.getByText("If the account is eligible, instructions have been sent."),
   ).toBeVisible();

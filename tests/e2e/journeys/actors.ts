@@ -61,6 +61,7 @@ export async function submit(
     button(page, action).click(),
   ]);
   expect(response.status()).toBe(status);
+  return response;
 }
 
 // Never return profile details, secrets or cookies in an assertion failure.
@@ -96,10 +97,15 @@ export async function register(page: Page) {
   const account = { email: newMailbox(), password: password() };
   await page.goto("/signup");
   await enterEmail(page, account.email);
-  await page.getByLabel(/^Password\b(?! confirmation)/u).fill(account.password);
-  await page
-    .getByLabel("Password confirmation", { exact: true })
-    .fill(account.password);
+  // SignUpPage nests the changing policy hint inside the password label.
+  const primary = page.locator('input[name="password"]');
+  const confirmation = page.getByLabel("Password confirmation", {
+    exact: true,
+  });
+  await expect(primary).toHaveAttribute("autocomplete", "new-password");
+  await expect(confirmation).toHaveAttribute("name", "passwordConfirmation");
+  await primary.fill(account.password);
+  await confirmation.fill(account.password);
   await submit(page, "Create account", "signup", 201);
   return account;
 }
