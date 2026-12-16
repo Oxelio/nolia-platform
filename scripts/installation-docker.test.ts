@@ -90,6 +90,7 @@ test("preparation credential checks use stdin, reject trust authentication and p
     calls.push(args);
     assert.equal(args.includes(current.secrets.passwords.owner), false);
     assert.equal(args[0], "exec");
+    assert.match(args[5] ?? "", /-h postgres /u);
     const user = args.at(-3);
     const sql = args.at(-1);
     if (sql?.includes("pg_roles")) {

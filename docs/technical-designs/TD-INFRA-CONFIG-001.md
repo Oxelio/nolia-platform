@@ -52,18 +52,18 @@ Stage complete projections privately and atomically publish a coherent
 generation; serialize concurrent mutating commands per installation. A crash
 must be recoverable without regenerating keys or mixing generations.
 
-| Input family / owner | Projection and constraints |
-| --- | --- |
-| Operator: execution mode, local HTTPS port, approved private hostname | One canonical origin; Web, API, OAuth and enabled resource consumers. Use HTTPS localhost and omit :443; private hostname implies HTTPS 443 and no published Web port. No independent origin override. |
-| Operator: dependency host ports, project identity | Compose loopback bindings; native PostgreSQL, Redis and Mailpit endpoints use the same host ports. Compose runtime endpoints use service DNS and container ports. |
-| Composition: fixed IPAM, listeners and peer identities | Retain Compose networks, exact trusted Web addresses, isolated exchange bridge, private listeners and fixed authenticated peer mapping. If operator needs subnet/address overrides, validate jointly and derive corresponding JSON. No widened trust or host publication. |
-| Operator: enabled issuer/MCP and Worker providers | Default issuer and MCP disabled. Issuer-only retained; MCP requires issuer and matching resource in API/OAuth/Gateway, issuer in Protocol. Preserve explicit Worker channel selection, required webhook settings and SMTP behavior. |
-| Persistent database identity | Keep database/role names and five independent credentials (owner plus four restricted runtime logins). Owner and four credentials only in preparation; owner in PostgreSQL; each runtime only its own login. Protocol and Web have no DB identity. |
-| Persistent API encryption | API alone receives the same encryption key in either execution path. Preserve existing ciphertext. |
-| Persistent issuer identity | OAuth alone receives private artifact, binding, cookie and ES256 signing key rings; OAuth and Gateway receive access-token ring. API gets issuer/resource declarations only. Use existing key formats and independence checks. |
-| Workload trust | Separate read-only directories per Gateway and Protocol, distinct leaf/key, correct identity SAN and valid common workload CA. Caddy CA and workload CA remain separate; no CA signing key in workloads. |
-| Connector token | Connector only, use existing token-file secret delivery and dedicated network. No token in arguments/logs or ordinary runtime projection. |
-| Synthetic test fixture inputs | Retain independent disposable projects and values. Never import installation secrets. |
+| Input family / owner                                                  | Projection and constraints                                                                                                                                                                                                                                                |
+| --------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Operator: execution mode, local HTTPS port, approved private hostname | One canonical origin; Web, API, OAuth and enabled resource consumers. Use HTTPS localhost and omit :443; private hostname implies HTTPS 443 and no published Web port. No independent origin override.                                                                    |
+| Operator: dependency host ports, project identity                     | Compose loopback bindings; native PostgreSQL, Redis and Mailpit endpoints use the same host ports. Compose runtime endpoints use service DNS and container ports.                                                                                                         |
+| Composition: fixed IPAM, listeners and peer identities                | Retain Compose networks, exact trusted Web addresses, isolated exchange bridge, private listeners and fixed authenticated peer mapping. If operator needs subnet/address overrides, validate jointly and derive corresponding JSON. No widened trust or host publication. |
+| Operator: enabled issuer/MCP and Worker providers                     | Default issuer and MCP disabled. Issuer-only retained; MCP requires issuer and matching resource in API/OAuth/Gateway, issuer in Protocol. Preserve explicit Worker channel selection, required webhook settings and SMTP behavior.                                       |
+| Persistent database identity                                          | Keep database/role names and five independent credentials (owner plus four restricted runtime logins). Owner and four credentials only in preparation; owner in PostgreSQL; each runtime only its own login. Protocol and Web have no DB identity.                        |
+| Persistent API encryption                                             | API alone receives the same encryption key in either execution path. Preserve existing ciphertext.                                                                                                                                                                        |
+| Persistent issuer identity                                            | OAuth alone receives private artifact, binding, cookie and ES256 signing key rings; OAuth and Gateway receive access-token ring. API gets issuer/resource declarations only. Use existing key formats and independence checks.                                            |
+| Workload trust                                                        | Separate read-only directories per Gateway and Protocol, distinct leaf/key, correct identity SAN and valid common workload CA. Caddy CA and workload CA remain separate; no CA signing key in workloads.                                                                  |
+| Connector token                                                       | Connector only, use existing token-file secret delivery and dedicated network. No token in arguments/logs or ordinary runtime projection.                                                                                                                                 |
+| Synthetic test fixture inputs                                         | Retain independent disposable projects and values. Never import installation secrets.                                                                                                                                                                                     |
 
 Operator precedence: explicit permitted settings changes are validated against
 persisted settings and identity, then persisted; defaults apply only to new
@@ -93,25 +93,26 @@ administrators can inspect container environments; this is a trusted local
 operator boundary, not a secret manager.
 
 Preflight capabilities: Node as pinned in the repository; Docker Compose
->= 2.30 for raw env files, Linux containers/Engine >= 28 for isolated bridge
-mode and loopback publication constraints. Use actual candidate capability
-checks and fail if required features are unavailable. See
-[Compose interpolation](https://docs.docker.com/reference/compose-file/interpolation/),
-[service env files](https://docs.docker.com/compose/how-tos/environment-variables/set-environment-variables/),
-[Engine 28 release notes](https://docs.docker.com/engine/release-notes/28/).
-Protect directories/files with owner-only POSIX permissions or verified
-restricted Windows ACLs, reject unsafe links/paths and avoid exposing values
-in subprocess command lines, stdout, stderr or telemetry.
+
+> = 2.30 for raw env files, Linux containers/Engine >= 28 for isolated bridge
+> mode and loopback publication constraints. Use actual candidate capability
+> checks and fail if required features are unavailable. See
+> [Compose interpolation](https://docs.docker.com/reference/compose-file/interpolation/),
+> [service env files](https://docs.docker.com/compose/how-tos/environment-variables/set-environment-variables/),
+> [Engine 28 release notes](https://docs.docker.com/engine/release-notes/28/).
+> Protect directories/files with owner-only POSIX permissions or verified
+> restricted Windows ACLs, reject unsafe links/paths and avoid exposing values
+> in subprocess command lines, stdout, stderr or telemetry.
 
 ## 3. Supported operating paths
 
-| Path | Contract |
-| --- | --- |
-| Local full stack | Web HTTPS through Caddy, API, OAuth process (issuer disabled by default), Worker, dependencies and successful preparation. |
+| Path                  | Contract                                                                                                                                                                                                                                                                                                                                                                                           |
+| --------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Local full stack      | Web HTTPS through Caddy, API, OAuth process (issuer disabled by default), Worker, dependencies and successful preparation.                                                                                                                                                                                                                                                                         |
 | Dependencies / native | Target PostgreSQL, Redis, Mailpit. Prepare database once using matching source candidate and the separate preparation projection. Stop corresponding container runtime before native launch. Native processes retain local-only debug semantics, not an alternative production ingress. Vite/native browser integration is not a new supported HTTPS route; use full Compose for browser journeys. |
-| Issuer enabled | Explicit enablement and complete stable issuer credentials; no MCP services/resource if disabled. |
-| MCP enabled | Opt-in profile and matching issuer/resource plus valid distinct workload credentials. Native Gateway/Protocol executables remain isolated development/test paths; no new hybrid trust topology. |
-| Private full stack | Existing authorized private overlay, dedicated tunnel network, no host Web publication or Swagger, matching canonical hostname/origin, TLS validation, existing approved token and artifact constraints. MCP may be configured but hosted client/real-account qualification remains separate. |
+| Issuer enabled        | Explicit enablement and complete stable issuer credentials; no MCP services/resource if disabled.                                                                                                                                                                                                                                                                                                  |
+| MCP enabled           | Opt-in profile and matching issuer/resource plus valid distinct workload credentials. Native Gateway/Protocol executables remain isolated development/test paths; no new hybrid trust topology.                                                                                                                                                                                                    |
+| Private full stack    | Existing authorized private overlay, dedicated tunnel network, no host Web publication or Swagger, matching canonical hostname/origin, TLS validation, existing approved token and artifact constraints. MCP may be configured but hosted client/real-account qualification remains separate.                                                                                                      |
 
 The supported tool may expose init, adopt, prepare/diagnose and up operations;
 exact syntax and ergonomic aliases are local choices. Repeated up uses the
@@ -217,13 +218,13 @@ files and isolated fixtures (IAM, manual OAuth, O2 Mailpit); only adjust
 affected consumers. Use existing scripts, Node tests and repository
 [testing policy](../development/testing.md), not a new validation framework.
 
-| Boundary | Required candidate evidence |
-| --- | --- |
-| Resolver/projections | Table-driven defaults, custom/443 port, private origin, native vs container endpoints, disabled/issuer/MCP combinations, malformed/conflicting inputs, shell/env precedence including Windows case, exact JSON and special-character serialization, required inputs and safe redacted failures. |
-| Persistent identity | Fresh explicit initialization, repeat and interrupted initialization, missing/partial secrets, existing resources with no manifest, wrong project/context/volume/credential, interrupted projection; no writes or role reconciliation on failed preflight. Compare populated disposable adoption, unchanged credentials and MFA decryptability, issuer/key/resource and CA preservation, restart and non-destructive stop. |
-| Composition | Actual merged config for supported modes, no unexpected ports or networks, service-specific secret inventory (redacted), disabled workloads absent/stopped, preparation failure blocks dependent startup, one coherent candidate and isolated fixtures. |
-| Runtime | Disposable full-stack HTTPS and native debug path with custom ports; retained OAuth/MCP smoke with authenticated workload pair, restricted role and network isolation; synthetic private overlay with normal TLS and no live connector/token. Use existing ingress tests and smoke evidence where applicable. |
-| Operations/security | Windows/Linux tooling and protected-file behavior, command failure/timeout, no secrets in output or artifacts, migration/update rehearsal on populated disposable state, documented direct Compose routine operations. Review security, migration, compatibility and operational risks independently. |
+| Boundary             | Required candidate evidence                                                                                                                                                                                                                                                                                                                                                                                                |
+| -------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Resolver/projections | Table-driven defaults, custom/443 port, private origin, native vs container endpoints, disabled/issuer/MCP combinations, malformed/conflicting inputs, shell/env precedence including Windows case, exact JSON and special-character serialization, required inputs and safe redacted failures.                                                                                                                            |
+| Persistent identity  | Fresh explicit initialization, repeat and interrupted initialization, missing/partial secrets, existing resources with no manifest, wrong project/context/volume/credential, interrupted projection; no writes or role reconciliation on failed preflight. Compare populated disposable adoption, unchanged credentials and MFA decryptability, issuer/key/resource and CA preservation, restart and non-destructive stop. |
+| Composition          | Actual merged config for supported modes, no unexpected ports or networks, service-specific secret inventory (redacted), disabled workloads absent/stopped, preparation failure blocks dependent startup, one coherent candidate and isolated fixtures.                                                                                                                                                                    |
+| Runtime              | Disposable full-stack HTTPS and native debug path with custom ports; retained OAuth/MCP smoke with authenticated workload pair, restricted role and network isolation; synthetic private overlay with normal TLS and no live connector/token. Use existing ingress tests and smoke evidence where applicable.                                                                                                              |
+| Operations/security  | Windows/Linux tooling and protected-file behavior, command failure/timeout, no secrets in output or artifacts, migration/update rehearsal on populated disposable state, documented direct Compose routine operations. Review security, migration, compatibility and operational risks independently.                                                                                                                      |
 
 Keep evidence bound to the exact candidate. Allocate runtime and migration
 rehearsal to implementation/validation, not a duplicate preliminary spike.

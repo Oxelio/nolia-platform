@@ -400,6 +400,7 @@ function authenticate(
   password: string,
   sql = "select 1",
 ): string {
+  // Use the Compose service address: the official image trusts loopback by default.
   // The password travels over stdin, never Docker's argv or diagnostic output.
   return run(
     [
@@ -408,7 +409,7 @@ function authenticate(
       id,
       "sh",
       "-c",
-      'IFS= read -r PGPASSWORD; export PGPASSWORD; exec psql -X -w -v ON_ERROR_STOP=1 -At -h 127.0.0.1 -U "$1" -d "$2" -c "$3"',
+      'IFS= read -r PGPASSWORD; export PGPASSWORD; exec psql -X -w -v ON_ERROR_STOP=1 -At -h postgres -U "$1" -d "$2" -c "$3"',
       "credential-check",
       settings.users[login],
       settings.database,
