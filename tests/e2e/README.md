@@ -52,6 +52,36 @@ Use `newMailbox()` per account and `waitForMail(address, subject)` from
 memory; never log, attach or persist returned text. Use fresh browser contexts
 and assert the origin and route before following any synthetic link.
 
+## Critical journeys
+
+`pnpm test:e2e` builds one fresh fixture. Run it again for an independent
+rehearsal. The runner projects disposable, restricted service files using
+the installation contract under the private run directory, checks the
+effective model, and removes these files before launching the browser.
+No persistent installation or credentials are loaded. The scenarios use
+separate contexts, synthetic mailboxes and the public English UI. They
+observe HTTPS responses and make fresh same-origin requests for protected
+access. Never paste recovery URLs, session identifiers or enrollment data
+into reports. Keep only the runner's evidence-group summary.
+
+See [TD-E2E-001 §5](../../docs/technical-designs/TD-E2E-001.md) for the group
+definitions. The following references identify test oracles, not new policy:
+
+- 01–03: [email verification](../../docs/specifications/SF-EMAIL-VERIFICATION-001.md),
+  registration, inert fragment, intentional confirmation and single use.
+- 04–08 and 15: effective SignInPage, ProfilePage and IAM sign-in, sign-out,
+  current-user and session routes. Check each actor's own session list and
+  continued access independently; do not infer server denial from navigation.
+- 09–11: [MFA](../../docs/specifications/SF-MFA-001.md), enrollment, other
+  session invalidation, second-factor challenge and single-use backup code.
+  The authenticator waits for a new time step within the scenario budget.
+- 12–14: [account recovery](../../docs/specifications/SF-ACCOUNT-RECOVERY-001.md),
+  equivalent public feedback, reset, invalidation of two active sessions and
+  rejection of consumed links. The recovery token uses a query, not a fragment.
+
+Only a completed product run demonstrates the exercised behavior. Discovery,
+runner tests, the HTTPS probe and interruption checks are not journey evidence.
+
 ## Interruption and recovery
 
 Build and service setup share a ten-minute budget. The outer deadline is
