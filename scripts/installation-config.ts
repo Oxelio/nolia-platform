@@ -495,6 +495,21 @@ export function equivalentJson(left: unknown, right: unknown): boolean {
   );
 }
 
+function mailEndpoint(
+  settings: Settings,
+  owner: "api" | "worker",
+  native: boolean,
+) {
+  const mail = settings.mail[owner];
+  return native && mail.host === "mailpit"
+    ? { host: "127.0.0.1", port: settings.ports.smtp }
+    : mail;
+}
+function databaseEndpoint(settings: Settings, native: boolean) {
+  return native
+    ? { host: "127.0.0.1", port: String(settings.ports.postgres) }
+    : { host: "postgres", port: "5432" };
+}
 // Installation tooling has no runtime authority. Each process still validates its own contract.
 export function projectEnvironment(
   settings: Settings,
@@ -504,8 +519,9 @@ export function projectEnvironment(
   validateSettings(settings);
   validateSecrets(secrets, settings);
   const webOrigin = origin(settings);
-  const host = native ? "127.0.0.1" : "postgres";
-  const port = String(native ? settings.ports.postgres : 5432);
+  const { host, port } = databaseEndpoint(settings, native);
+  const apiMail = mailEndpoint(settings, "api", native);
+  const workerMail = mailEndpoint(settings, "worker", native);
   const db = (prefix: string, login: LoginName) =>
     Object.fromEntries(
       Object.entries({
@@ -521,15 +537,8 @@ export function projectEnvironment(
     REDIS_PORT: String(native ? settings.ports.redis : 6379),
   };
   const smtp = {
-    SMTP_HOST:
-      native && settings.mail.api.host === "mailpit"
-        ? "127.0.0.1"
-        : settings.mail.api.host,
-    SMTP_PORT: String(
-      native && settings.mail.api.host === "mailpit"
-        ? settings.ports.smtp
-        : settings.mail.api.port,
-    ),
+    SMTP_HOST: apiMail.host,
+    SMTP_PORT: String(apiMail.port),
     SMTP_USERNAME: secrets.smtp.username,
     SMTP_PASSWORD: secrets.smtp.password,
     SMTP_FROM_ADDRESS: secrets.smtp.from,
@@ -569,15 +578,8 @@ export function projectEnvironment(
       Object.entries(smtp).map(([key, value]) => ["WORKER_" + key, value]),
     ),
     WORKER_NOTIFICATION_CHANNELS: settings.channels.join(","),
-    WORKER_SMTP_HOST:
-      native && settings.mail.worker.host === "mailpit"
-        ? "127.0.0.1"
-        : settings.mail.worker.host,
-    WORKER_SMTP_PORT: String(
-      native && settings.mail.worker.host === "mailpit"
-        ? settings.ports.smtp
-        : settings.mail.worker.port,
-    ),
+    WORKER_SMTP_HOST: workerMail.host,
+    WORKER_SMTP_PORT: String(workerMail.port),
     WORKER_SMTP_USERNAME: secrets.workerSmtp.username,
     WORKER_SMTP_PASSWORD: secrets.workerSmtp.password,
     WORKER_SMTP_FROM_ADDRESS: secrets.workerSmtp.from,

@@ -10,15 +10,24 @@ export interface NetworkSettings {
   gatewayPrivateAddress: string;
   protocolAddress: string;
 }
+// Local Compose defaults, not external service endpoints. Operators may
+// replace all three blocks together; validateNetwork checks subnet/peer ownership.
+function composeBlock(octet: number) {
+  const base = `172.31.${octet}.`;
+  return { subnet: base + "0/28", first: base + "2", second: base + "3" };
+}
+const web = composeBlock(252);
+const ingress = composeBlock(254);
+const exchange = composeBlock(253);
 export const defaultNetwork: NetworkSettings = {
-  webSubnet: "172.31.252.0/28",
-  webAddress: "172.31.252.2",
-  ingressSubnet: "172.31.254.0/28",
-  webMcpAddress: "172.31.254.2",
-  gatewayPublicAddress: "172.31.254.3",
-  exchangeSubnet: "172.31.253.0/28",
-  gatewayPrivateAddress: "172.31.253.2",
-  protocolAddress: "172.31.253.3",
+  webSubnet: web.subnet,
+  webAddress: web.first,
+  ingressSubnet: ingress.subnet,
+  webMcpAddress: ingress.first,
+  gatewayPublicAddress: ingress.second,
+  exchangeSubnet: exchange.subnet,
+  gatewayPrivateAddress: exchange.first,
+  protocolAddress: exchange.second,
 };
 export function ipv4Number(value: unknown): number {
   if (typeof value !== "string" || isIP(value) !== 4) {

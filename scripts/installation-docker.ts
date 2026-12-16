@@ -20,6 +20,7 @@ import {
 import { ipv4Number, webDynamicRange } from "./installation-network.ts";
 import type { Installation } from "./installation-state.ts";
 import { privateRead, protection, safePath } from "./installation-state.ts";
+import { installationTool } from "./installation-tools.ts";
 import { workloadIdentity } from "./installation-workload.ts";
 
 export type Run = (args: string[], input?: string) => string;
@@ -27,7 +28,7 @@ export function dockerRunner(settings: Settings): Run {
   const env = cleanEnvironment(process.env);
   return (args, input) => {
     const result = spawnSync(
-      "docker",
+      installationTool("docker"),
       ["--context", settings.context, ...args],
       {
         env,

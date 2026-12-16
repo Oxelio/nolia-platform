@@ -61,6 +61,7 @@ import {
   verifyGeneration,
   withInstallationLock,
 } from "./installation-state.ts";
+import { installationTool } from "./installation-tools.ts";
 
 const repository = fileURLToPath(new URL("../", import.meta.url));
 const runtimeServices = new Set([
@@ -73,7 +74,7 @@ const runtimeServices = new Set([
   "cloudflared",
 ]);
 function sourceCandidate(): string {
-  return execFileSync("git", ["rev-parse", "HEAD"], {
+  return execFileSync(installationTool("git"), ["rev-parse", "HEAD"], {
     cwd: repository,
     encoding: "utf8",
     windowsHide: true,
@@ -81,11 +82,15 @@ function sourceCandidate(): string {
 }
 function cleanCandidate(): void {
   requireCondition(
-    execFileSync("git", ["status", "--porcelain", "--untracked-files=normal"], {
-      cwd: repository,
-      encoding: "utf8",
-      windowsHide: true,
-    }).trim() === "",
+    execFileSync(
+      installationTool("git"),
+      ["status", "--porcelain", "--untracked-files=normal"],
+      {
+        cwd: repository,
+        encoding: "utf8",
+        windowsHide: true,
+      },
+    ).trim() === "",
     "COMMIT_CANDIDATE_BEFORE_MANAGED_BUILD",
   );
 }
@@ -840,8 +845,7 @@ function runStack(
   installation: Installation,
   generation: Generation,
   source: string,
-  command: string,
-  build: boolean,
+  { command, build }: { command: string; build: boolean },
 ): void {
   if (build) {
     console.log("Building all six coordinated source images.");
@@ -999,16 +1003,10 @@ export function main(argv = process.argv.slice(2)): void {
       }
       return;
     }
-    runStack(
-      run,
-      composition,
-      directory,
-      installation,
-      generation,
-      source,
+    runStack(run, composition, directory, installation, generation, source, {
       command,
-      values.build,
-    );
+      build: values.build,
+    });
   });
 }
 if (

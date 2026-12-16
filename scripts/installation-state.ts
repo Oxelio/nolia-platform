@@ -39,6 +39,7 @@ import {
   validateSecrets,
   validateSettings,
 } from "./installation-config.ts";
+import { installationTool } from "./installation-tools.ts";
 
 export interface Identity {
   version: 1;
@@ -75,7 +76,8 @@ function validatePathSpelling(path: string): void {
     requireCondition(part !== "..", "UNSAFE_PARENT_PATH_COMPONENT");
     if (windows && part !== ".") {
       requireCondition(
-        !/[<>:"|?*]|[. ]$/u.test(part) &&
+        !/[<>:"|?*]/u.test(part) &&
+          !/[. ]$/u.test(part) &&
           !/^(?:con|prn|aux|nul|(?:com|lpt)[1-9¹²³])(?:\.|$)/iu.test(part),
         "UNSAFE_PATH_SYNTAX",
       );
@@ -84,6 +86,7 @@ function validatePathSpelling(path: string): void {
 }
 function pathEntry(path: string): ReturnType<typeof lstatSync> | undefined {
   try {
+    requireCondition(isAbsolute(path), "UNSAFE_PATH_ROOT");
     return lstatSync(path);
   } catch (error) {
     if ((error as NodeJS.ErrnoException).code === "ENOENT") {
@@ -95,25 +98,25 @@ function pathEntry(path: string): ReturnType<typeof lstatSync> | undefined {
 export function safePath(path: string): string {
   validatePathSpelling(path);
   const absolute = resolve(path);
-  let cursor = absolute;
-  let canonical: string | undefined;
-  const missing: string[] = [];
-  while (true) {
-    const entry = pathEntry(cursor);
-    if (entry) {
-      requireCondition(!entry.isSymbolicLink(), "UNSAFE_PATH_LINK");
-      canonical ??= realpathSync.native(cursor);
-    } else {
-      missing.unshift(basename(cursor));
-    }
-    const parent = dirname(cursor);
-    if (parent === cursor) {
-      requireCondition(canonical, "UNSAFE_PATH_ROOT");
-      return join(canonical, ...missing);
-    }
-    cursor = parent;
+  const root = parse(absolute).root;
+  requireCondition(pathEntry(root)?.isDirectory(), "UNSAFE_PATH_ROOT");
+  let cursor = root;
+  // Inspect ancestors before touching any child. Keep explicit external roots
+  // supported for installationPath, which applies the repository boundary.
+  for (const component of absolute
+    .slice(root.length)
+    .split(sep)
+    .filter(Boolean)) {
+    const next = join(cursor, component);
+    requireCondition(
+      basename(component) === component && dirname(next) === cursor,
+      "UNSAFE_PATH_SYNTAX",
+    );
+    const entry = pathEntry(next);
+    requireCondition(!entry?.isSymbolicLink(), "UNSAFE_PATH_LINK");
+    cursor = entry ? realpathSync.native(next) : next;
   }
-  return absolute;
+  return cursor;
 }
 const aclScript = `
 $ErrorActionPreference = 'Stop'
@@ -155,14 +158,7 @@ export function protection(path: string, write = false): void {
         ([name]) => name.toUpperCase() !== "PSMODULEPATH",
       ),
     );
-    aclShell ??=
-      spawnSync(
-        "pwsh.exe",
-        ["-NoProfile", "-NonInteractive", "-Command", "exit 0"],
-        { windowsHide: true, stdio: "ignore", timeout: 10_000 },
-      ).status === 0
-        ? "pwsh.exe"
-        : "powershell.exe";
+    aclShell ??= installationTool("powershell");
     const result = spawnSync(
       aclShell,
       ["-NoProfile", "-NonInteractive", "-Command", aclScript],
