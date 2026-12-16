@@ -5,6 +5,11 @@
 **Document type:** Architecture Decision Record
 **Domain:** IAM / Delegated Authorization
 
+For source trees containing Work #256, [ADR-0015](0015-independent-oauth-runtime-and-credential-isolation.md)
+owns issuer placement, credential storage, key custody and local resource
+admission. The provider selection and IAM grant authority established here
+still apply.
+
 ## Context
 
 [Work #215](https://github.com/Oxelio/architecture-web/issues/215) owns

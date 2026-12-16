@@ -18,7 +18,7 @@ canonical project sources through its
 - [Architecture principles](docs/project/architecture-principles.md)
 - [Architecture Web delivery profile](docs/project/delivery-pipeline.md)
 - [Agent instructions](AGENTS.md)
-- Local OpenAPI UI: `http://localhost:3000/docs`
+- [Local HTTPS and OpenAPI UI](docs/development/getting-started.md#start-the-complete-local-stack)
 
 To run the project, see [Getting started](docs/development/getting-started.md).
 

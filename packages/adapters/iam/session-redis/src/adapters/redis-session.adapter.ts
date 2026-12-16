@@ -2,21 +2,18 @@
 
 import type { SessionRepository } from "@architecture/iam/application";
 import {
-  SessionEntity,
+  type SessionEntity,
   SessionIdentifierValueObject,
-  UserIdentifierValueObject,
+  type UserIdentifierValueObject,
 } from "@architecture/iam/domain";
 import type { Redis } from "ioredis";
 
-interface SessionRecord {
-  userId: string;
-  userSessionVersion: number;
-  expiresAt: string;
-  createdAt: string;
-  lastActivityAt: string;
-  client?: SessionEntity["client"];
-  network?: SessionEntity["network"];
-}
+import {
+  parseSessionRecord,
+  RedisSessionReader,
+  sessionKey,
+  type SessionRecord,
+} from "./redis-session-reader.js";
 
 const SAVE_SESSION_SCRIPT = `
 redis.call("ZREMRANGEBYSCORE", KEYS[2], "-inf", ARGV[5])
@@ -53,7 +50,11 @@ return 0
 `;
 
 export class RedisSessionAdapter implements SessionRepository {
-  constructor(private readonly redis: Redis) {}
+  private readonly reader: RedisSessionReader;
+
+  constructor(private readonly redis: Redis) {
+    this.reader = new RedisSessionReader(redis);
+  }
 
   async save(session: SessionEntity): Promise<void> {
     await this.persistAtomically(session, 0);
@@ -94,7 +95,7 @@ export class RedisSessionAdapter implements SessionRepository {
     await this.redis.eval(
       SAVE_SESSION_SCRIPT,
       2,
-      `session:${session.identifier.value}`,
+      sessionKey(session.identifier),
       this.userSessionsKey(session.userId),
       JSON.stringify(record),
       ttl,
@@ -105,48 +106,22 @@ export class RedisSessionAdapter implements SessionRepository {
     );
   }
 
-  async findById(
-    id: SessionIdentifierValueObject,
-  ): Promise<SessionEntity | null> {
-    const data = await this.redis.get(`session:${id.value}`);
-    if (!data) {
-      return null;
-    }
-
-    const parsed = this.parseRecord(data);
-    if (!parsed) {
-      return null;
-    }
-
-    const { record, userId } = parsed;
-    const expiresAt = new Date(record.expiresAt);
-    const createdAt = new Date(record.createdAt);
-    const lastActivityAt = new Date(record.lastActivityAt);
-
-    return SessionEntity.rehydrate({
-      identifier: id,
-      userId,
-      userSessionVersion: record.userSessionVersion,
-      expiresAt,
-      createdAt,
-      lastActivityAt,
-      ...(record.client ? { client: record.client } : {}),
-      ...(record.network ? { network: record.network } : {}),
-    });
+  findById(id: SessionIdentifierValueObject): Promise<SessionEntity | null> {
+    return this.reader.findById(id);
   }
 
   async updateLastActivity(
     id: SessionIdentifierValueObject,
     lastActivityAt: Date,
   ): Promise<void> {
-    const key = `session:${id.value}`;
+    const key = sessionKey(id);
     for (;;) {
       const data = await this.redis.get(key);
       if (!data) {
         return;
       }
 
-      const parsed = this.parseRecord(data);
+      const parsed = parseSessionRecord(data);
       if (!parsed) {
         return;
       }
@@ -178,7 +153,7 @@ export class RedisSessionAdapter implements SessionRepository {
 
   async delete(id: SessionIdentifierValueObject): Promise<void> {
     const session = await this.findById(id);
-    await this.redis.del(`session:${id.value}`);
+    await this.redis.del(sessionKey(id));
     if (session) {
       await this.redis.zrem(this.userSessionsKey(session.userId), id.value);
     }
@@ -221,38 +196,5 @@ export class RedisSessionAdapter implements SessionRepository {
 
   private userSessionsKey(userId: UserIdentifierValueObject): string {
     return `user-sessions:${userId.value}`;
-  }
-
-  private parseRecord(
-    data: string,
-  ): { record: SessionRecord; userId: UserIdentifierValueObject } | null {
-    try {
-      const record = JSON.parse(data) as Partial<SessionRecord>;
-      if (
-        typeof record.userId !== "string" ||
-        typeof record.userSessionVersion !== "number" ||
-        !Number.isSafeInteger(record.userSessionVersion) ||
-        record.userSessionVersion < 1 ||
-        typeof record.expiresAt !== "string" ||
-        typeof record.createdAt !== "string" ||
-        typeof record.lastActivityAt !== "string" ||
-        !this.isValidDate(record.expiresAt) ||
-        !this.isValidDate(record.createdAt) ||
-        !this.isValidDate(record.lastActivityAt)
-      ) {
-        return null;
-      }
-
-      const userId = UserIdentifierValueObject.create(record.userId);
-      return userId.success
-        ? { record: record as SessionRecord, userId: userId.value }
-        : null;
-    } catch {
-      return null;
-    }
-  }
-
-  private isValidDate(value: string): boolean {
-    return !Number.isNaN(Date.parse(value));
   }
 }

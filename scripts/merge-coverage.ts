@@ -14,13 +14,6 @@ export const CI_SOURCES = [
   "scripts/run-workspace-tests.ts",
 ];
 
-const DELEGATED_AUTHORIZATION_SOURCES = [
-  "adapter.mjs",
-  "database.mjs",
-  "fastify-host.mjs",
-  "issuer.mjs",
-].map((name) => `scripts/spikes/delegated-authorization/${name}`);
-
 interface CoverageReport {
   path: string;
   content: string;
@@ -124,46 +117,17 @@ if (
     const path = `${workspace.path}/coverage/lcov.info`;
     return { path, content: readFileSync(resolve(root, path), "utf8") };
   });
-  const coverageReports: [string, readonly string[]][] = [
-    ["coverage/scripts/lcov.info", CI_SOURCES],
-  ];
-  if (process.argv.includes("--with-delegated-authorization")) {
-    coverageReports.push([
-      "coverage/delegated-authorization/lcov.info",
-      DELEGATED_AUTHORIZATION_SOURCES,
-    ]);
-  }
-  if (process.argv.includes("--with-mcp-spike")) {
-    const spike = "scripts/spikes/mcp/";
-    coverageReports.push(
-      [
-        "coverage/mcp-spike/lcov.info",
-        [
-          "adapter.mts",
-          "browser-coverage.mts",
-          "fixture.mts",
-          "oauth.mts",
-          "pilot.mts",
-        ].map((file) => spike + file),
-      ],
-      [
-        "coverage/mcp-spike-browser/lcov.info",
-        [spike + "view.tsx", spike + "view-host.mts"],
-      ],
-    );
-  }
-  for (const [path, expectedSources] of coverageReports) {
-    reports.push({
-      path,
-      sourceRoot: ".",
-      expectedSources,
-      content: readFileSync(resolve(root, path), "utf8"),
-    });
-  }
+  const nativeReport = "coverage/scripts/lcov.info";
+  reports.push({
+    path: nativeReport,
+    sourceRoot: ".",
+    expectedSources: CI_SOURCES,
+    content: readFileSync(resolve(root, nativeReport), "utf8"),
+  });
   const output = mergeCoverage(reports, root);
   mkdirSync(resolve(root, "coverage"), { recursive: true });
   writeFileSync(resolve(root, "coverage/lcov.info"), output);
   console.log(
-    `Merged ${reports.length - coverageReports.length} workspace reports and ${coverageReports.length} native Node reports`,
+    `Merged ${reports.length - 1} workspace reports and one native Node report`,
   );
 }

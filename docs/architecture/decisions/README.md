@@ -62,12 +62,12 @@ IAM-owned erasure evidence for delivery eligibility.
 recipient directory queries and the original API adapter placement.
 
 [ADR-0012](0012-oauth-authorization-server-integration-and-grant-authority.md)
-records the accepted decision for an embedded OAuth protocol adapter with IAM
-as the grant authority. See the [current OAuth boundary](../overview.md#delegated-oauth-boundary)
-for the integrated implementation and activation distinction.
+records the original provider integration and IAM grant-authority decision.
+ADR-0015 updates issuer placement and credential isolation.
 
 [ADR-0013](0013-mcp-inbound-adapter-and-runtime-composition.md) records the
-accepted target for MCP adapter placement in the existing Fastify runtime.
+original MCP adapter placement in the existing Fastify runtime.
+ADR-0016 supersedes that placement.
 
 [ADR-0014](0014-modular-backend-runtime-composition.md) records the decision
 implemented by Work #255. It generalizes ADR-0003 and moves the recipient
@@ -75,6 +75,28 @@ adapter from the original ADR-0011 location to the Worker. See the
 [architecture overview](../overview.md) for source composition and
 [backend operations](../../development/backend-runtime-operations.md) for
 deployment activation.
+
+[ADR-0015](0015-independent-oauth-runtime-and-credential-isolation.md) records
+the accepted structural decision for Work #256, including the independent OAuth
+runtime, local admission and separate access-credential storage and key custody.
+The [architecture overview](../overview.md#delegated-oauth-boundary) describes
+source composition. [Backend operations](../../development/backend-runtime-operations.md)
+describes deployment activation.
+
+[ADR-0016](0016-request-bound-mcp-runtime-isolation.md) records the
+accepted 3C+ request-bound MCP isolation decision implemented by Work #254.
+[TD-MCP-RUNTIME-001](../../technical-designs/TD-MCP-RUNTIME-001.md) owns the
+scoped technical design; the [architecture overview](../overview.md)
+describes the integrated source architecture. Deployment and activation
+remain separate.
+
+[ADR-0017](0017-single-web-ingress-and-private-access.md) records the
+accepted and integrated decision of Work #304: single Caddy Web ingress,
+integrated TLS and optional secure private access.
+[TD-WEB-INGRESS-001](../../technical-designs/TD-WEB-INGRESS-001.md) retains
+its scoped design; the [architecture overview](../overview.md) describes
+the integrated source architecture. Private development eligibility remains
+bounded by D21, D25 and D26.
 
 ## Open decisions
 

@@ -5,11 +5,14 @@ import { join, sep } from "node:path";
 import { pathToFileURL } from "node:url";
 import { promisify } from "node:util";
 
+import {
+  parseAccessTokenKeys,
+  parseOAuthIssuer,
+} from "@architecture/iam-persistence-kysely/oauth-credentials";
 import { expect, it } from "vitest";
 
-import { loadOAuthOptions } from "#config/oauth.config";
-
 import { fixtureEnvironment, issuer } from "./fixture.js";
+import { routeFixtureBackends } from "./oauth-process.js";
 import { manualWeb } from "./web.js";
 
 it("supplies loopback-only dependencies and disposable issuer keys", () => {
@@ -18,11 +21,16 @@ it("supplies loopback-only dependencies and disposable issuer keys", () => {
     Array<string>(3).fill("127.0.0.1"),
   );
   expect(env.COOKIE_SECURE).toBe("true");
-  const options = loadOAuthOptions(env.DELEGATED_OAUTH_CONFIG, false);
-  expect(options?.issuer).toBe(issuer);
-  expect(options?.cookieKeys).not.toEqual(
-    loadOAuthOptions(fixtureEnvironment().DELEGATED_OAUTH_CONFIG, false)
-      ?.cookieKeys,
+  expect(parseOAuthIssuer(env.DELEGATED_OAUTH_ISSUER)).toBe(issuer);
+  expect(
+    parseAccessTokenKeys(env.DELEGATED_OAUTH_ACCESS_TOKEN_KEYS),
+  ).not.toEqual(
+    parseAccessTokenKeys(
+      fixtureEnvironment().DELEGATED_OAUTH_ACCESS_TOKEN_KEYS,
+    ),
+  );
+  expect(env.DELEGATED_OAUTH_CONFIG).not.toEqual(
+    fixtureEnvironment().DELEGATED_OAUTH_CONFIG,
   );
 });
 
@@ -44,19 +52,26 @@ it("keeps the browser consent page separate from the API and confines static fil
     const origin = "http://127.0.0.1:" + String(address.port);
     server.on(
       "request",
-      manualWeb(origin, pathToFileURL(dist + sep), (request, response) => {
-        response.end(request.url);
-      }),
+      manualWeb(
+        origin,
+        pathToFileURL(dist + sep),
+        routeFixtureBackends(
+          (request, response) => response.end("api " + request.url),
+          (request, response) => response.end("oauth " + request.url),
+        ),
+      ),
+    );
+    expect(await (await fetch(origin + "/v1/iam/capabilities")).text()).toBe(
+      "api /v1/iam/capabilities",
     );
     for (const path of [
-      "/v1/iam/capabilities",
       "/auth",
       "/auth/identifier",
       "/token",
       "/.well-known/oauth-authorization-server",
       "/oauth/consent/identifier/decision",
     ]) {
-      expect(await (await fetch(origin + path)).text()).toBe(path);
+      expect(await (await fetch(origin + path)).text()).toBe("oauth " + path);
     }
     const page = await fetch(origin + "/oauth/consent/identifier");
     expect(await page.text()).toContain("Real Web entry");

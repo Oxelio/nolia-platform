@@ -21,6 +21,10 @@ export function fixtureEnvironment() {
     API_DATABASE_PASSWORD: apiPassword,
     WORKER_DATABASE_USER: "iam_manual_worker",
     WORKER_DATABASE_PASSWORD: key(),
+    OAUTH_DATABASE_USER: "iam_manual_oauth",
+    OAUTH_DATABASE_PASSWORD: key(),
+    MCP_GATEWAY_DATABASE_USER: "iam_manual_mcp_gateway",
+    MCP_GATEWAY_DATABASE_PASSWORD: key(),
     REDIS_HOST: "127.0.0.1",
     REDIS_PORT: "56380",
     SMTP_HOST: "127.0.0.1",
@@ -34,9 +38,9 @@ export function fixtureEnvironment() {
     SECURITY_ENCRYPTION_KEY: "disposable-manual-fixture-key-never-reuse",
     WEB_ORIGIN: issuer,
     COOKIE_SECURE: "true",
-    TRUST_PROXY: "false",
+    DELEGATED_OAUTH_ISSUER: issuer,
+    DELEGATED_OAUTH_ACCESS_TOKEN_KEYS: JSON.stringify([key()]),
     DELEGATED_OAUTH_CONFIG: JSON.stringify({
-      issuer,
       cookieKeys: [key()],
       artifactKeys: [key()],
       bindingKeys: [key()],
@@ -55,5 +59,15 @@ export function fixtureEnvironment() {
 }
 
 export function configureFixture() {
-  Object.assign(process.env, fixtureEnvironment());
+  const {
+    DELEGATED_OAUTH_CONFIG,
+    DELEGATED_OAUTH_ACCESS_TOKEN_KEYS,
+    ...shared
+  } = fixtureEnvironment();
+  Object.assign(process.env, shared);
+  return {
+    ...shared,
+    DELEGATED_OAUTH_CONFIG,
+    DELEGATED_OAUTH_ACCESS_TOKEN_KEYS,
+  };
 }

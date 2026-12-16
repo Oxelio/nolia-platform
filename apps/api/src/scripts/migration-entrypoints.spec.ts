@@ -18,11 +18,13 @@ const state = vi.hoisted(() => {
     create: vi.fn((_options: unknown) => db),
     prepare: vi.fn(),
     checkRuntimeRoles: vi.fn(),
+    loadReset: vi.fn(() => false),
     migrate: vi.fn(),
     verify: vi.fn(),
   };
 });
-vi.mock("@architecture/postgres-runtime", () => ({
+vi.mock("@architecture/postgres-runtime", async (original) => ({
+  ...(await original<typeof import("@architecture/postgres-runtime")>()),
   createPostgresDatabase: state.create,
   verifyRuntimeDatabase: state.verify,
 }));
@@ -43,7 +45,10 @@ vi.mock("./preparation-config.js", () => ({
   loadRuntimeLogins: () => ({
     api: { user: "api", password: "fixture-api" },
     worker: { user: "worker", password: "fixture-worker" },
+    oauth: { user: "oauth", password: "fixture-oauth" },
+    mcpGateway: { user: "mcp_gateway", password: "fixture-gateway" },
   }),
+  loadOAuthProtocolReset: state.loadReset,
 }));
 
 afterEach(() => {
@@ -79,10 +84,37 @@ it.each(entrypoints)(
     }
     expect(state.migrate).toHaveBeenCalledTimes(name === "down" ? 1 : 0);
     expect(state.prepare).toHaveBeenCalledTimes(name === "down" ? 0 : 1);
-    expect(state.verify).toHaveBeenCalledTimes(name === "down" ? 0 : 2);
-    expect(state.db.destroy).toHaveBeenCalledTimes(name === "down" ? 1 : 3);
+    expect(state.loadReset).toHaveBeenCalledTimes(name === "up" ? 1 : 0);
+    expect(state.verify).toHaveBeenCalledTimes(name === "down" ? 0 : 4);
+    expect(state.db.destroy).toHaveBeenCalledTimes(name === "down" ? 1 : 5);
+    if (name !== "down") {
+      expect(state.verify).toHaveBeenCalledWith(state.db, "oauth", "oauth");
+      expect(state.verify).toHaveBeenCalledWith(
+        state.db,
+        "mcpGateway",
+        "mcp_gateway",
+      );
+      expect(state.prepare).toHaveBeenCalledWith(
+        state.db,
+        expect.objectContaining({
+          oauth: { user: "oauth", password: "fixture-oauth" },
+          mcpGateway: { user: "mcp_gateway", password: "fixture-gateway" },
+        }),
+        { allowOAuthProtocolReset: false },
+      );
+    }
   },
 );
+
+it("forwards an explicit cutover opt-in to migrate-up", async () => {
+  vi.resetModules();
+  state.loadReset.mockReturnValueOnce(true);
+  vi.spyOn(console, "log").mockImplementation(() => undefined);
+  await import("./migrate-up.js");
+  expect(state.prepare).toHaveBeenCalledWith(state.db, expect.anything(), {
+    allowOAuthProtocolReset: true,
+  });
+});
 
 it("keeps the existing schema when a configured role cannot be provisioned", async () => {
   vi.resetModules();

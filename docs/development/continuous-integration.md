@@ -167,12 +167,15 @@ records/counters. Native coverage is merged using its repository source root;
 Vitest reports retain their workspace roots and counters. Missing expected script
 sources, duplicate sources or incomplete declared line counts fail collection.
 
-The primary validation job also runs the isolated delegated authorization
-spike with its npm lockfile and a disposable, pinned PostgreSQL container.
-The `--with-delegated-authorization` flag requires the native report for all
-four spike source files before exporting the combined LCOV artifact. For a local
-reproduction, follow the [spike instructions](../../scripts/spikes/delegated-authorization/README.md)
-and place its report at `coverage/delegated-authorization/lcov.info`.
+Primary validation builds and checks the images for API, OAuth, Worker, Web,
+MCP Gateway and MCP. The API image contents and dependency closure exclude
+`oidc-provider` and the MCP SDK.
+The OAuth image contains the pinned provider and the focused issuer runtime.
+The Gateway image has the PostgreSQL client and lacks the MCP SDK. The
+protocol image has the pinned SDK and bundled App with no PostgreSQL client,
+issuer, Redis or privileged persistence packages.
+It also runs the [coordinated OAuth and MCP runtime suite](testing.md#coordinated-oauth-and-mcp-runtimes)
+against HTTPS ingress and the services using disposable configuration.
 
 Use this order for local coverage validation:
 

@@ -24,11 +24,16 @@ import {
   type IamDatabase,
   KyselyUserAdapter,
 } from "@architecture/iam-persistence-kysely";
+import { parseOAuthIssuer } from "@architecture/iam-persistence-kysely/oauth-credentials";
+import {
+  createMcpResource,
+  mcpPath,
+  parseMcpConfig,
+} from "@architecture/mcp-resource";
 import {
   KyselyOutboxWriterAdapter,
   type MessagingDatabase,
 } from "@architecture/messaging-persistence-kysely";
-import { startBackgroundPolling } from "@architecture/node-runtime";
 import {
   createInteractiveNotifications,
   type InteractiveNotificationsApplication,
@@ -41,11 +46,7 @@ import {
 import { verifyRuntimeDatabase } from "@architecture/postgres-runtime";
 
 import { IamAuditAccessAdapter } from "#adapters/audit/iam-audit-access.adapter";
-import type { OAuthProvider } from "#adapters/iam/oauth-provider";
-import { createMcpResource } from "#adapters/mcp/mcp-resource";
 import { loadConfig } from "#config/app.config";
-import { loadMcpOptions, type McpOptions } from "#config/mcp.config";
-import { loadOAuthOptions } from "#config/oauth.config";
 
 import { createDatabase } from "./database.module.js";
 import { buildIamModule } from "./iam.module.js";
@@ -58,8 +59,6 @@ export interface ApplicationModule {
   readonly audit: AuditRetention;
   readonly auditQueries: AuditQueriesApplication;
   readonly notifications: InteractiveNotificationsApplication;
-  readonly oauth?: OAuthProvider | undefined;
-  readonly mcp?: McpOptions | undefined;
   readonly webOrigin: string;
 
   dispose(): Promise<void>;
@@ -71,12 +70,12 @@ export async function buildApplicationModule(
   const config = loadConfig();
   const webOrigin = new URL(process.env["WEB_ORIGIN"] ?? config.smtp.verifyUrl)
     .origin;
-  const oauth = loadOAuthOptions(
-    process.env["DELEGATED_OAUTH_CONFIG"],
-    process.env["TRUST_PROXY"] === "true",
-  );
-  const mcp = loadMcpOptions(process.env["MCP_CONFIG"], oauth);
-  const mcpResource = mcp && createMcpResource(mcp.resourceUri);
+  const issuer = parseOAuthIssuer(process.env["DELEGATED_OAUTH_ISSUER"]);
+  const mcp = parseMcpConfig(process.env["MCP_CONFIG"]);
+  if (mcp && (!issuer || mcp.resource !== issuer + mcpPath)) {
+    throw new Error("Invalid MCP configuration");
+  }
+  const mcpResource = mcp && createMcpResource(mcp.resource);
   if (
     mcpResource &&
     delegatedResources.some(
@@ -109,7 +108,7 @@ export async function buildApplicationModule(
     const acceptance = new AcceptAuditEntryUseCase(outbox, pseudonymizer);
     const auditRepository = new KyselyAuditRepositoryAdapter(auditDb);
     const audit = createAuditRetention(auditRepository);
-    const iamModule = await buildIamModule(
+    const iamModule = buildIamModule(
       db,
       redis,
       email,
@@ -120,7 +119,6 @@ export async function buildApplicationModule(
         encryptionKey: config.security.encryptionKey,
         recoveryUrl: config.smtp.recoveryUrl,
         deletionCancellationUrl: config.smtp.deletionCancellationUrl,
-        oauth,
         delegatedResources: mcpResource
           ? [...delegatedResources, mcpResource]
           : delegatedResources,
@@ -143,16 +141,6 @@ export async function buildApplicationModule(
         iamModule.configuration,
       ),
     });
-    const stopOAuthRetention =
-      iamModule.oauth &&
-      startBackgroundPolling(
-        iamModule.oauth.purgeExpired,
-        () => {
-          console.error("OAuth protocol retention poll failed");
-        },
-        60_000,
-      );
-
     return {
       iam: iamModule.iam,
       configuration: iamModule.configuration,
@@ -160,14 +148,11 @@ export async function buildApplicationModule(
       audit,
       auditQueries,
       notifications,
-      oauth: iamModule.oauth,
-      mcp,
       webOrigin,
 
       async dispose() {
-        const stopped = await Promise.allSettled([stopOAuthRetention?.()]);
         const closed = await Promise.allSettled([redis.quit(), db.destroy()]);
-        const failures = [...stopped, ...closed]
+        const failures = closed
           .filter((result) => result.status === "rejected")
           .map((result) => result.reason as unknown);
         if (failures.length) {

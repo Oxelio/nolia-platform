@@ -271,6 +271,8 @@ class KyselyDelegatedAuthorizationTransaction implements DelegatedAuthorizationW
       throw new Error("Grant mutation requires the locked account");
     }
     const permissions = JSON.stringify(state.permissions);
+    // Consent finalization needs no write privilege on revocation state.
+    const revocation = state.revokedAt ? { revoked_at: state.revokedAt } : {};
     const persisted = await this.db
       .insertInto("iam_delegated_grants")
       .values({
@@ -279,14 +281,14 @@ class KyselyDelegatedAuthorizationTransaction implements DelegatedAuthorizationW
         client_id: state.clientId,
         resource_id: state.resourceId,
         authorized_at: state.authorizedAt,
-        revoked_at: state.revokedAt,
+        ...revocation,
         permissions,
       })
       .onConflict((conflict) =>
         conflict
           .column("id")
           .doUpdateSet({
-            revoked_at: state.revokedAt,
+            ...revocation,
             permissions,
           })
           .where("iam_delegated_grants.revoked_at", "is", null)

@@ -9,8 +9,6 @@ import type {
 } from "fastify";
 import fp from "fastify-plugin";
 
-export const SESSION_COOKIE_NAME = "sid";
-
 export interface AuthenticatedContext {
   userId: string;
   sessionId: string;

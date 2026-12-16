@@ -1,5 +1,6 @@
 import { auditMigrations } from "@architecture/audit-persistence-kysely";
 import {
+  createIamOAuthAccessTokenMigrations,
   iamAggregateConsistencyMigrations,
   iamAuthenticationMigrations,
   iamAuthenticationProofMigrations,
@@ -18,7 +19,13 @@ import { messagingMigrations } from "@architecture/messaging-persistence-kysely"
 import { notificationMigrations } from "@architecture/notifications-persistence-kysely";
 import type { Migration } from "kysely/migration";
 
-export const getAllMigrations = (): Record<string, Migration> => {
+export interface DatabaseMigrationOptions {
+  readonly allowOAuthProtocolReset?: boolean;
+}
+
+export const getAllMigrations = (
+  options: DatabaseMigrationOptions = {},
+): Record<string, Migration> => {
   return {
     ...iamUserMigrations,
     ...iamEmailVerificationMigrations,
@@ -33,6 +40,7 @@ export const getAllMigrations = (): Record<string, Migration> => {
     ...iamDelegatedAuthorizationMigrations,
     ...iamOAuthProtocolMigrations,
     ...iamCriticalClientAttemptMigrations,
+    ...createIamOAuthAccessTokenMigrations(options),
     ...messagingMigrations,
     ...auditMigrations,
     ...notificationMigrations,

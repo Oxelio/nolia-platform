@@ -106,6 +106,11 @@ describe.skipIf(!enabled)("IAM PostgreSQL/Redis security boundaries", () => {
   const testDatabase = `iam_refactor_test_security_${suffix}`;
   const apiLogin = { user: `api_${suffix}`, password: randomUUID() };
   const workerLogin = { user: `worker_${suffix}`, password: randomUUID() };
+  const oauthLogin = { user: `oauth_${suffix}`, password: randomUUID() };
+  const gatewayLogin = {
+    user: `mcp_gateway_${suffix}`,
+    password: randomUUID(),
+  };
   const usersCreated: string[] = [];
   const tokens = new NodeSecurityTokensAdapter(),
     hasher = new Argon2PasswordHasherAdapter();
@@ -309,7 +314,12 @@ describe.skipIf(!enabled)("IAM PostgreSQL/Redis security boundaries", () => {
       }),
     });
     iamDb = db.$pickTables<keyof IamDatabase>();
-    await prepareDatabase(db, { api: apiLogin, worker: workerLogin });
+    await prepareDatabase(db, {
+      api: apiLogin,
+      worker: workerLogin,
+      oauth: oauthLogin,
+      mcpGateway: gatewayLogin,
+    });
     url.username = apiLogin.user;
     url.password = apiLogin.password;
     apiConnectionString = url.href;
@@ -386,7 +396,7 @@ describe.skipIf(!enabled)("IAM PostgreSQL/Redis security boundaries", () => {
         await sql`drop database if exists ${sql.id(testDatabase)}`.execute(
           owner,
         );
-        await sql`drop role if exists ${sql.id(workerLogin.user)}, ${sql.id(apiLogin.user)}`.execute(
+        await sql`drop role if exists ${sql.id(workerLogin.user)}, ${sql.id(apiLogin.user)}, ${sql.id(oauthLogin.user)}, ${sql.id(gatewayLogin.user)}`.execute(
           owner,
         );
       } finally {
@@ -941,9 +951,38 @@ describe.skipIf(!enabled)("IAM PostgreSQL/Redis security boundaries", () => {
           })
         ).statusCode,
       ).toBe(204);
+      const another = await seedDelegation(user);
+      const priorFacts = new Set(
+        (await delegatedFacts(user)).map(({ id }) => id),
+      );
       expect(
         (await app.inject({ method: "DELETE", url: path, headers })).statusCode,
       ).toBe(204);
+      const groupedFacts = (await delegatedFacts(user)).filter(
+        ({ id }) => !priorFacts.has(id),
+      );
+      expect(groupedFacts).toEqual([
+        expect.objectContaining({
+          payload: expect.objectContaining({
+            userId: user.identifier.value,
+            reason: "user_revocation",
+            affectedGrantCount: 2,
+          }),
+        }),
+      ]);
+      const revokedGrants = await db
+        .selectFrom("iam_delegated_grants")
+        .select("id")
+        .where("id", "in", [grant, another])
+        .where("revoked_at", "is not", null)
+        .execute();
+      expect(revokedGrants.map(({ id }) => id).sort()).toEqual(
+        [grant, another].sort(),
+      );
+      expect(
+        (await app.inject({ method: "DELETE", url: path, headers })).statusCode,
+      ).toBe(204);
+      expect(await delegatedFacts(user)).toHaveLength(priorFacts.size + 1);
       expect((await app.inject({ url: path, headers })).json()).toEqual({
         data: [],
       });

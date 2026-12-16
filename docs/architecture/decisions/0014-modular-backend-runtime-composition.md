@@ -8,6 +8,10 @@
 
 **Domain:** Backend runtime composition and deployment
 
+For source trees containing Work #256, [ADR-0015](0015-independent-oauth-runtime-and-credential-isolation.md)
+owns independent OAuth execution and protocol maintenance. The Worker
+responsibilities and coordinated release model established here still apply.
+
 ## Context
 
 [Work #255](https://github.com/Oxelio/nolia-platform/issues/255) evaluates

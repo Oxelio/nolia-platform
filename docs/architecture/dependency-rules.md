@@ -7,6 +7,14 @@
 ```mermaid
 flowchart TD
     Web[apps/web] --> HTTP[apps/api - HTTP contract]
+    Web --> PublicIssuer[apps/oauth - HTTP contract]
+    Web --> Gateway[apps/mcp-gateway - HTTP contract]
+    Gateway --> App
+    Gateway --> Infra
+    Gateway --> Resource
+    Gateway --> Execution[MCP execution contract]
+    MCP[apps/mcp] --> Execution
+    MCP --> Resource
     HTTP --> App[iam/application]
     App --> Domain[iam/domain]
     Domain --> Foundation[foundation]
@@ -21,13 +29,17 @@ flowchart TD
     NotificationsDomain --> Foundation
     Infra[iam adapters] --> App
     Infra --> Domain
-    OAuth[API-local OAuth adapter] --> App
+    OAuth[apps/oauth adapter] --> App
     OAuth --> Domain
+    OAuth --> Infra
+    PublicIssuer --> OAuth
+    Resource[Public MCP resource descriptor] --> Domain
     MessagingInfra[messaging adapters] --> MessagingApp
     AuditInfra[audit adapters] --> AuditApp
     NotificationsInfra[notifications adapters] --> NotificationsApp
     Composition[apps/api/composition-root] --> Infra
-    Composition --> OAuth
+    Composition --> Resource
+    OAuth --> Resource
     Composition --> App
     Composition --> AuditInfra
     Composition --> AuditApp
@@ -60,18 +72,28 @@ own `src/` directories.
 | IAM infrastructure                           | public IAM exports, targeted technology            | private core internals, apps                |
 | Messaging/Audit/Notifications infrastructure | public core exports, targeted technology           | private internals, apps                     |
 | Ordinary API transport                       | application contracts, Fastify, API helpers        | domain internals, concrete adapters         |
-| API-local IAM OAuth adapter                  | IAM exports and persistence, Fastify, provider     | private context internals                   |
-| API and Worker composition                   | public application contracts and concrete adapters | private source or output of another app     |
+| OAuth protocol adapter                       | IAM exports and persistence, Fastify, provider     | private context internals, other apps       |
+| API, OAuth, Worker and Gateway composition   | public application contracts and concrete adapters | private source or output of another app     |
+| MCP Gateway                                  | MCP resource and execution contract                | MCP SDK or protocol runtime internals       |
+| MCP protocol runtime                         | MCP contracts, private SDK and UI adapter          | persistence, business execution, other apps |
+| MCP execution contract                       | schema validation                                  | SDK, IAM policy, transport implementations  |
 | Web                                          | UI code and HTTP contract                          | business and infrastructure packages        |
 
 IAM security routes follow the same boundary as other IAM transport. API-specific Node cryptography, mail, archive and Audit access adapters live under `apps/api/src/adapters`. The Notifications recipient bridge lives in the Worker and uses public IAM-owned reads. Shared PostgreSQL preparation, process polling and Audit pseudonymization are selected through package exports.
 
-The OAuth bridge lives in [API IAM adapters](../../apps/api/src/adapters/iam).
+The OAuth bridge lives in the [OAuth adapters](../../apps/oauth/src/adapters).
 For a mutating protocol request, provider persistence and IAM authority share
 that request's transaction. The bridge uses the public delegated authorization
 contracts. The IAM domain and application **MUST NOT** depend on provider or
-transport types.
-The API composition root and server route assembly select the adapter.
+transport types. Only OAuth composition selects the issuer adapter. The Gateway
+selects the provider-independent `@architecture/iam-persistence-kysely/oauth-credentials`
+subpath for local MCP admission. That path uses a transaction-bound IAM reader
+and access-token lookup. The Gateway owns the authoritative operation and
+permission mapping. MCP tool registration, protocol types and presentation
+stay in the isolated runtime's private adapter. The shared execution contract
+contains runtime schemas for the exchange and the closed typed outcomes.
+The existing `@architecture/mcp-resource` package owns the public
+protected-resource descriptor.
 The first-party client administration and connected-application routes depend
 on `IamApplication`. Web consumes transport projections over HTTP.
 
@@ -88,7 +110,8 @@ on `IamApplication`. Web consumes transport projections over HTTP.
   application port, never directly through Kysely in the use case.
 - Business types shared by domain and application belong to the domain.
 - Generic, truly cross-domain types **MAY** belong to Foundation.
-- HTTP DTOs belong to `apps/api`; matching client types belong to `apps/web`.
+- First-party HTTP DTOs belong to `apps/api`; matching client types belong to
+  `apps/web`. Protocol transport stays in `apps/oauth`.
 - Business packages **MAY** depend on Foundation, but applications and adapters
   **SHOULD** prefer a closer contract when one exists.
 

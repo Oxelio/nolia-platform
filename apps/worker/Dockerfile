@@ -7,6 +7,9 @@ RUN npm install -g --ignore-scripts corepack@0.35.0 && corepack enable
 COPY package.json pnpm-lock.yaml pnpm-workspace.yaml ./
 
 COPY apps/api/package.json apps/api/package.json
+COPY apps/mcp/package.json apps/mcp/package.json
+COPY apps/mcp-gateway/package.json apps/mcp-gateway/package.json
+COPY apps/oauth/package.json apps/oauth/package.json
 COPY apps/web/package.json apps/web/package.json
 
 COPY apps/worker/package.json apps/worker/package.json
@@ -21,7 +24,7 @@ COPY . .
 RUN pnpm --filter worker... run build
 RUN pnpm --filter worker --prod deploy --legacy /production
 
-FROM gcr.io/distroless/nodejs26-debian13:debug-nonroot
+FROM gcr.io/distroless/nodejs26-debian13:nonroot
 
 WORKDIR /app
 

@@ -2,12 +2,13 @@ import { readFile } from "node:fs/promises";
 import { createServer, type Server } from "node:https";
 import { promisify } from "node:util";
 
-import type { OAuthProvider } from "#adapters/iam/oauth-provider";
 import { buildServer } from "#app/server";
 import { buildApplicationModule } from "#composition-root/application.module";
 
+import { buildFixtureAdmission } from "./admission.js";
 import { buildManualOAuthClient } from "./client.js";
 import { clientOrigin, configureFixture, issuer } from "./fixture.js";
+import { routeFixtureBackends, startOAuthFixture } from "./oauth-process.js";
 import resource from "./resource.json" with { type: "json" };
 import { manualWeb } from "./web.js";
 
@@ -30,7 +31,7 @@ const [key, cert] = await Promise.all([
   readFile(new URL("index.html", dist)),
 ]);
 const tls = { key, cert };
-configureFixture();
+const environment = configureFixture();
 await import("#app/scripts/migrate-up");
 for (const name of [
   "PREPARATION_DATABASE_USER",
@@ -39,6 +40,10 @@ for (const name of [
   "API_DATABASE_PASSWORD",
   "WORKER_DATABASE_USER",
   "WORKER_DATABASE_PASSWORD",
+  "OAUTH_DATABASE_USER",
+  "OAUTH_DATABASE_PASSWORD",
+  "MCP_GATEWAY_DATABASE_USER",
+  "MCP_GATEWAY_DATABASE_PASSWORD",
 ]) {
   Reflect.deleteProperty(process.env, name);
 }
@@ -46,24 +51,49 @@ if (process.exitCode) {
   throw new Error("Failed to prepare the manual OAuth database");
 }
 
-let oauth: OAuthProvider | undefined;
-const api = await buildServer(async () => {
-  const composition = await buildApplicationModule([resource]);
-  oauth = composition.oauth;
-  return composition;
-});
+const admission = await buildFixtureAdmission(
+  {
+    host: environment.DATABASE_HOST,
+    port: Number(environment.DATABASE_PORT),
+    database: environment.DATABASE_NAME,
+    user: environment.MCP_GATEWAY_DATABASE_USER,
+    password: environment.MCP_GATEWAY_DATABASE_PASSWORD,
+  },
+  environment.DELEGATED_OAUTH_ACCESS_TOKEN_KEYS,
+  [resource],
+);
+const api = await buildServer(() => buildApplicationModule([resource])).catch(
+  async (error: unknown) => {
+    await admission.close();
+    throw error;
+  },
+);
+const oauth = await startOAuthFixture([resource], environment).catch(
+  async (error: unknown) => {
+    await Promise.allSettled([api.close(), admission.close()]);
+    throw error;
+  },
+);
 const client = await buildManualOAuthClient({
   origin: clientOrigin,
   issuer,
   resource,
   async admit(input) {
-    if (!oauth) {
-      throw new Error("OAuth provider unavailable");
-    }
-    return (await oauth.admit(input)) !== undefined;
+    return (
+      await admission.admit({
+        ...input,
+        deadline: performance.now() + 6_000,
+      })
+    ).success;
   },
+}).catch(async (error: unknown) => {
+  await Promise.allSettled([api.close(), oauth.close(), admission.close()]);
+  throw error;
 });
-const webServer = createServer(tls, manualWeb(issuer, dist, api.routing));
+const webServer = createServer(
+  tls,
+  manualWeb(issuer, dist, routeFixtureBackends(api.routing, oauth.routing)),
+);
 const clientServer = createServer(tls, client.routing);
 
 async function close() {
@@ -72,7 +102,12 @@ async function close() {
       promisify(server.close).call(server),
     ),
   );
-  await Promise.all([client.close(), api.close()]);
+  await Promise.all([
+    client.close(),
+    api.close(),
+    oauth.close(),
+    admission.close(),
+  ]);
 }
 
 try {

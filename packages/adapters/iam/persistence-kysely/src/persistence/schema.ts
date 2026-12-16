@@ -46,6 +46,13 @@ export interface IamDatabase {
     consumed: number | null;
     expires_at: Date;
   };
+  iam_oauth_access_tokens: {
+    id: string;
+    account_id: string;
+    family_id: string;
+    payload: Buffer;
+    expires_at: Date;
+  };
   iam_oauth_pending: {
     id: string;
     client_id: string;

@@ -4,6 +4,18 @@ x-api-image: &api-image
     context: .
     dockerfile: apps/api/Dockerfile
 
+x-mcp-runtime: &mcp-runtime
+  profiles: [mcp]
+  restart: on-failure
+  stop_grace_period: 20s
+  read_only: true
+  cap_drop: [ALL]
+  security_opt: [no-new-privileges:true]
+  cpus: 1
+  mem_limit: 512m
+  pids_limit: 128
+  tmpfs: ["/tmp:size=16m,mode=1777,noexec,nosuid,nodev"]
+
 services:
   postgres:
     image: postgres:18.4-alpine3.24
@@ -13,7 +25,8 @@ services:
       POSTGRES_USER: architecture
       POSTGRES_PASSWORD: ${NOLIA_PREPARATION_DATABASE_PASSWORD:-architecture}
     ports:
-      - "${NOLIA_POSTGRES_PORT:-5432}:5432"
+      - "127.0.0.1:${NOLIA_POSTGRES_PORT:-5432}:5432"
+    networks: [default, mcp-database]
     volumes:
       - postgres-data:/var/lib/postgresql
     healthcheck:
@@ -26,7 +39,7 @@ services:
     image: redis:8.8.1-alpine3.23
     restart: unless-stopped
     ports:
-      - "${NOLIA_REDIS_PORT:-6379}:6379"
+      - "127.0.0.1:${NOLIA_REDIS_PORT:-6379}:6379"
     volumes:
       - redis-data:/data
     command: ["redis-server", "--appendonly", "yes"]
@@ -46,8 +59,9 @@ services:
         condition: service_healthy
     environment:
       NODE_ENV: production
-      # localhost is served over HTTP; set this to true behind HTTPS in production.
-      COOKIE_SECURE: "false"
+      COOKIE_SECURE: "true"
+      TRUSTED_WEB_ADDRESS: ${NOLIA_WEB_ADDRESS:-172.31.252.2}
+      NOLIA_LOCAL_SWAGGER: "true"
       DATABASE_HOST: postgres
       DATABASE_PORT: 5432
       DATABASE_NAME: architecture
@@ -55,21 +69,22 @@ services:
       DATABASE_PASSWORD: ${NOLIA_API_DATABASE_PASSWORD:-architecture-local-api}
       REDIS_HOST: redis
       REDIS_PORT: 6379
-      WEB_ORIGIN: http://localhost:${NOLIA_WEB_PORT:-5173}
+      WEB_ORIGIN: ${NOLIA_WEB_ORIGIN:-https://localhost:${NOLIA_WEB_PORT:-5173}}
       SMTP_HOST: mailpit
       SMTP_PORT: 1025
       SMTP_USERNAME: user
       SMTP_PASSWORD: user
       SMTP_FROM_ADDRESS: no-reply@architecture.local
       # Complete web URL; the page forwards the token to the API.
-      SMTP_VERIFY_URL: http://localhost:${NOLIA_WEB_PORT:-5173}/verify
-      SMTP_RECOVERY_URL: http://localhost:${NOLIA_WEB_PORT:-5173}/recovery
-      SMTP_DELETION_CANCELLATION_URL: http://localhost:${NOLIA_WEB_PORT:-5173}/cancel-deletion
+      SMTP_VERIFY_URL: ${NOLIA_WEB_ORIGIN:-https://localhost:${NOLIA_WEB_PORT:-5173}}/verify
+      SMTP_RECOVERY_URL: ${NOLIA_WEB_ORIGIN:-https://localhost:${NOLIA_WEB_PORT:-5173}}/recovery
+      SMTP_DELETION_CANCELLATION_URL: ${NOLIA_WEB_ORIGIN:-https://localhost:${NOLIA_WEB_PORT:-5173}}/cancel-deletion
       # Replace in every non-local deployment; rotating this key requires a
       # controlled MFA secret migration.
       SECURITY_ENCRYPTION_KEY: ${NOLIA_API_ENCRYPTION_KEY:-local-development-key-change-me-32chars}
-    ports:
-      - "${NOLIA_API_PORT:-3000}:3000"
+      DELEGATED_OAUTH_ISSUER:
+      MCP_CONFIG:
+    networks: [default, web-ingress]
 
   migrate:
     <<: *api-image
@@ -86,7 +101,94 @@ services:
       API_DATABASE_PASSWORD: ${NOLIA_API_DATABASE_PASSWORD:-architecture-local-api}
       WORKER_DATABASE_USER: architecture_worker
       WORKER_DATABASE_PASSWORD: ${NOLIA_WORKER_DATABASE_PASSWORD:-architecture-local-worker}
+      OAUTH_DATABASE_USER: architecture_oauth
+      OAUTH_DATABASE_PASSWORD: ${NOLIA_OAUTH_DATABASE_PASSWORD:-architecture-local-oauth}
+      MCP_GATEWAY_DATABASE_USER: architecture_mcp_gateway
+      MCP_GATEWAY_DATABASE_PASSWORD: ${NOLIA_MCP_GATEWAY_DATABASE_PASSWORD:-architecture-local-mcp-gateway}
     command: ["dist/scripts/migrate-up.mjs"]
+
+  oauth:
+    image: architecture-web-oauth:${NOLIA_IMAGE_TAG:-latest}
+    build:
+      context: .
+      dockerfile: apps/oauth/Dockerfile
+    restart: unless-stopped
+    stop_grace_period: 20s
+    depends_on:
+      migrate:
+        condition: service_completed_successfully
+    environment:
+      NODE_ENV: production
+      OAUTH_DATABASE_HOST: postgres
+      OAUTH_DATABASE_PORT: 5432
+      OAUTH_DATABASE_NAME: architecture
+      OAUTH_DATABASE_USER: architecture_oauth
+      OAUTH_DATABASE_PASSWORD: ${NOLIA_OAUTH_DATABASE_PASSWORD:-architecture-local-oauth}
+      OAUTH_REDIS_HOST: redis
+      OAUTH_REDIS_PORT: 6379
+      TRUSTED_WEB_ADDRESS: ${NOLIA_WEB_ADDRESS:-172.31.252.2}
+      WEB_ORIGIN: ${NOLIA_WEB_ORIGIN:-https://localhost:${NOLIA_WEB_PORT:-5173}}
+      DELEGATED_OAUTH_ISSUER:
+      DELEGATED_OAUTH_ACCESS_TOKEN_KEYS:
+      DELEGATED_OAUTH_CONFIG:
+      MCP_CONFIG:
+    networks: [default, web-ingress]
+
+  mcp-gateway:
+    <<: *mcp-runtime
+    image: architecture-web-mcp-gateway:${NOLIA_IMAGE_TAG:-latest}
+    build:
+      context: .
+      dockerfile: apps/mcp-gateway/Dockerfile
+    depends_on:
+      migrate:
+        condition: service_completed_successfully
+    environment:
+      NODE_ENV: production
+      MCP_CONFIG:
+      MCP_GATEWAY_CONFIG:
+      MCP_GATEWAY_DATABASE_HOST: postgres
+      MCP_GATEWAY_DATABASE_PORT: 5432
+      MCP_GATEWAY_DATABASE_NAME: architecture
+      MCP_GATEWAY_DATABASE_USER: architecture_mcp_gateway
+      MCP_GATEWAY_DATABASE_PASSWORD: ${NOLIA_MCP_GATEWAY_DATABASE_PASSWORD:-architecture-local-mcp-gateway}
+      DELEGATED_OAUTH_ISSUER:
+      DELEGATED_OAUTH_ACCESS_TOKEN_KEYS:
+    networks:
+      mcp-ingress:
+        ipv4_address: ${NOLIA_MCP_GATEWAY_PUBLIC_IP:-172.31.254.3}
+      mcp-exchange:
+        ipv4_address: ${NOLIA_MCP_GATEWAY_PRIVATE_IP:-172.31.253.2}
+        aliases: [mcp-gateway-1]
+      mcp-database:
+    volumes:
+      - type: bind
+        source: ${NOLIA_MCP_GATEWAY_TLS_DIR:-./.env.mcp-gateway}
+        target: /run/mcp-tls
+        read_only: true
+        bind:
+          create_host_path: false
+
+  mcp:
+    <<: *mcp-runtime
+    image: architecture-web-mcp:${NOLIA_IMAGE_TAG:-latest}
+    build:
+      context: .
+      dockerfile: apps/mcp/Dockerfile
+    environment:
+      NODE_ENV: production
+      MCP_PROTOCOL_CONFIG:
+    networks:
+      mcp-exchange:
+        ipv4_address: ${NOLIA_MCP_PROTOCOL_PRIVATE_IP:-172.31.253.3}
+        aliases: [mcp-protocol-1]
+    volumes:
+      - type: bind
+        source: ${NOLIA_MCP_PROTOCOL_TLS_DIR:-./.env.mcp-protocol}
+        target: /run/mcp-tls
+        read_only: true
+        bind:
+          create_host_path: false
 
   worker:
     image: architecture-web-worker:${NOLIA_IMAGE_TAG:-latest}
@@ -120,20 +222,59 @@ services:
       context: .
       dockerfile: apps/web/Dockerfile
     restart: unless-stopped
-    depends_on:
-      api:
-        condition: service_started
+    read_only: true
+    cap_drop: [ALL]
+    security_opt: [no-new-privileges:true]
+    sysctls:
+      net.ipv4.ip_unprivileged_port_start: "443"
+    tmpfs:
+      - /config:size=1m,uid=10001,gid=10001,mode=0700,noexec,nosuid,nodev
     environment:
-      NODE_ENV: production
+      NOLIA_WEB_MODE: local
+      NOLIA_WEB_ORIGIN: ${NOLIA_WEB_ORIGIN:-https://localhost:${NOLIA_WEB_PORT:-5173}}
+      NOLIA_WEB_PORT: ${NOLIA_WEB_PORT:-5173}
+      NOLIA_LOCAL_SWAGGER: "true"
+    networks:
+      web-ingress:
+        ipv4_address: ${NOLIA_WEB_ADDRESS:-172.31.252.2}
+      mcp-ingress:
+        ipv4_address: ${NOLIA_MCP_WEB_IP:-172.31.254.2}
     ports:
-      - "${NOLIA_WEB_PORT:-5173}:8080"
+      - "127.0.0.1:${NOLIA_WEB_PORT:-5173}:443"
+    volumes:
+      - web-caddy-data:/data
 
   mailpit:
     image: axllent/mailpit:v1.30.5
     ports:
-      - "${NOLIA_SMTP_PORT:-1025}:1025" # SMTP
-      - "${NOLIA_MAILPIT_PORT:-8025}:8025" # UI web
+      - "127.0.0.1:${NOLIA_SMTP_PORT:-1025}:1025" # SMTP
+      - "127.0.0.1:${NOLIA_MAILPIT_PORT:-8025}:8025" # UI web
 
 volumes:
   postgres-data:
   redis-data:
+  web-caddy-data:
+
+networks:
+  web-ingress:
+    driver: bridge
+    ipam:
+      config:
+        - subnet: ${NOLIA_WEB_INGRESS_SUBNET:-172.31.252.0/28}
+
+  mcp-ingress:
+    internal: true
+    ipam:
+      config:
+        - subnet: ${NOLIA_MCP_INGRESS_SUBNET:-172.31.254.0/28}
+
+  mcp-exchange:
+    internal: true
+    driver_opts:
+      com.docker.network.bridge.gateway_mode_ipv4: isolated
+    ipam:
+      config:
+        - subnet: ${NOLIA_MCP_EXCHANGE_SUBNET:-172.31.253.0/28}
+
+  mcp-database:
+    internal: true

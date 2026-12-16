@@ -37,6 +37,11 @@ Work #215 includes the OAuth authorization server integration. The accepted
 structural rationale is in
 [ADR-0012](../architecture/decisions/0012-oauth-authorization-server-integration-and-grant-authority.md).
 
+This document records the #215 design and evidence. For source trees
+containing Work #256, [TD-OAUTH-001](TD-OAUTH-001.md) owns the later issuer
+placement, admission composition, storage and configuration. The approved
+functional contract and provider transaction semantics still apply.
+
 ## 1. Authorized behavior / constraints to preserve
 
 Use the approved SF, not protocol defaults, to decide grants, permissions,
@@ -958,12 +963,12 @@ Work #215, Technical Design / Feasibility, Software Architect. The maintainer
 authorized the bounded spike for [draft PR #216](https://github.com/Oxelio/architecture-web/pull/216)
 at baseline `c42356a17c224ae3323002bc425d3746b932c93e`; the live Project #3
 Status was Preparing. Evidence was produced on 2026-11-26 by the
-[isolated experiment](../../scripts/spikes/delegated-authorization/README.md)
-and its [executable assertions](../../scripts/spikes/delegated-authorization/feasibility.test.mjs).
+[isolated experiment](https://github.com/Oxelio/nolia-platform/blob/09043448770c8a96bcc13f3c6e90b8b1feb514f8/scripts/spikes/delegated-authorization/README.md)
+and its [executable assertions](https://github.com/Oxelio/nolia-platform/blob/09043448770c8a96bcc13f3c6e90b8b1feb514f8/scripts/spikes/delegated-authorization/feasibility.test.mjs).
 
 Observed environment: `oidc-provider@9.15.1`, `pg@8.16.3`, npm `11.19.1`,
 and PostgreSQL `18.6` on Linux/amd64 (Debian `18.6-1.pgdg13+2`). The
-[dependency lock](../../scripts/spikes/delegated-authorization/package-lock.json)
+[dependency lock](https://github.com/Oxelio/nolia-platform/blob/09043448770c8a96bcc13f3c6e90b8b1feb514f8/scripts/spikes/delegated-authorization/package-lock.json)
 and spike README pin the dependency tree and database image digest. The verified
 clean reinstall used `npm ci --offline --ignore-scripts --no-audit --no-fund`.
 The final runs used a clean lockfile install and the commands in the spike
@@ -1051,7 +1056,7 @@ oidc-provider 9.15.1, pg 8.16.3, Node 26.13.1 LTS and the same digest-pinned
 PostgreSQL 18.6 primary. It first exercised Fastify 5.10.0, the API's locked
 version at that baseline. The final isolated lock and rerun use Fastify
 5.12.8. The
-[reproduction commands](../../scripts/spikes/delegated-authorization/README.md#fastify-preparation-and-fan-out)
+[historical reproduction commands](https://github.com/Oxelio/nolia-platform/blob/09043448770c8a96bcc13f3c6e90b8b1feb514f8/scripts/spikes/delegated-authorization/README.md#fastify-preparation-and-fan-out)
 run the unmodified protocol regression cases through both hosts. The raw
 Node host passed 12/12. The Fastify host and bulk SQL tests passed 21/21.
 Tests exercise synthetic IAM and first-party sessions on loopback.

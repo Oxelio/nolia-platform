@@ -8,6 +8,11 @@
 
 **Domain:** API composition and delegated account access
 
+In the pre-#254 architecture after Work #256, [ADR-0015](0015-independent-oauth-runtime-and-credential-isolation.md)
+owned the issuer placement and provider-independent admission path, and MCP
+used the API placement established here. [ADR-0016](0016-request-bound-mcp-runtime-isolation.md)
+owns the accepted replacement for that MCP placement.
+
 ## Context
 
 [Work #214](https://github.com/Oxelio/architecture-web/issues/214) has an
@@ -16,7 +21,7 @@ account self-service through MCP. [ADR-0012](0012-oauth-authorization-server-int
 is effective in the generic delegated authorization path. IAM owns grants
 and admission. Notifications owns preferences. The
 [technical design](../../technical-designs/TD-MCP-001.md) and
-[loopback spike](../../../scripts/spikes/mcp/README.md) provide evidence for
+[loopback spike](https://github.com/Oxelio/nolia-platform/blob/09043448770c8a96bcc13f3c6e90b8b1feb514f8/scripts/spikes/mcp/README.md) provide evidence for
 deciding where MCP should run.
 
 ## Problem
@@ -69,6 +74,10 @@ representative operational evidence shows that the shared process cannot
 meet the agreed isolation or capacity needs.
 
 ## Target and synchronization
+
+[ADR-0016](0016-request-bound-mcp-runtime-isolation.md) supersedes the
+API placement. MCP remains an inbound adapter. The Gateway owns admission
+and business execution, and the isolated MCP runtime owns the protocol adapter.
 
 [SF-MCP-001](../../specifications/SF-MCP-001.md) is the approved behavioral
 target. Synchronize the [architecture overview](../overview.md),

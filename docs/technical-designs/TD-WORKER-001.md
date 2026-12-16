@@ -35,6 +35,11 @@ in this preparation step. Resolve context through the
 No new Functional Specification is triggered: this design preserves existing
 approved behavior. Formal design review, Task Planning and Readiness are separate.
 
+This document records the #255 design and evidence. For source trees
+containing Work #256, [TD-OAUTH-001](TD-OAUTH-001.md) owns the issuer, OAuth
+protocol retention and the added PostgreSQL runtime identity. Worker-specific
+guarantees and privileges are unchanged.
+
 ## 1. Authorized behavior and constraints
 
 Preserve [SF-SECURITY-AUDIT-001](../specifications/SF-SECURITY-AUDIT-001.md),

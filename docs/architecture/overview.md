@@ -1,13 +1,13 @@
 # Architecture overview
 
-This document describes the implemented architecture. See [Architecture principles](../project/architecture-principles.md), [Dependency rules](dependency-rules.md), and [IAM security](iam-security.md) for responsibilities and consistency guarantees.
+This document describes the architecture of this source tree. See [Architecture principles](../project/architecture-principles.md), [Dependency rules](dependency-rules.md), and [IAM security](iam-security.md) for responsibilities and consistency guarantees.
 
 ## Workspace and composition
 
 Architecture Web is a modular identity-management reference application. Workspace discovery groups actual packages by responsibility:
 
 ```text
-apps/{api,web,worker}/
+apps/{api,mcp,mcp-gateway,oauth,web,worker}/
 packages/
   contexts/{iam,audit,messaging,notifications}/
   adapters/<context>/<technology>/
@@ -18,24 +18,38 @@ packages/
 Package manifests and public exports define boundaries; directory grouping does not grant access to another context's internals. Domain/application packages expose separate public subpaths and keep their layers under `src/`. [ADR-0009](decisions/0009-grouped-workspace-topology.md) accepts this grouping and supersedes the earlier flat-topology decision.
 
 The API composition root explicitly instantiates adapters and calls the single
-`createIam` application factory. It serves HTTP, OAuth and MCP, sends direct
-IAM security communications and hosts interactive Audit and Notifications
-operations. HTTP controllers map application results to transport responses.
-The Worker composition root hosts durable Outbox dispatch, Audit events and
-privacy cleanup, Notifications intake and delivery, and periodic Audit
-retention. The API retains manual Audit purge and OAuth protocol retention.
+`createIam` application factory. It serves first-party HTTP, sends
+direct IAM security communications and hosts interactive Audit and
+Notifications operations, including manual Audit purge. The OAuth composition
+root owns the public issuer, protocol persistence, consent bridge and protocol
+maintenance. The Worker hosts durable Outbox dispatch, Audit events and
+privacy cleanup, Notifications intake and delivery, and periodic Audit retention.
+The MCP Gateway binds protected requests and composes local IAM admission and
+the account and notification preference operations. The isolated MCP runtime
+hosts the SDK and the interactive App.
 
-Both processes run read-only PostgreSQL preflight against their own restricted
-login. A coordinated one-shot command performs migrations, establishes the
-published IAM configuration when history is empty and reconciles the grants.
-The Worker reads current IAM policy, recipient and eligibility state through
-IAM-owned persistence. See [ADR-0014](decisions/0014-modular-backend-runtime-composition.md)
+API, OAuth, Worker and MCP Gateway run read-only PostgreSQL preflight with
+distinct restricted logins. A coordinated one-shot command performs migrations, establishes the
+published IAM configuration when history is empty, and reconciles the grants.
+The isolated MCP runtime has no database connection. See
+[ADR-0014](decisions/0014-modular-backend-runtime-composition.md),
+[ADR-0015](decisions/0015-independent-oauth-runtime-and-credential-isolation.md),
+[ADR-0016](decisions/0016-request-bound-mcp-runtime-isolation.md)
 and [backend operations](../development/backend-runtime-operations.md).
 
 ```mermaid
 flowchart LR
-    Web[React client] --> HTTP[Fastify controllers and presenters]
+    Web[Web ingress and React client] --> HTTP[API HTTP]
+    Web --> OAuth[OAuth issuer]
+    Web --> Gateway[MCP Gateway]
+    Gateway -->|Projected request| MCP[Isolated MCP protocol runtime]
+    MCP -->|Bound invocation reference| Gateway
+    Gateway --> Application
+    Gateway --> Notifications
+    Gateway --> Audit
     HTTP --> Application[IAM application use cases]
+    OAuth --> Application
+    OAuth --> Adapters
     Application --> Domain[IAM domain]
     Application --> Ports[Capability application ports]
     Adapters[Kysely, Redis, hashing, mail and Node adapters] -. implements .-> Ports
@@ -101,21 +115,43 @@ consistency limits and the
 
 ## Delegated OAuth boundary
 
-[ADR-0012](decisions/0012-oauth-authorization-server-integration-and-grant-authority.md)
-is implemented by an embedded OAuth adapter in the Fastify API.
-[API composition](../../apps/api/src/composition-root/application.module.ts)
-supplies the same resource catalog to IAM and the adapter. The Web renders the
-consent page and follows a validated first-party sign-in continuation.
-[Nginx routes](../../apps/web/nginx.conf) send the consent decision API and OAuth
-protocol requests to Fastify. First-party client administration and
-connected-application management use the IAM HTTP API.
+The [OAuth runtime](../../apps/oauth/src/oauth-runtime.ts) hosts the existing
+Fastify and `oidc-provider` integration under the public issuer origin. Web
+renders the consent page and follows the validated first-party sign-in
+continuation. [Caddy](../../apps/web/Caddyfile) serves HTTPS and routes
+discovery, authorization, token and consent-decision requests to OAuth,
+first-party IAM to API, and the two exact MCP paths to Gateway. API and OAuth
+use a dedicated Web ingress network and Gateway retains its separate ingress
+and workload mTLS boundaries. The opt-in Cloudflare connector shares only
+the tunnel ingress network. The API, OAuth and Gateway consume the same MCP
+protected-resource descriptor.
 
-Issuer routes are registered when a valid `DELEGATED_OAUTH_CONFIG` is supplied.
-The normal API entry point supplies an empty protected-resource catalog. The
-[manual validation harness](../guides/manual-oauth-validation.md) provides a
-synthetic resource through its isolated composition. Production resource
-exposure and its accepted activation prerequisites remain with
-[Work #214](https://github.com/Oxelio/architecture-web/issues/214).
+[ADR-0017](decisions/0017-single-web-ingress-and-private-access.md) limits the
+selected Caddy artifact to local development, disposable synthetic validation,
+and the approved owner-only private development environment. [Work #309](https://github.com/Oxelio/nolia-platform/issues/309)
+owns production remediation and eligibility.
+
+The same ADR's D26 decision defines separate private development eligibility
+for the assessed Cloudflare connector artifact. The connector's diagnostics
+listen only on its own loopback interface and have no host publication.
+
+OAuth and Gateway share access-token keys and the dedicated access-token table.
+The OAuth runtime holds the private protocol keys and accesses private
+artifacts and pending interactions. Gateway resource admission runs locally on
+PostgreSQL under the shared IAM transaction fence, and commits before application
+dispatch. The Gateway keeps the original bearer credential and binds one
+operation and its validated arguments for a single consumption. The protocol
+runtime receives a minimized request and, for protected calls, an opaque
+reference over mTLS. Its fixed callback to the originating Gateway returns the
+operation's typed outcome. The Gateway bounds and relays the finite SDK response.
+Token exchange and refresh can run with API stopped. MCP can admit existing
+credentials with API and OAuth stopped when its prerequisites are healthy.
+Interactive authorization still uses a current first-party session
+and the Web/API sign-in flow. The [manual validation harness](../guides/manual-oauth-validation.md)
+uses a synthetic resource through the same admission contract. See
+[backend operations](../development/backend-runtime-operations.md) for
+configuration and coordinated cutover. The [MCP design](../technical-designs/TD-MCP-001.md)
+records the conditions for real-user exposure.
 
 ## Verification limits
 

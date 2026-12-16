@@ -2,6 +2,8 @@
 
 // src/server.ts
 
+import { isIP } from "node:net";
+
 import fastifyCors from "@fastify/cors";
 import swagger from "@fastify/swagger";
 import swaggerUI from "@fastify/swagger-ui";
@@ -10,12 +12,9 @@ import Fastify from "fastify";
 import { registerHttpAudit } from "#helpers/register-http-audit";
 import pkg from "#package" with { type: "json" };
 
-import {
-  authPlugin,
-  buildSessionCookieOptions,
-  SESSION_COOKIE_NAME,
-} from "./auth.js";
+import { authPlugin, buildSessionCookieOptions } from "./auth.js";
 import { buildApplicationModule } from "./composition-root/application.module.js";
+import { SESSION_COOKIE_NAME } from "./composition-root/iam.module.js";
 import { buildClientAdministrationRoutes } from "./features/iam/routes/client-administration.routes.js";
 import { buildConnectedApplicationsRoutes } from "./features/iam/routes/connected-applications.routes.js";
 import { buildIamRoutes } from "./features/iam/routes/index.js";
@@ -34,12 +33,49 @@ export async function buildServer(
     typeof buildApplicationModule
   > = buildApplicationModule,
 ) {
+  const webPeer = process.env["TRUSTED_WEB_ADDRESS"];
+  const localSwagger = process.env["NOLIA_LOCAL_SWAGGER"] === "true";
+  if (webPeer !== undefined && isIP(webPeer) !== 4) {
+    throw new Error("Invalid API Web ingress configuration");
+  }
+  const webOrigin = webPeer ? process.env["WEB_ORIGIN"] : undefined;
+  const origin = webOrigin ? new URL(webOrigin) : undefined;
+  if (
+    webPeer &&
+    (origin?.protocol !== "https:" || origin.origin !== webOrigin)
+  ) {
+    throw new Error("Invalid API Web origin");
+  }
+  if (localSwagger && origin?.hostname !== "localhost") {
+    throw new Error("Swagger requires the local HTTPS ingress");
+  }
   const app = Fastify({
     ...httpLoggingOptions(),
-    trustProxy: process.env["TRUST_PROXY"] === "true",
+    trustProxy: webPeer
+      ? (address, hop) => hop === 0 && address === webPeer
+      : false,
   });
 
   registerHttpRequestLogging(app);
+  app.addHook("onRequest", async (request, reply) => {
+    const raw = request.raw;
+    const headers = raw.headersDistinct;
+    if (
+      webPeer &&
+      (raw.socket.remoteAddress !== webPeer ||
+        headers?.["host"]?.length !== 1 ||
+        headers["host"][0] !== origin?.host ||
+        headers["x-forwarded-proto"]?.length !== 1 ||
+        headers["x-forwarded-proto"][0] !== "https")
+    ) {
+      return reply
+        .status(403)
+        .send({ error: { code: "authorization.forbidden" } });
+    }
+    if ((headers?.["authorization"]?.length ?? 0) > 1) {
+      return reply.status(400).send({ error: { code: "request.invalid" } });
+    }
+  });
 
   // global error handler
   app.setErrorHandler(errorHandler);
@@ -63,7 +99,7 @@ export async function buildServer(
       },
       servers: [
         {
-          url: "http://localhost:3000",
+          url: "/",
         },
       ],
     },
@@ -87,41 +123,6 @@ export async function buildServer(
       resolveSession: container.iam.authentication.resolveSession,
       sessionCookieName: SESSION_COOKIE_NAME,
     });
-    if (container.oauth) {
-      const { buildOAuthRoutes } = await import("#adapters/iam/oauth.routes");
-      await app.register(
-        buildOAuthRoutes(container.oauth, container.securityEvents),
-      );
-    }
-    if (container.mcp) {
-      if (container.oauth?.issuer !== container.mcp.issuer) {
-        throw new Error("Invalid MCP configuration");
-      }
-      const [
-        { buildMcpRoutes },
-        { buildMcpTools },
-        { oauthRequestBudget },
-        { loadMcpApp },
-      ] = await Promise.all([
-        import("#adapters/mcp/mcp.routes"),
-        import("#adapters/mcp/mcp-tools"),
-        import("#adapters/iam/oauth-provider"),
-        import("#adapters/mcp/mcp-app-resource"),
-      ]);
-      await app.register(
-        buildMcpRoutes(
-          container.mcp,
-          container.oauth.admitResource,
-          oauthRequestBudget,
-          buildMcpTools(
-            container.iam.accounts.getCurrentAccount,
-            container.notifications,
-          ),
-          await loadMcpApp(),
-        ),
-      );
-    }
-
     // =========================
     // Routes registration
     // =========================
@@ -166,9 +167,9 @@ export async function buildServer(
       { prefix: `/${apiVersion}/iam` },
     );
 
-    await app.register(swaggerUI, {
-      routePrefix: "/docs",
-    });
+    if (localSwagger) {
+      await app.register(swaggerUI, { routePrefix: "/docs" });
+    }
 
     return app;
   } catch (error) {

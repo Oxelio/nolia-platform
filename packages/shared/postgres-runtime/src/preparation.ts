@@ -10,11 +10,15 @@ import { Migrator } from "kysely/migration";
 import { escapeLiteral } from "pg";
 
 import type { RuntimeDatabase } from "./database.js";
-import { getAllMigrations } from "./migration-inventory.js";
+import {
+  type DatabaseMigrationOptions,
+  getAllMigrations,
+} from "./migration-inventory.js";
 import {
   migrationTable,
   runtimeAccess,
   type RuntimeKind,
+  runtimeKinds,
 } from "./runtime-access.js";
 import { assertRuntimeIdentity } from "./runtime-preflight.js";
 
@@ -37,15 +41,19 @@ export function validateRuntimeLogins(
   logins: RuntimeLogins,
   owner?: RuntimeLogin,
 ): Readonly<Record<RuntimeKind, string>> {
-  const entries = Object.values(logins);
-  const api = scramPassword(logins.api.password);
-  const worker = scramPassword(logins.worker.password);
+  const entries = runtimeKinds.map((runtime) => logins[runtime]);
+  const passwords = runtimeKinds.map((runtime) => {
+    const password = scramPassword(logins[runtime].password);
+    if (!password) {
+      throw new Error("Invalid runtime login configuration");
+    }
+    return [runtime, password] as const;
+  });
   const ownerPassword = owner ? scramPassword(owner.password) : null;
   if (
-    !api ||
-    !worker ||
-    api === worker ||
-    logins.api.user === logins.worker.user ||
+    new Set(passwords.map(([, password]) => password)).size !==
+      runtimeKinds.length ||
+    new Set(entries.map(({ user }) => user)).size !== runtimeKinds.length ||
     entries.some(
       ({ user }) =>
         !/^[a-z_][a-z0-9_]{0,62}$/.test(user) ||
@@ -54,16 +62,13 @@ export function validateRuntimeLogins(
         user === "none",
     ) ||
     (owner &&
-      (entries.some(
-        ({ user, password }) =>
-          user === owner.user || password === owner.password,
-      ) ||
-        api === ownerPassword ||
-        worker === ownerPassword))
+      (!ownerPassword ||
+        entries.some(({ user }) => user === owner.user) ||
+        passwords.some(([, password]) => password === ownerPassword)))
   ) {
     throw new Error("Invalid runtime login configuration");
   }
-  return { api, worker };
+  return Object.fromEntries(passwords) as Record<RuntimeKind, string>;
 }
 
 function scramVerifier(password: string): string {
@@ -82,23 +87,32 @@ export async function assertRuntimeRolesProvisionable(
   db: Kysely<RuntimeDatabase>,
   logins: RuntimeLogins,
 ): Promise<void> {
-  await assertRuntimeIdentity(db, logins.api.user, true);
-  await assertRuntimeIdentity(db, logins.worker.user, true);
+  await runtimeKinds.reduce(
+    (previous, runtime) =>
+      previous.then(() =>
+        assertRuntimeIdentity(db, logins[runtime].user, true),
+      ),
+    Promise.resolve(),
+  );
 }
 
-function migrator(db: Kysely<RuntimeDatabase>) {
+function migrator(
+  db: Kysely<RuntimeDatabase>,
+  options: DatabaseMigrationOptions,
+) {
   return new Migrator({
     db,
     migrationTableName: migrationTable,
-    provider: { getMigrations: async () => getAllMigrations() },
+    provider: { getMigrations: async () => getAllMigrations(options) },
   });
 }
 
 export async function migrateDatabase(
   db: Kysely<RuntimeDatabase>,
   direction: "up" | "down",
+  options: DatabaseMigrationOptions = {},
 ): Promise<void> {
-  const migrations = migrator(db);
+  const migrations = migrator(db, options);
   const result =
     direction === "up"
       ? await migrations.migrateToLatest()
@@ -176,10 +190,11 @@ async function provisionRuntimeRole(
 export async function prepareDatabase(
   db: Kysely<RuntimeDatabase>,
   logins: RuntimeLogins,
+  options: DatabaseMigrationOptions = {},
 ) {
   const passwords = validateRuntimeLogins(logins);
   await assertRuntimeRolesProvisionable(db, logins);
-  await migrateDatabase(db, "up");
+  await migrateDatabase(db, "up", options);
   try {
     await initializeIamConfiguration(db.$pickTables<keyof IamDatabase>());
   } catch {
@@ -199,19 +214,18 @@ export async function prepareDatabase(
       await sql`revoke temporary, create on database ${database} from public`.execute(
         trx,
       );
-      await provisionRuntimeRole(
-        trx,
-        connection,
-        "api",
-        logins.api.user,
-        passwords.api,
-      );
-      await provisionRuntimeRole(
-        trx,
-        connection,
-        "worker",
-        logins.worker.user,
-        passwords.worker,
+      await runtimeKinds.reduce(
+        (previous, runtime) =>
+          previous.then(() =>
+            provisionRuntimeRole(
+              trx,
+              connection,
+              runtime,
+              logins[runtime].user,
+              passwords[runtime],
+            ),
+          ),
+        Promise.resolve(),
       );
     });
   } catch {

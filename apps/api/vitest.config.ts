@@ -11,6 +11,12 @@ export default defineConfig({
           import.meta.url,
         ),
       ),
+      "@architecture/iam-persistence-kysely/oauth-credentials": fileURLToPath(
+        new URL(
+          "../../packages/adapters/iam/persistence-kysely/src/oauth/index.ts",
+          import.meta.url,
+        ),
+      ),
       "@architecture/iam-persistence-kysely": fileURLToPath(
         new URL(
           "../../packages/adapters/iam/persistence-kysely/src/index.ts",
@@ -27,7 +33,6 @@ export default defineConfig({
   },
   test: {
     environment: "node",
-    globalSetup: ["./mcp-app.build.ts"],
     exclude: ["**/dist/**", "**/node_modules/**"],
     coverage: {
       provider: "v8",
@@ -36,7 +41,6 @@ export default defineConfig({
       allowExternal: true,
       include: [
         "src/**/*.ts",
-        "src/adapters/mcp/view/**/*.tsx",
         "test/manual-oauth/**/*.ts",
         "../../packages/adapters/audit/persistence-kysely/src/**/*.ts",
         "../../packages/adapters/iam/persistence-kysely/src/**/*.ts",
