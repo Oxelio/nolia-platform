@@ -13,6 +13,7 @@ import {
   verifyImages,
   verifyNetworkAvailability,
   withDatabaseLock,
+  withStackLock,
 } from "./installation-docker.ts";
 import type { Installation } from "./installation-state.ts";
 
@@ -284,6 +285,61 @@ test("engine reservation excludes a second directory and a surviving one-off mig
     /ACTIVE_MIGRATION/u,
   );
   assert.equal(name, undefined);
+});
+
+test("first creations serialize across databases and recheck shared storage", () => {
+  const first = installation();
+  const second = installation();
+  second.settings = newSettings("other", "alias");
+  second.settings.volumes.redis = first.settings.volumes.redis;
+  for (const candidate of [first, second]) {
+    candidate.identity.lifecycle = "pending";
+    delete candidate.identity.creationStarted;
+    delete candidate.identity.storageDigest;
+  }
+  const source = "a".repeat(40);
+  const owners = new Map<string, string>();
+  let sequence = 0;
+  let volume = "";
+  const run: Run = (args) => {
+    if (args[0] === "create") {
+      const name = args[args.indexOf("--name") + 1];
+      if (owners.has(name)) {
+        throw new Error("busy");
+      }
+      const id = String(++sequence).padStart(64, "0");
+      owners.set(name, id);
+      return id;
+    }
+    if (args[0] === "rm") {
+      for (const [name, id] of owners) {
+        if (id === args[1]) {
+          owners.delete(name);
+          return id;
+        }
+      }
+      assert.fail("not an owned reservation");
+    }
+    if (args[0] === "volume" && args.length === 3) {
+      assert.ok(owners.has("nolia-first-creation"));
+      return volume;
+    }
+    return "";
+  };
+  const contend = () => withStackLock(run, second, source, () => assert.fail());
+  withStackLock(run, first, source, () => {
+    const held = new Map(owners);
+    assert.throws(contend, /LOCK_UNAVAILABLE/u);
+    assert.deepEqual(owners, held);
+    volume = first.settings.volumes.redis;
+  });
+  assert.equal(owners.size, 0);
+  assert.throws(contend, /EXISTING_VOLUME/u);
+  assert.equal(owners.size, 0);
+  withStackLock(run, installation(), source, () => {
+    assert.equal(owners.has("nolia-first-creation"), false);
+  });
+  assert.equal(owners.size, 0);
 });
 
 test("new initialization rejects labeled or unlabeled colliding volumes", () => {

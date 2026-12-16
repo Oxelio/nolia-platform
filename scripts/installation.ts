@@ -36,6 +36,7 @@ import {
   verifyNetworkAvailability,
   verifyWorkloads,
   withDatabaseLock,
+  withStackLock,
 } from "./installation-docker.ts";
 import { verifyNativeBuild } from "./installation-native.ts";
 import {
@@ -836,7 +837,7 @@ function runStack(
     ]);
   }
   verifyImages(run, source);
-  withDatabaseLock(run, installation.settings, source, () => {
+  withStackLock(run, installation, source, () => {
     assertResources(run, installation);
     assertCurrentConfiguration(run, directory, installation);
     verifyCredentialMounts(run, directory, installation, source);

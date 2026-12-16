@@ -144,8 +144,11 @@ secrets/identities block role reconciliation. The managed command quiesces the
 runtime set, waits for dependencies, checks preparation's exit status and only
 then starts runtimes. Native and managed preparation serialize through an
 installation directory lock and an Engine reservation keyed by PostgreSQL
-volume. The latter is a never-started, network-isolated container using the
-local candidate API image. A running one-off migration also blocks admission.
+volume. First creation also reserves `nolia-first-creation` across the local
+Engine before rechecking project, volume and network availability. Concurrent
+first starts must retry after the holder finishes, even for unrelated projects.
+Both reservations use never-started, network-isolated containers from the
+local candidate API image and release only their own container IDs. A running one-off migration also blocks admission.
 Do not run external preparation/migration commands concurrently. Do not
 replace, restore or edit storage, the authority or its journal out of band.
 The metadata checks detect drift, not tampering by a Docker administrator.
@@ -270,8 +273,9 @@ an installation lock after interruption require explicit inspection. Establish
 that no managed/native/preparation process is active before removing a stale
 lock. If a stale Engine reservation remains, identify the exact never-started
 `nolia-operation-…` container for the PostgreSQL volume (see `operationName`
-in [the Docker adapter](../../scripts/installation-docker.ts)), confirm its
-image and ownership, and remove only that verified container by ID without
+in [the Docker adapter](../../scripts/installation-docker.ts)) or the shared
+`nolia-first-creation` container. Confirm no first creation is running on this
+Engine, verify image and ownership, and remove only that container by ID without
 force or volume removal. Do not remove an unknown reservation.
 Select only a complete verified authority matching the intended operation.
 Keep staged keys during recovery. Once resource creation starts, a missing

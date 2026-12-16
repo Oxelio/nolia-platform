@@ -486,9 +486,9 @@ export function operationName(settings: Settings): string {
   return "nolia-operation-" + digest(settings.volumes.postgres);
 }
 
-export function withDatabaseLock(
+function withReservation(
   run: Run,
-  settings: Settings,
+  name: string,
   source: string,
   work: () => void,
 ): void {
@@ -503,7 +503,7 @@ export function withDatabaseLock(
       "--network",
       "none",
       "--name",
-      operationName(settings),
+      name,
       "--entrypoint",
       "/bin/false",
       "architecture-web-api:" + source,
@@ -516,6 +516,19 @@ export function withDatabaseLock(
     "DATABASE_OPERATION_LOCK_UNVERIFIED",
   );
   try {
+    work();
+  } finally {
+    run(["rm", id]);
+  }
+}
+
+export function withDatabaseLock(
+  run: Run,
+  settings: Settings,
+  source: string,
+  work: () => void,
+): void {
+  withReservation(run, operationName(settings), source, () => {
     // Compose run one-offs need not have a container-number label. A client
     // timeout can leave the preceding migration running after releasing a lock.
     requireCondition(
@@ -530,9 +543,28 @@ export function withDatabaseLock(
       "ACTIVE_MIGRATION_REQUIRES_OPERATOR_INSPECTION",
     );
     work();
-  } finally {
-    run(["rm", id]);
-  }
+  });
+}
+
+export function withStackLock(
+  run: Run,
+  installation: Installation,
+  source: string,
+  work: () => void,
+): void {
+  const { identity, settings } = installation;
+  withDatabaseLock(run, settings, source, () => {
+    if (identity.lifecycle !== "pending" || identity.creationStarted) {
+      work();
+      return;
+    }
+    // Different PostgreSQL names can still share a project, volume or subnet.
+    withReservation(run, "nolia-first-creation", source, () => {
+      assertFresh(run, settings);
+      verifyNetworkAvailability(run, settings);
+      work();
+    });
+  });
 }
 
 function authenticate(
