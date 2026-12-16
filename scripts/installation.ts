@@ -278,6 +278,8 @@ export function prepareAndStart(
   composition(["run", "--rm", "--no-deps", "migrate"]);
   if (!native) {
     beforeRuntimeStart();
+    // Replacing a network can reconnect an old container without its static address.
+    // Recreate the quiesced runtime set from the validated model and keep named volumes.
     composition([
       "up",
       "-d",
@@ -285,6 +287,7 @@ export function prepareAndStart(
       "--wait-timeout",
       "90",
       "--no-deps",
+      "--force-recreate",
       "api",
       "oauth",
       "worker",

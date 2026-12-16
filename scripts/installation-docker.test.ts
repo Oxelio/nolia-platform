@@ -7,6 +7,7 @@ import {
   assertFresh,
   assertResources,
   capabilities,
+  containers,
   verifyCredentials,
   verifyImages,
   verifyNetworkAvailability,
@@ -27,6 +28,20 @@ function installation(): Installation {
     },
   };
 }
+test("project inventory excludes probes labelled by their Compose-built image", () => {
+  const run: Run = (args) => {
+    assert.deepEqual(args, [
+      "ps",
+      "-aq",
+      "--filter",
+      "label=com.docker.compose.project=fixture",
+      "--filter",
+      "label=com.docker.compose.container-number",
+    ]);
+    return "";
+  };
+  assert.deepEqual(containers(run, "fixture"), []);
+});
 test("global subnet collisions and changed project networks fail before mutation", () => {
   const current = installation();
   const calls: string[][] = [];

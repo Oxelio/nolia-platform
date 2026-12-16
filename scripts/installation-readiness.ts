@@ -125,6 +125,12 @@ export function runtimeReadiness(
     (c) => c.Config.Labels["com.docker.compose.service"] === "web",
   );
   requireCondition(web?.State.Running, "WEB_RUNTIME_NOT_RUNNING");
+  requireCondition(
+    web.NetworkSettings?.Networks?.[
+      installation.settings.project + "_web-ingress"
+    ]?.IPAddress === installation.settings.network.webAddress,
+    "WEB_INGRESS_PEER_ADDRESS_CONFLICT",
+  );
   let trust: ReturnType<typeof caddyIdentity> | undefined;
   const deadline = Date.now() + 45_000;
   while (!trust && Date.now() < deadline) {
@@ -173,7 +179,8 @@ export function runtimeReadiness(
   requireCondition(worker?.State.Running, "WORKER_RUNTIME_NOT_RUNNING");
   let heartbeat = false;
   let progress = false;
-  while (Date.now() < deadline && (!heartbeat || !progress)) {
+  const workerDeadline = Date.now() + 30_000;
+  while (Date.now() < workerDeadline && (!heartbeat || !progress)) {
     const records = run(["logs", "--since", since, "--tail", "200", worker.Id])
       .split("\n")
       .flatMap((line) => {

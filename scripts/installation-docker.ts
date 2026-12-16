@@ -101,14 +101,18 @@ interface Container {
   };
   NetworkSettings?: {
     Ports?: Record<string, { HostIp: string; HostPort: string }[] | null>;
+    Networks?: Record<string, { IPAddress?: string }>;
   };
 }
 export function containers(run: Run, project: string): Container[] {
+  // Compose build also stamps project/service labels on images and their diagnostic containers.
   const ids = run([
     "ps",
     "-aq",
     "--filter",
     "label=com.docker.compose.project=" + project,
+    "--filter",
+    "label=com.docker.compose.container-number",
   ])
     .split(/\s+/u)
     .filter(Boolean);
