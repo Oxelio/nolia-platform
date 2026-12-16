@@ -226,7 +226,23 @@ test(
           "')",
       );
       const original = loadInstallation(directory);
+      const credentialInventory = () =>
+        sql(
+          "select md5(string_agg(rolname || coalesce(rolpassword, ''), ',' order by rolname)) from pg_authid where rolname like 'architecture%'",
+        );
+      const credentialsBeforeRestart = credentialInventory();
+      composition([
+        "stop",
+        "api",
+        "oauth",
+        "worker",
+        "web",
+        "postgres",
+        "redis",
+        "mailpit",
+      ]);
       cli(["up", "--dir", directory]);
+      assert.equal(credentialInventory(), credentialsBeforeRestart);
       assert.equal(sql("select cipher from work313_preservation"), sealed);
       assert.equal(
         digest(loadInstallation(directory).identity.caddy),
@@ -234,10 +250,6 @@ test(
       );
 
       // Missing source material must refuse before role reconciliation, without replacing it.
-      const credentialInventory = () =>
-        sql(
-          "select md5(string_agg(rolname || coalesce(rolpassword, ''), ',' order by rolname)) from pg_authid where rolname like 'architecture%'",
-        );
       const credentialsBeforeRefusal = credentialInventory();
       const secretsPath = join(authorityDirectory(directory), "secrets.json");
       const savedSecrets = privateRead(secretsPath);
@@ -264,6 +276,7 @@ test(
           "--dir",
           directory,
           "--build",
+          "--inspect",
         ],
         {
           cwd: repository,
@@ -301,6 +314,13 @@ test(
         nativeReady,
         true,
         "managed native API did not become ready",
+      );
+      const inspector = await fetch("http://127.0.0.1:9229/json/list");
+      assert.equal(inspector.status, 200);
+      const targets = (await inspector.json()) as { url?: string }[];
+      assert.equal(
+        targets.some(({ url }) => url?.endsWith("/apps/api/dist/main.mjs")),
+        true,
       );
       assert.equal(
         codec(loadInstallation(directory).secrets.encryptionKey).open(

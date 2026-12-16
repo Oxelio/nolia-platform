@@ -208,10 +208,19 @@ docker --context <context> compose --env-file <bundle>/compose.env -p <project> 
 docker --context <context> compose --env-file <bundle>/compose.env -p <project> \
   -f docker-compose.yml stop api oauth worker web
 docker --context <context> compose --env-file <bundle>/compose.env -p <project> \
-  -f docker-compose.yml start postgres redis mailpit api oauth worker web
+  -f docker-compose.yml restart --no-deps postgres redis mailpit
 ```
 
-Exclude `migrate` from routine start. Check runtime/HTTPS/Worker readiness after
+After the dependencies are healthy, resume the existing runtime containers:
+
+```sh
+docker --context <context> compose --env-file <bundle>/compose.env -p <project> \
+  -f docker-compose.yml restart --no-deps api oauth worker web
+```
+
+Use `restart --no-deps` for these targeted operations. Plain Compose `start`
+may traverse the preparation dependency even if `migrate` is not named. Include
+`mcp-gateway mcp` for an existing MCP-enabled runtime set. Check runtime/HTTPS/Worker readiness after
 resuming. Only trusted, already-created, unchanged installations qualify for
 these operations. Reconfiguration, rebuild, update, first startup and anything
 invoking preparation require managed validation on the target context. Privileged

@@ -28,6 +28,13 @@ export function ipv4Number(value: unknown): number {
     .split(".")
     .reduce((result, part) => result * 256 + Number(part), 0);
 }
+export function webDynamicRange(settings: NetworkSettings): string {
+  // Keep the fixed Web address outside the half assigned dynamically to API and OAuth.
+  const [a, b, c, base] = settings.webSubnet.split("/")[0]?.split(".") ?? [];
+  const host = Number(settings.webAddress.split(".")[3]);
+  const first = Number(base);
+  return `${a}.${b}.${c}.${host < first + 8 ? first + 8 : first}/29`;
+}
 export function validateNetwork(value: unknown): NetworkSettings {
   if (
     !value ||

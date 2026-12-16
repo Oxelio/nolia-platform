@@ -206,6 +206,7 @@ networks:
     ipam:
       config:
         - subnet: ${NOLIA_WEB_INGRESS_SUBNET:-172.31.252.0/28}
+          ip_range: ${NOLIA_WEB_DYNAMIC_RANGE:-172.31.252.8/29}
 
   mcp-ingress:
     internal: true

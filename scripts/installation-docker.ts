@@ -17,7 +17,7 @@ import {
   requireCondition,
   runtimeNames,
 } from "./installation-config.ts";
-import { ipv4Number } from "./installation-network.ts";
+import { ipv4Number, webDynamicRange } from "./installation-network.ts";
 import type { Installation } from "./installation-state.ts";
 import { privateRead, protection, safePath } from "./installation-state.ts";
 import { workloadIdentity } from "./installation-workload.ts";
@@ -44,11 +44,13 @@ export function dockerRunner(settings: Settings): Run {
       result.status === 0,
       /pool overlaps/iu.test(result.stderr ?? "")
         ? "COMPOSITION_SUBNET_COLLISION_CHOOSE_JOINT_NETWORK_SETTINGS"
-        : /address already in use|port is already allocated/iu.test(
-              result.stderr ?? "",
-            )
-          ? "HOST_PORT_UNAVAILABLE"
-          : "DOCKER_OPERATION_FAILED",
+        : /networking: Address already in use/iu.test(result.stderr ?? "")
+          ? "COMPOSITION_ADDRESS_ALREADY_IN_USE"
+          : /address already in use|port is already allocated/iu.test(
+                result.stderr ?? "",
+              )
+            ? "HOST_PORT_UNAVAILABLE"
+            : "DOCKER_OPERATION_FAILED",
     );
     return result.stdout.trim();
   };
@@ -526,6 +528,7 @@ export function composeTopology(
     NOLIA_CREDENTIAL_UID: String(uid),
     NOLIA_CREDENTIAL_GID: String(gid),
     NOLIA_WEB_INGRESS_SUBNET: settings.network.webSubnet,
+    NOLIA_WEB_DYNAMIC_RANGE: webDynamicRange(settings.network),
     NOLIA_WEB_ADDRESS: settings.network.webAddress,
     NOLIA_MCP_INGRESS_SUBNET: settings.network.ingressSubnet,
     NOLIA_MCP_WEB_IP: settings.network.webMcpAddress,
@@ -564,6 +567,10 @@ export function validateModel(
 ): void {
   const config = model as {
     volumes?: Record<string, { name?: string }>;
+    networks?: Record<
+      string,
+      { ipam?: { config?: { subnet?: string; ip_range?: string }[] } }
+    >;
     services: Record<
       string,
       {
@@ -578,6 +585,14 @@ export function validateModel(
       }
     >;
   };
+  const network = installation.settings.network;
+  const ingress = config.networks?.["web-ingress"]?.ipam?.config;
+  requireCondition(
+    ingress?.length === 1 &&
+      ingress[0]?.subnet === network.webSubnet &&
+      ingress[0].ip_range === webDynamicRange(network),
+    "COMPOSE_WEB_ADDRESS_RESERVATION_CONFLICT",
+  );
   const expected = projectEnvironment(
     installation.settings,
     installation.secrets,

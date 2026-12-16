@@ -1246,6 +1246,7 @@ async function smoke() {
     NOLIA_MCP_GATEWAY_DATABASE_PASSWORD: inputKey(),
     NOLIA_API_ENCRYPTION_KEY: inputKey(),
     NOLIA_WEB_INGRESS_SUBNET: smokeSubnet + ".32/28",
+    NOLIA_WEB_DYNAMIC_RANGE: smokeSubnet + ".40/29",
     NOLIA_WEB_ADDRESS: smokeSubnet + ".34",
     NOLIA_MCP_INGRESS_SUBNET: smokeSubnet + ".0/28",
     NOLIA_MCP_EXCHANGE_SUBNET: smokeSubnet + ".16/28",

@@ -805,17 +805,39 @@ export function main(argv = process.argv.slice(2)): void {
         applied.generation === generation.id && applied.mode === "compose",
         "EXPLICIT_UPDATE_REQUIRED",
       );
-      composition([
-        "start",
-        "postgres",
-        "redis",
-        "mailpit",
-        "api",
-        "oauth",
-        "worker",
-        "web",
-        ...(installation.settings.mcp ? ["mcp-gateway", "mcp"] : []),
-      ]);
+      const current = containers(run, installation.settings.project);
+      const dependencies = ["postgres", "redis", "mailpit"];
+      const runtimes = ["api", "oauth", "worker", "web"];
+      if (installation.settings.mcp) {
+        runtimes.push("mcp-gateway", "mcp");
+      }
+      for (const service of [...dependencies, ...runtimes]) {
+        const matches = current.filter(
+          (container) =>
+            container.Config.Labels["com.docker.compose.service"] === service,
+        );
+        requireCondition(
+          matches.length === 1 &&
+            (!runtimes.includes(service) ||
+              matches[0]?.Config.Image ===
+                `architecture-web-${service}:${source}`),
+          "EXPLICIT_UPDATE_REQUIRED",
+        );
+      }
+      // Compose start traverses service dependencies and can run preparation again.
+      for (const services of [dependencies, runtimes]) {
+        composition([
+          "up",
+          "-d",
+          "--wait",
+          "--wait-timeout",
+          "90",
+          "--no-deps",
+          "--no-recreate",
+          "--no-build",
+          ...services,
+        ]);
+      }
     } else {
       console.log(
         "Checking persistent credentials and preparing the runtime set.",
