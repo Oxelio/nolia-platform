@@ -193,7 +193,7 @@ describe("release source pipeline", () => {
     const manifests = workspaceManifests(
       resolve(import.meta.dirname, "../../../../.."),
     );
-    expect(manifests).toHaveLength(33);
+    expect(manifests).toHaveLength(34);
     expect(manifests).toEqual(
       expect.arrayContaining([
         "packages/adapters/audit/sha256/package.json",
@@ -206,6 +206,7 @@ describe("release source pipeline", () => {
         "apps/mcp-gateway/package.json",
         "apps/oauth/package.json",
         "apps/worker/package.json",
+        "tests/e2e/package.json",
       ]),
     );
     const f = fixture();
