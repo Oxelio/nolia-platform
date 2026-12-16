@@ -323,19 +323,19 @@ variable before running the command). They use synthetic inputs and a disposable
 network-isolated container, not installation credentials.
 
 Use the existing coordinated OAuth/MCP runtime smoke for affected runtime, peer
-and network isolation. Installation adoption/update/native rehearsals must use
+and network isolation. Installation startup/update/native rehearsals must use
 uniquely named disposable projects and protected synthetic state, preserving
 ciphertext, role credentials, issuer/key/resource and CA identity across the
 operation. Record source/image identity, exact commands, results and unavailable
 platform/qualification evidence. Follow
 [TD-INFRA-CONFIG-001 §5](../technical-designs/TD-INFRA-CONFIG-001.md#5-execution-boundaries-and-evidence);
-unit and model tests do not establish populated migration or live private access.
+unit and model tests do not establish managed state preservation or live private access.
 
 The full disposable installation rehearsal is opt-in:
 `RUN_INSTALLATION_REHEARSAL=1 pnpm exec node --test scripts/installation-rehearsal.test.ts`
 (PowerShell: set the environment variable separately). It builds the coherent
 images, checks fresh/repeated startup, populated MFA ciphertext preservation,
 missing-secret refusal, native operation, synthetic private configuration,
-issuer/MCP enrollment and one-time adoption. It creates a new database for
+issuer/MCP enrollment, collision refusal and restart. It creates a new database for
 snapshot recovery and retains its uniquely named stopped project/storage and
 protected evidence for inspection. It never starts a private connector.

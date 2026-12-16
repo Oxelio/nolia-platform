@@ -32,7 +32,7 @@ import {
 } from "./installation-state.ts";
 
 test(
-  "disposable installation preserves populated state through native operation, feature enrollment and adoption",
+  "disposable installation preserves populated state through native operation, feature enrollment and restart",
   {
     skip: process.env["RUN_INSTALLATION_REHEARSAL"] !== "1",
     timeout: 1_800_000,
@@ -51,7 +51,7 @@ test(
     const root = join(repository, ".nolia", "rehearsal-" + project);
     privateDirectory(join(repository, ".nolia"));
     privateDirectory(root);
-    let directory = join(root, "installation");
+    const directory = join(root, "installation");
     let native: ReturnType<typeof spawn> | undefined;
     const context = spawnSync("docker", ["context", "show"], {
       env,
@@ -599,54 +599,32 @@ test(
         "mcp-gateway",
         "mcp",
       ]);
-      const adoptedDirectory = join(root, "adopted");
-      privateDirectory(adoptedDirectory);
-      privateDirectory(join(adoptedDirectory, "workloads"));
-      for (const name of ["gateway", "protocol"]) {
-        privateDirectory(join(adoptedDirectory, "workloads", name));
-        for (const file of ["ca.pem", "cert.pem", "key.pem"]) {
-          privateWrite(
-            join(adoptedDirectory, "workloads", name, file),
-            privateRead(join(directory, "workloads", name, file)),
-          );
-        }
-      }
-      const effectiveSettings = join(root, "effective-settings.json");
-      privateWrite(effectiveSettings, JSON.stringify(enabled.settings));
-      const effectiveSecrets = join(root, "effective-secrets.json");
-      privateWrite(effectiveSecrets, JSON.stringify(enabled.secrets));
-      cli([
-        "adopt",
-        "--dir",
-        adoptedDirectory,
-        "--settings",
-        effectiveSettings,
-        "--secrets",
-        effectiveSecrets,
-        "--backup",
-        backup(enabled, "enabled-backup"),
-        "--snapshot",
-        snapshot,
-      ]);
-      directory = adoptedDirectory;
-      cli(["update", "--dir", directory]);
-      const adopted = loadInstallation(directory);
-      assert.equal(digest(adopted.secrets), digest(enabled.secrets));
+      // Even if all original settings are known, a second directory
+      // cannot take ownership of an already populated project.
+      const collision = join(root, "collision");
+      assert.notEqual(
+        cli(["init", "--dir", collision, "--settings", settingsInput], true)
+          .status,
+        0,
+      );
+      assert.equal(existsSync(join(collision, "authority.json")), false);
+      cli(["up", "--dir", directory]);
+      const resumed = loadInstallation(directory);
+      assert.equal(digest(resumed.secrets), digest(enabled.secrets));
       assert.equal(
-        digest(adopted.identity.caddy),
+        digest(resumed.identity.caddy),
         digest(enabled.identity.caddy),
       );
       assert.equal(
-        adopted.identity.workloadsDigest,
+        resumed.identity.workloadsDigest,
         enabled.identity.workloadsDigest,
       );
       assert.equal(
-        codec(adopted.secrets.encryptionKey).open(
+        codec(resumed.secrets.encryptionKey).open(
           sql("select cipher from work313_preservation"),
         ),
         "synthetic-existing-MFA-secret",
       );
-      assert.equal(adopted.identity.fresh, false);
       t.diagnostic(
         JSON.stringify({
           source,

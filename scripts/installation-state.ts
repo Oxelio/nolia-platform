@@ -43,9 +43,10 @@ import {
 import { installationTool } from "./installation-tools.ts";
 
 export interface Identity {
-  version: 1;
+  version: 2;
+  directoryDigest: string;
+  storageDigest?: string;
   lifecycle: "pending" | "established";
-  fresh?: boolean;
   settingsDigest: string;
   secretsDigest: string;
   creationStarted?: boolean;
@@ -53,7 +54,7 @@ export interface Identity {
   caddyExpected?: boolean;
   caddy?: { certificate: string; key: string };
   previousAuthority?: string;
-  adoption?: { backup: string; snapshot: string };
+  stoppedRuntimeAuthority?: string;
 }
 export interface Installation {
   settings: Settings;
@@ -290,6 +291,13 @@ export function authorityDirectory(directory: string, id?: string): string {
 export function identityPath(directory: string): string {
   return join(authorityDirectory(directory), "identity.json");
 }
+// Bind the sole journal to the original local directory, not to an
+// interchangeable copy of its settings, secrets or generation.
+function directoryDigest(directory: string): string {
+  const path = safePath(directory);
+  const { dev, ino } = lstatSync(path, { bigint: true });
+  return digest({ path, device: String(dev), inode: String(ino) });
+}
 export function loadInstallation(directory: string, id?: string): Installation {
   protection(directory);
   const persistent = authorityDirectory(directory, id);
@@ -303,13 +311,21 @@ export function loadInstallation(directory: string, id?: string): Installation {
   );
   const identity = readJson(join(persistent, "identity.json")) as Identity;
   requireCondition(
-    identity.version === 1 &&
+    identity.version === 2 &&
+      identity.directoryDigest === directoryDigest(directory),
+    "UNKNOWN_OR_MOVED_INSTALLATION_USE_ORIGINAL_OR_ISOLATED_PROJECT",
+  );
+  requireCondition(
+    (identity.storageDigest === undefined ||
+      (typeof identity.storageDigest === "string" &&
+        /^[a-f0-9]{64}$/u.test(identity.storageDigest))) &&
       ["pending", "established"].includes(identity.lifecycle) &&
       Object.keys(identity).every((key) =>
         [
           "version",
           "lifecycle",
-          "fresh",
+          "directoryDigest",
+          "storageDigest",
           "settingsDigest",
           "secretsDigest",
           "creationStarted",
@@ -317,10 +333,13 @@ export function loadInstallation(directory: string, id?: string): Installation {
           "caddyExpected",
           "caddy",
           "previousAuthority",
-          "adoption",
+          "stoppedRuntimeAuthority",
         ].includes(key),
       ) &&
-      [identity.fresh, identity.creationStarted, identity.caddyExpected].every(
+      (identity.stoppedRuntimeAuthority === undefined ||
+        (typeof identity.stoppedRuntimeAuthority === "string" &&
+          /^[a-f0-9]{64}$/u.test(identity.stoppedRuntimeAuthority))) &&
+      [identity.creationStarted, identity.caddyExpected].every(
         (value) => value === undefined || typeof value === "boolean",
       ),
     "INVALID_IDENTITY_RECORD",
@@ -336,8 +355,7 @@ export function persistInstallation(
   directory: string,
   settings: Settings,
   secrets: Secrets,
-  adoption?: Identity["adoption"],
-  facts: Pick<Identity, "caddy" | "caddyExpected" | "workloadsDigest"> = {},
+  facts: Pick<Identity, "workloadsDigest"> = {},
 ): Installation {
   validateSettings(settings);
   validateSecrets(secrets, settings);
@@ -361,12 +379,11 @@ export function persistInstallation(
   privateDirectory(pending);
   const identity: Identity = {
     ...facts,
-    version: 1,
-    lifecycle: adoption ? "established" : "pending",
-    fresh: !adoption,
+    version: 2,
+    directoryDigest: directoryDigest(directory),
+    lifecycle: "pending",
     settingsDigest: digest(settings),
     secretsDigest: digest(secrets),
-    ...(adoption ? { adoption } : {}),
   };
   privateWrite(
     join(pending, "settings.json"),
@@ -424,7 +441,7 @@ export function reconfigureInstallation(
   ] as const) {
     requireCondition(
       equivalentJson(settings[key], current.settings[key]),
-      "INSTALLATION_IDENTITY_CHANGE_REQUIRES_SEPARATE_ADOPTION",
+      "INSTALLATION_IDENTITY_CHANGE_REQUIRES_ISOLATED_PROJECT",
     );
   }
   requireCondition(

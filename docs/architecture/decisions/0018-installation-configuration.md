@@ -27,7 +27,7 @@ and [maintainer acceptance of D1 and D2](https://github.com/Oxelio/nolia-platfor
 
 - Compose and independently authored native environment files: minimal
   tooling, but no adequate shared derivation, persistent identity or safe
-  adoption boundary.
+  first-start boundary.
 - One shared runtime configuration model or custom orchestrator: can centralize
   setup, but couples independent workloads and duplicates Compose's ownership.
 - One operator configuration authority with bounded preparation tooling and
@@ -44,18 +44,23 @@ declarative topology and lifecycle mechanics; each runtime owns its own
 contract and validation. A small tool may initialize, resolve, validate,
 project and invoke bounded startup; it is not a runtime service or generic
 orchestration/configuration framework. A prepared installation supports native
-Compose operations. Replace redundant manual authoring paths after conversion.
+Compose operations. Retire redundant manual authoring paths.
 
-**D2 — Explicit lifecycle and preservation.** Initialization is distinct from
-adoption of an existing installation. Generate independent persistent
-credentials explicitly for new installations. Before first managed startup
-adopt existing project and volume identities, credentials, issuer/resource,
-key rings, CA/workload material and provider settings. Missing or ambiguous
-state fails closed before database preparation. No implicit rotation, reset,
-CA trust installation, origin/issuer switch or change of exposure. Use a
-one-time documented conversion and recoverable rollback, not permanent legacy
-adapters. Restart/stop preserve state; update uses a coherent image set and
-existing serialized preparation/cutover policy.
+**D2 — Fresh initialization and preservation.** The
+[maintainer decision](https://github.com/Oxelio/nolia-platform/issues/313#issuecomment-7776673138)
+supersedes initial conversion of unmanaged installations. This is an intentional
+pre-production breaking change: initialize only a new project with unused
+storage and independent persistent credentials. Never import, overwrite,
+remove, reset or silently reuse unknown resources. On conflict, stop and
+direct the operator to an isolated project and volumes. Keep current schema
+initialization and migrations for the new installation.
+
+Bind one protected local authority and preparation journal to the installation.
+Missing or ambiguous state is not proof of first startup. Restart, stop,
+reconfiguration and explicit updates preserve storage, credentials, key rings,
+issuer/resource and trust identities. Updates use a coherent image set and
+the existing serialized preparation/cutover policy. No implicit rotation,
+CA trust installation, origin/issuer switch or change of exposure.
 
 ## Consequences
 

@@ -72,7 +72,7 @@ the topology/lifecycle owner and each runtime retains its independent validation
 contract. No domain/application package depends on installation tooling.
 
 The [installation tool](../../scripts/installation.ts) owns bounded initialization,
-adoption, projection, validation and managed startup. It authenticates existing
+projection, validation and managed startup. It authenticates existing
 roles before preparation, binds project/context/volume identities, stages complete
 configuration generations, rejects contradictory ambient inputs and preserves
 keys, issuer/resource and CA identity. Native debug paths receive the same stable
@@ -83,7 +83,7 @@ non-root execution and read-only filesystems. The optional connector alone
 receives its protected token file.
 
 See [installation configuration](../development/installation-configuration.md)
-for explicit feature enrollment, one-time conversion, trusted prepared Docker-only
+for explicit feature enrollment, fresh-only initialization, trusted prepared Docker-only
 operations and failure recovery. This tooling grants no production eligibility,
 route change, real-account MCP activation or authority to reset/rotate state.
 

@@ -23,7 +23,10 @@ function installation(): Installation {
     settings,
     secrets,
     identity: {
-      version: 1,
+      version: 2,
+      directoryDigest: digest("fixture"),
+      creationStarted: true,
+      storageDigest: digest("storage"),
       lifecycle: "established",
       settingsDigest: digest(settings),
       secretsDigest: digest(secrets),
@@ -208,6 +211,8 @@ test("wrong role credentials and missing persistent storage refuse before reconc
     true,
   );
   current.identity.lifecycle = "pending";
+  delete current.identity.creationStarted;
+  delete current.identity.storageDigest;
   assert.deepEqual(assertResources(run, current), []);
 });
 test("only explicit psql password denial for the selected login proves rejection", () => {
@@ -289,7 +294,7 @@ test("new initialization rejects labeled or unlabeled colliding volumes", () => 
       : "";
   assert.throws(
     () => assertFresh(run, current.settings),
-    /EXISTING_VOLUME_REQUIRES_ADOPTION/u,
+    /EXISTING_VOLUME_CHOOSE_ISOLATED/u,
   );
 });
 test("capability and source checks fail closed", () => {

@@ -1,7 +1,7 @@
 # Backend runtime operations
 
 > Installation tooling in this candidate becomes effective on main only after
-> integration. Existing installations require explicit adoption; no live cutover
+> integration. Only fresh installations are supported; no live cutover
 > is authorized by this document update.
 
 Use this procedure for the coordinated API, OAuth, Worker, Web, MCP Gateway
@@ -14,7 +14,7 @@ respective processing, isolation and operational requirements.
 ## Preparation and runtime configuration
 
 Use the [installation configuration workflow](installation-configuration.md) for
-initialization, adoption, reconfiguration, managed startup and native debugging.
+initialization, reconfiguration, managed startup and native debugging.
 Use the exact context/project/file/profile prefix reported by `pnpm infra diagnose`
 for native Docker operations. Never run retained Compose without its prepared
 installation.
@@ -274,7 +274,7 @@ backpressure and peer outage.
    revocation and Worker settlement. Compare IAM, Audit and Outbox state.
    Verify independent restarts behind Web ingress before restoring traffic.
 
-Use the managed workflow after adopting/staging the exact installation:
+Use the managed workflow for updates of the same managed installation:
 
 ```sh
 pnpm infra update --dir <installation> --build
@@ -285,20 +285,8 @@ read-only authentication, serialized preparation and affected runtime startup.
 A failed preparation cannot admit the runtime set. Private connector activation
 remains a separate authorized operation using the same prepared bundle.
 
-### Historical OAuth storage migration
-
-Migration 015 is part of the earlier OAuth credential storage change.
-Standard preparation refuses the migration on a database with populated
-legacy OAuth protocol state. A separately authorized migration rehearsal on
-populated disposable legacy state uses the following one-off preparation
-command. The reset removes legacy credentials, families and pending
-interactions and requires explicit client consent again. Ordinary installation
-commands never enable this flag. This historical procedure requires its own
-authorization and is not an installation-adoption recovery shortcut.
-
-```bash
-docker --context <context> compose --env-file <bundle>/compose.env -p <project> -f docker-compose.yml run --rm -e OAUTH_ALLOW_PROTOCOL_RESET=true migrate
-```
+The managed installer initializes the current schema on new storage only.
+It never imports legacy OAuth protocol state or enables a protocol reset.
 
 ## OAuth, MCP and ingress recovery
 

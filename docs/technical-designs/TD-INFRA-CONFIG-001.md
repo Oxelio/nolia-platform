@@ -114,7 +114,7 @@ Preflight capabilities: Node as pinned in the repository; Docker Compose
 | MCP enabled           | Opt-in profile and matching issuer/resource plus valid distinct workload credentials. Native Gateway/Protocol executables remain isolated development/test paths; no new hybrid trust topology.                                                                                                                                                                                                    |
 | Private full stack    | Existing authorized private overlay, dedicated tunnel network, no host Web publication or Swagger, matching canonical hostname/origin, TLS validation, existing approved token and artifact constraints. MCP may be configured but hosted client/real-account qualification remains separate.                                                                                                      |
 
-The supported tool may expose init, adopt, prepare/diagnose and up operations;
+The supported tool may expose init, prepare/diagnose and up operations;
 exact syntax and ergonomic aliases are local choices. Repeated up uses the
 same configuration and stable identities. Explicit feature initialization
 for a never-enabled issuer may create its independent persistent rings and
@@ -129,9 +129,9 @@ Native Compose status/logs/stop and targeted start of already-created
 runtime/dependency containers of the same prepared, unchanged installation
 remain available to a Docker-only host. Exclude the one-shot migrate service
 from a routine restart; check readiness after resuming. Document exact project,
-files, profiles and clean interpolation environment. A securely transferred
+files, profiles and clean interpolation environment. The original local
 prepared bundle can be used without Node during ordinary operation.
-Initialization, adoption, reconfiguration, rebuild/update or any operation
+Initialization, reconfiguration, rebuild/update or any operation
 that invokes preparation must first pass managed validation on the target
 Docker context. For remote contexts, verify target-host paths and file
 access separately; local path existence is not remote mount evidence.
@@ -143,31 +143,35 @@ wrapper for every Docker command.
 
 ## 4. Installation lifecycle and failure handling
 
-**New:** Explicit init with chosen project name and Docker context; inspect
-existing containers/networks/volumes for that identity and any conflicting
-legacy resources. Require an unambiguous new identity, otherwise stop and
-direct to adoption. Persist a pending installation record and independent
-random credentials before resource creation; retries reuse the same material.
-Bind the record to the exact project and volume mapping. Interrupted
-initialization resumes only with matching recorded resources/state; loss or
-ambiguity requires operator recovery. No fallback key or password.
+**New only (breaking change):** The
+[maintainer decision](https://github.com/Oxelio/nolia-platform/issues/313#issuecomment-7776673138)
+supersedes conversion of unmanaged installations in the original Task criteria.
+No legacy importer, migration aid or reset. Keep the current schema migrations.
+Before initialization, inspect project containers, networks and volumes plus
+all requested volume names. On conflict, leave existing state untouched and
+require a distinct project, storage and directory. Persist a pending identity
+and independent credentials; retries before creation retain them.
 
-**Adopt:** Select existing project and exact PostgreSQL, Redis and Caddy
-volumes (including stopped resources). Inventory effective settings from
-operator-owned protected files and existing containers where available,
-not merely old defaults. Compare native and Compose configuration; if they
-disagree, require operator resolution of actual effective identity. Preserve
-the database owner, all provisioned role credentials, API encryption key,
-active issuer/resource, key rings, provider configuration, CA material and
-workload identity, and tunnel state. Require protected recoverable snapshot
-and configuration backup before conversion; document rollback with prior
-coherent image set/configuration and compatible schema. Verify supplied
-credentials using non-mutating authentication before preparation for all
-existing provisioned roles; distinguish absent never-provisioned roles using
-read-only inspection and an explicitly authorized preparation path. Never
-infer missing secrets from a failed login. Secret material cannot be
-reconstructed from database state; refuse until operator recovers it.
-Do not reset protocol state or enable legacy migration reset flags.
+**One local authority:** Bind the identity to the original canonical directory
+and filesystem identity. Reject copied, moved and old-format authorities.
+Use the same directory lock and `applied.json` across configuration generations.
+An absent journal allows automatic preparation only before any creation attempt
+with pristine pending state and no matching resources. Recheck inventory under
+the Engine reservation before creation on every initial preparation path.
+Record creation intent before Compose create. Before starting dependencies,
+bind the Engine ID and existing Compose volume metadata to the protected
+identity. A crash without that binding must not admit unknown storage, even
+with matching labels. No retained Docker witness, database marker or forced
+database recreation. This assumes one trusted local operator, stable storage
+and no concurrent out-of-band Docker or filesystem mutation; metadata is not
+a tamper-proof resource identifier.
+
+Invalidate prior admission before preparation, even on a same-generation retry.
+Only a verified successful preparation admits the corresponding mode and
+source. Native dependencies commit their own configuration without starting
+Web; a recorded stopped runtime projection may survive a native A → B → A
+transition but never admits a running stale service or a Compose restart.
+A missing journal after creation requires explicit recovery.
 
 **Ordinary restart/update:** Reconcile target Docker context, project labels,
 volume names and stored identity; refuse missing expected persistent volumes,
@@ -207,8 +211,8 @@ Never remove unknown or persistent resources automatically. Surface a
 failed preparation, interrupted apply, incompatible version, missing
 secret or ambiguous recovery as a redacted actionable diagnostic.
 No automatic snapshot restore after new writes; existing rollback/repair
-forward policy remains authoritative. Document one-time manual conversion
-and retire redundant legacy authoring paths; no permanent old-format reader.
+forward policy remains authoritative. Retire redundant legacy authoring paths;
+there is no old-format reader.
 
 ## 5. Execution boundaries and evidence
 
@@ -218,13 +222,21 @@ files and isolated fixtures (IAM, manual OAuth, O2 Mailpit); only adjust
 affected consumers. Use existing scripts, Node tests and repository
 [testing policy](../development/testing.md), not a new validation framework.
 
-| Boundary             | Required candidate evidence                                                                                                                                                                                                                                                                                                                                                                                                |
-| -------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Resolver/projections | Table-driven defaults, custom/443 port, private origin, native vs container endpoints, disabled/issuer/MCP combinations, malformed/conflicting inputs, shell/env precedence including Windows case, exact JSON and special-character serialization, required inputs and safe redacted failures.                                                                                                                            |
-| Persistent identity  | Fresh explicit initialization, repeat and interrupted initialization, missing/partial secrets, existing resources with no manifest, wrong project/context/volume/credential, interrupted projection; no writes or role reconciliation on failed preflight. Compare populated disposable adoption, unchanged credentials and MFA decryptability, issuer/key/resource and CA preservation, restart and non-destructive stop. |
-| Composition          | Actual merged config for supported modes, no unexpected ports or networks, service-specific secret inventory (redacted), disabled workloads absent/stopped, preparation failure blocks dependent startup, one coherent candidate and isolated fixtures.                                                                                                                                                                    |
-| Runtime              | Disposable full-stack HTTPS and native debug path with custom ports; retained OAuth/MCP smoke with authenticated workload pair, restricted role and network isolation; synthetic private overlay with normal TLS and no live connector/token. Use existing ingress tests and smoke evidence where applicable.                                                                                                              |
-| Operations/security  | Windows/Linux tooling and protected-file behavior, command failure/timeout, no secrets in output or artifacts, migration/update rehearsal on populated disposable state, documented direct Compose routine operations. Review security, migration, compatibility and operational risks independently.                                                                                                                      |
+| Boundary             | Required candidate evidence                                                                                                                                                                                                                                                                                                                                                                                                         |
+| -------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Resolver/projections | Table-driven defaults, custom/443 port, private origin, native vs container endpoints, disabled/issuer/MCP combinations, malformed/conflicting inputs, shell/env precedence including Windows case, exact JSON and special-character serialization, required inputs and safe redacted failures.                                                                                                                                     |
+| Persistent identity  | Fresh explicit initialization, repeat and interrupted initialization, missing/partial secrets, existing resources with no manifest, wrong project/context/volume/credential, interrupted projection; no writes or role reconciliation on failed preflight. Verify isolated fresh creation, unchanged credentials and MFA decryptability on managed data, issuer/key/resource and CA preservation, restart and non-destructive stop. |
+| Composition          | Actual merged config for supported modes, no unexpected ports or networks, service-specific secret inventory (redacted), disabled workloads absent/stopped, preparation failure blocks dependent startup, one coherent candidate and isolated fixtures.                                                                                                                                                                             |
+| Runtime              | Disposable full-stack HTTPS and native debug path with custom ports; retained OAuth/MCP smoke with authenticated workload pair, restricted role and network isolation; synthetic private overlay with normal TLS and no live connector/token. Use existing ingress tests and smoke evidence where applicable.                                                                                                                       |
+| Operations/security  | Windows/Linux tooling and protected-file behavior, command failure/timeout, no secrets in output or artifacts, migration/update rehearsal on populated disposable state, documented direct Compose routine operations. Review security, migration, compatibility and operational risks independently.                                                                                                                               |
+
+For [#319](https://github.com/Oxelio/nolia-platform/issues/319), verify
+fresh-only authority and refusal of a copied directory. For
+[#320](https://github.com/Oxelio/nolia-platform/issues/320), verify collisions
+after init, interrupted creation, missing or failed journals and native
+A → B → A without Web startup. For [#321](https://github.com/Oxelio/nolia-platform/issues/321),
+rehearse refusal of a second installer and preservation after ordinary restart
+on the new, populated disposable installation instead of legacy conversion.
 
 Keep evidence bound to the exact candidate. Allocate runtime and migration
 rehearsal to implementation/validation, not a duplicate preliminary spike.

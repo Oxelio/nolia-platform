@@ -13,8 +13,8 @@ From the repository root, install the locked dependencies with
 ## Start the complete local stack
 
 This candidate implements [installation configuration](installation-configuration.md).
-It becomes the effective main workflow only after integration. Existing
-installations require the explicit adoption procedure before managed startup.
+It becomes the effective main workflow only after integration. Start with an
+unused project and volumes. The installer cannot import older installations.
 
 From a clean source candidate and a shell without managed environment overrides:
 
@@ -57,7 +57,7 @@ Vite and standalone Gateway/Protocol executables remain isolated development/tes
 interfaces, without a new hybrid/private ingress path.
 
 The [configuration guide](installation-configuration.md) covers protected
-settings changes, explicit issuer/MCP enrollment, existing-installation adoption,
+settings changes, explicit issuer/MCP enrollment, collision handling,
 trusted Docker-only routine operations and recovery. The independent IAM,
 manual OAuth and O2 Mailpit fixtures keep their own synthetic inputs and storage.
 

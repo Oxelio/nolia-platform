@@ -7,8 +7,10 @@ import { test } from "node:test";
 
 import {
   applyPreparation,
+  assertCurrentConfiguration,
   composeArguments,
   requirePrepared,
+  startupPath,
 } from "./installation.ts";
 import {
   newOAuthSecrets,
@@ -19,18 +21,165 @@ import {
 } from "./installation-config.ts";
 import type { Run } from "./installation-docker.ts";
 import {
+  assertResources,
   composeTopology,
+  storageDigest,
   validateModel,
   verifiedDatabase,
 } from "./installation-docker.ts";
 import type { Installation } from "./installation-state.ts";
 import {
   atomicJson,
+  identityPath,
+  loadInstallation,
   persistInstallation,
   privateDirectory,
   publishGeneration,
   readJson,
+  reconfigureInstallation,
 } from "./installation-state.ts";
+
+test("automatic startup requires a pristine pending identity and empty Engine inventory", () => {
+  const scratch = mkdtempSync(join(tmpdir(), "nolia-startup-"));
+  try {
+    const directory = join(scratch, "installation");
+    privateDirectory(directory);
+    const settings = newSettings("fixture", "default");
+    const fresh = persistInstallation(directory, settings, newSecrets());
+    let resources = "";
+    const read: Run = (args) => {
+      assert.ok(args[0] === "ps" || args[1] === "ls");
+      return args[0] === "volume" ? resources : "";
+    };
+    assert.equal(startupPath(read, directory, fresh), "initialize");
+    resources = settings.volumes.postgres;
+    assert.throws(
+      () => startupPath(read, directory, fresh),
+      /CHOOSE_ISOLATED/u,
+    );
+    // Explicit update and native preparation share this preflight. A
+    // pending second directory may not claim even matching project labels.
+    assert.throws(() => assertResources(read, fresh), /CHOOSE_ISOLATED/u);
+    resources = "";
+    for (const facts of [
+      { lifecycle: "established" as const },
+      { storageDigest: "a".repeat(64) },
+      { creationStarted: true },
+      { caddyExpected: true },
+      { previousAuthority: "b".repeat(64) },
+    ]) {
+      assert.throws(
+        () =>
+          startupPath(read, directory, {
+            ...fresh,
+            identity: { ...fresh.identity, ...facts },
+          }),
+        /MISSING_PREPARATION_JOURNAL/u,
+      );
+    }
+    atomicJson(join(directory, "applied.json"), { state: "preparing" });
+    assert.throws(() => startupPath(read, directory, fresh), /INTERRUPTED/u);
+    fresh.identity.lifecycle = "established";
+    assert.equal(startupPath(read, directory, fresh), "resume");
+    const generation = publishGeneration(directory, fresh, "a".repeat(40));
+    assert.throws(
+      () => requirePrepared(directory, generation, "up"),
+      /SUCCESSFUL_PREPARATION/u,
+    );
+  } finally {
+    assert.match(relative(tmpdir(), scratch), /^nolia-startup-[^/\\]+$/u);
+    rmSync(scratch, { recursive: true, force: true });
+  }
+});
+
+test("first create binds only its own storage before startup and fails closed on interruption", () => {
+  const scratch = mkdtempSync(join(tmpdir(), "nolia-create-"));
+  try {
+    const settings = newSettings("fixture", "default");
+    const source = "c".repeat(40);
+    for (const interrupted of [true, false]) {
+      const directory = join(scratch, interrupted ? "interrupted" : "created");
+      privateDirectory(directory);
+      const installation = persistInstallation(
+        directory,
+        settings,
+        newSecrets(),
+      );
+      const generation = publishGeneration(directory, installation, source);
+      let created = false;
+      const run: Run = (args) => {
+        if (args[0] === "ps" || args[0] === "network") {
+          return "";
+        }
+        if (args[0] === "info") {
+          return "synthetic-engine";
+        }
+        assert.equal(args[0], "volume");
+        if (args[1] === "ls") {
+          return created ? Object.values(settings.volumes).join("\n") : "";
+        }
+        assert.equal(args[1], "inspect");
+        const name = args[2] ?? "";
+        return JSON.stringify([
+          {
+            Name: name,
+            CreatedAt: "2026-01-01T10:00:00Z",
+            Driver: "local",
+            Labels: {
+              "com.docker.compose.project": settings.project,
+              "com.docker.compose.volume": name.slice(
+                settings.project.length + 1,
+              ),
+            },
+          },
+        ]);
+      };
+      const composition: Run = (args) => {
+        const { identity } = loadInstallation(directory);
+        assert.equal(identity.creationStarted, true);
+        if (args[0] === "create") {
+          assert.equal(identity.storageDigest, undefined);
+          created = true;
+          if (interrupted) {
+            throw new Error("CREATE_INTERRUPTED");
+          }
+          return "";
+        }
+        assert.equal(args[0], "up");
+        assert.equal(args.at(-1), "postgres");
+        assert.equal(identity.storageDigest, storageDigest(run, settings));
+        throw new Error("STOP_BEFORE_DATABASE_START");
+      };
+      assert.throws(
+        () =>
+          applyPreparation(
+            run,
+            composition,
+            directory,
+            installation,
+            generation,
+            source,
+            "dependencies",
+          ),
+        interrupted ? /CREATE_INTERRUPTED/u : /STOP_BEFORE_DATABASE_START/u,
+      );
+      const saved = loadInstallation(directory);
+      assert.throws(() => startupPath(run, directory, saved), /INTERRUPTED/u);
+      if (interrupted) {
+        assert.throws(() => assertResources(run, saved), /UNKNOWN_STORAGE/u);
+      } else {
+        assert.deepEqual(assertResources(run, saved), []);
+      }
+      assert.throws(
+        () => requirePrepared(directory, generation, "native"),
+        /SUCCESSFUL_PREPARATION/u,
+      );
+    }
+  } finally {
+    assert.match(relative(tmpdir(), scratch), /^nolia-create-[^/\\]+$/u);
+    rmSync(scratch, { recursive: true, force: true });
+  }
+});
 
 test("preparation failure blocks runtime startup, with credentials checked before quiescence", () => {
   const settings = newSettings("fixture", "default");
@@ -39,7 +188,8 @@ test("preparation failure blocks runtime startup, with credentials checked befor
     settings,
     secrets,
     identity: {
-      version: 1,
+      version: 2,
+      directoryDigest: "fixture",
       lifecycle: "established",
       settingsDigest: "",
       secretsDigest: "",
@@ -47,6 +197,8 @@ test("preparation failure blocks runtime startup, with credentials checked befor
   };
   const calls: string[][] = [];
   let databaseCreated = false;
+  let engine = "engine";
+  let createdAt = "2026-01-01T10:00:00Z";
   let running = true;
   let duplicate = false;
   let healthy = true;
@@ -81,12 +233,18 @@ test("preparation failure blocks runtime startup, with credentials checked befor
   });
   const run: Run = (args, input) => {
     calls.push(args);
+    if (args[0] === "info") {
+      return engine;
+    }
     if (args[0] === "volume" && args[1] === "ls") {
       return Object.values(settings.volumes).join("\n");
     }
     if (args[0] === "volume" && args[1] === "inspect") {
       return JSON.stringify([
         {
+          Name: args[2],
+          CreatedAt: createdAt,
+          Driver: "local",
           Labels: {
             "com.docker.compose.project": settings.project,
             "com.docker.compose.volume": args[2]?.endsWith("postgres-data")
@@ -133,6 +291,15 @@ test("preparation failure blocks runtime startup, with credentials checked befor
     }
     return "";
   };
+  installation.identity.creationStarted = true;
+  assert.throws(() => assertResources(run, installation), /UNKNOWN_STORAGE/u);
+  installation.identity.storageDigest = storageDigest(run, settings);
+  engine = "different-engine";
+  assert.throws(() => assertResources(run, installation), /UNKNOWN_STORAGE/u);
+  engine = "engine";
+  createdAt = "2026-01-01T11:00:00Z";
+  assert.throws(() => assertResources(run, installation), /UNKNOWN_STORAGE/u);
+  createdAt = "2026-01-01T10:00:00Z";
   // No host process may receive credentials on ambiguous or stale publication.
   assert.throws(
     () => verifiedDatabase(run, installation),
@@ -172,10 +339,11 @@ test("preparation failure blocks runtime startup, with credentials checked befor
   try {
     const directory = join(scratch, "installation");
     privateDirectory(directory);
-    const saved = persistInstallation(directory, settings, secrets, {
-      backup: "fixture",
-      snapshot: "fixture",
-    });
+    const saved = persistInstallation(directory, settings, secrets);
+    saved.identity.lifecycle = "established";
+    saved.identity.creationStarted = true;
+    saved.identity.storageDigest = installation.identity.storageDigest;
+    atomicJson(identityPath(directory), saved.identity);
     const source = "a".repeat(40);
     const generation = publishGeneration(directory, saved, source);
     const path = join(directory, "applied.json");
@@ -186,6 +354,12 @@ test("preparation failure blocks runtime startup, with credentials checked befor
       mode: "compose",
     });
     requirePrepared(directory, generation, "up");
+    const copy = join(scratch, "copy");
+    privateDirectory(copy);
+    persistInstallation(copy, settings, secrets);
+    atomicJson(identityPath(copy), saved.identity);
+    atomicJson(join(copy, "applied.json"), readJson(path));
+    assert.throws(() => loadInstallation(copy), /UNKNOWN_OR_MOVED/u);
     const prepare = (command: string) =>
       applyPreparation(
         run,
@@ -209,6 +383,9 @@ test("preparation failure blocks runtime startup, with credentials checked befor
     );
     assert.equal(calls.filter((args) => args[0] === "exec").length, 11);
     assert.equal(calls.filter((args) => args[0] === "run").length, 1);
+    // The copy still has the old prepared journal. It cannot authorize
+    // restart, native or admin after this failed same-generation retry.
+    assert.throws(() => loadInstallation(copy), /UNKNOWN_OR_MOVED/u);
     for (const command of ["up", "native", "admin"] as const) {
       assert.throws(
         () => requirePrepared(directory, generation, command),
@@ -218,7 +395,6 @@ test("preparation failure blocks runtime startup, with credentials checked befor
     migrationFails = false;
     roleMissing = true;
     saved.identity.lifecycle = "pending";
-    saved.identity.fresh = true;
     saved.identity.creationStarted = true;
     assert.throws(() => prepare("dependencies"), /MISSING_PROVISIONED_ROLE/u);
     assert.throws(
@@ -233,6 +409,64 @@ test("preparation failure blocks runtime startup, with credentials checked befor
       () => requirePrepared(directory, generation, "up"),
       /SUCCESSFUL_PREPARATION/u,
     );
+    // Native A -> B -> A never starts Web. Its original, stopped A
+    // projection is not a pending reconfiguration and cannot admit a restart.
+    const callsBefore = calls.length;
+    const requested = structuredClone(settings);
+    requested.ports.web++;
+    const web = {
+      State: { Running: false },
+      Config: {
+        Labels: { "com.docker.compose.service": "web" },
+        Env: Object.entries(projectEnvironment(settings, secrets).web).map(
+          ([name, value]) => name + "=" + value,
+        ),
+      },
+      HostConfig: {
+        PortBindings: {
+          "443/tcp": [
+            { HostIp: "127.0.0.1", HostPort: String(settings.ports.web) },
+          ],
+        },
+      },
+    };
+    const inventory: Run = (args) =>
+      args[0] === "ps" ? "web" : JSON.stringify([web]);
+    for (const target of [requested, settings]) {
+      const next = reconfigureInstallation(directory, target, secrets);
+      const nativeGeneration = publishGeneration(directory, next, source);
+      assertCurrentConfiguration(inventory, directory, next);
+      applyPreparation(
+        run,
+        composition,
+        directory,
+        next,
+        nativeGeneration,
+        source,
+        "dependencies",
+      );
+      const loaded = loadInstallation(directory);
+      assert.equal(loaded.identity.previousAuthority, undefined);
+      assert.equal(loaded.identity.caddyExpected, undefined);
+      assertCurrentConfiguration(inventory, directory, loaded);
+      requirePrepared(directory, nativeGeneration, "native");
+      assert.throws(
+        () => requirePrepared(directory, nativeGeneration, "up"),
+        /SUCCESSFUL_PREPARATION/u,
+      );
+      if (target === requested) {
+        web.State.Running = true;
+        assert.throws(() =>
+          assertCurrentConfiguration(inventory, directory, loaded),
+        );
+        web.State.Running = false;
+      }
+    }
+    assert.equal(
+      calls.slice(callsBefore).some((args) => args.includes("web")),
+      false,
+    );
+    assert.deepEqual(loadInstallation(directory).secrets, secrets);
     prepare("update");
     requirePrepared(directory, generation, "up");
     requirePrepared(directory, generation, "admin");
@@ -279,7 +513,8 @@ test(
           settings,
           secrets,
           identity: {
-            version: 1,
+            version: 2,
+            directoryDigest: "fixture",
             lifecycle: "pending",
             settingsDigest: "",
             secretsDigest: "",

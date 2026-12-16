@@ -63,6 +63,14 @@ peer-address settings if an existing network overlaps them.
 
 ## Fresh local installation
 
+**Breaking change:** this installer starts new projects only. There is no
+import, upgrade or reset of an older database, volume or installation
+directory. The normal schema migrations still initialize a new database.
+Choose one permanent, protected local directory per installation. Its canonical
+path and filesystem identity bind the authority and its sole `applied.json`;
+moving or copying that directory does not transfer control. Use the same
+operator, filesystem, directory and local Engine on subsequent runs.
+
 From a clean source candidate and a shell without managed environment overrides:
 
 ```sh
@@ -77,6 +85,17 @@ Select the actual local context (`docker context ls`); Linux commonly uses
 name collisions before saving independent random credentials. The default local
 origin is `https://localhost:5173`, with issuer/MCP disabled. No trust store or
 Cloudflare account is changed. The configuration is retained across starts.
+
+On a collision, leave all existing resources untouched. For example, choose
+a different unused directory and project (which derives three new volume
+names) with the actual local context:
+
+```sh
+pnpm infra init --dir .nolia/local-fresh --project nolia-local-fresh --context default
+```
+
+If other stacks are running, choose unused ports and non-overlapping subnets
+in new settings as well. Never point new settings at the old storage.
 
 For non-default initial settings, create a protected JSON input using
 `newSettings` from the configuration source, change the relevant fields, then
@@ -110,6 +129,15 @@ preparation uses that same API image. `--build` builds the coordinated set.
 Commit source changes before building. A changed candidate needs `update`, not
 an ordinary restart of images from another source.
 
+Only a fresh pending identity with no prior creation, no journal and no matching
+Engine resources may prepare automatically on `up`. All initial preparation
+paths recheck inventory under the Engine reservation. Before first startup,
+the tool records the Engine and the three newly created local volumes by their
+existing names, ownership labels and creation metadata. An interruption before
+that binding is saved requires explicit inspection, not another claim on the
+volumes. If an earlier journal is missing or preparation was interrupted,
+inspect the installation and follow the explicit recovery procedure below.
+
 Before preparation, authenticate all existing runtime roles without changing
 them. A stopped verified database can be resumed first. Missing or conflicting
 secrets/identities block role reconciliation. The managed command quiesces the
@@ -118,7 +146,9 @@ then starts runtimes. Native and managed preparation serialize through an
 installation directory lock and an Engine reservation keyed by PostgreSQL
 volume. The latter is a never-started, network-isolated container using the
 local candidate API image. A running one-off migration also blocks admission.
-Do not run external preparation/migration commands concurrently.
+Do not run external preparation/migration commands concurrently. Do not
+replace, restore or edit storage, the authority or its journal out of band.
+The metadata checks detect drift, not tampering by a Docker administrator.
 
 Each provisioned login must authenticate and independently reject a synthetic
 negative control. Expect one password denial per checked role per verification pass in database
@@ -177,6 +207,9 @@ keys survive later enable/disable operations. MCP additionally requires verified
 distinct workload credentials. A previously staged reconfiguration must be
 applied or explicitly recovered before another is staged. Stopped containers may
 match the recorded previous configuration while the new generation is applied.
+A successful `dependencies` completes the native transition without Web
+activation. Stopped runtime containers can retain the last Compose projection;
+it cannot authorize stale running services, a dependency or Compose restart.
 Running stale optional workloads are refused; they are not silently orphaned.
 
 Project, database/role/volume identities, existing encryption keys and issuer
@@ -185,49 +218,10 @@ issuer material requires the separately controlled cutover. Workload/CA and
 credential rotation likewise remain explicit controlled operations. No command
 edits tunnel routes, Access policy, device trust or a live account.
 
-## Adopt a populated installation once
-
-Quiesce the actual installation using the
-[coordinated cutover policy](backend-runtime-operations.md#coordinated-cutover).
-Inventory the effective context/project, all three volumes, owner and four
-provisioned role credentials, native/container settings, API encryption key,
-issuer/resource and rings, workload/Web CA material, mail/webhook settings and
-connector state. Resolve discrepancies against effective state before conversion.
-Database contents cannot reconstruct missing passwords or encryption keys.
-
-Stage protected `settings.json`, `secrets.json`, a matching configuration backup
-and a recoverable storage snapshot. Keep the database container and its existing
-volume; stopped resources are included in identity checks. Container configuration
-is compared without printing it. The tool authenticates the owner and each
-provisioned runtime role before recording the adopted authority:
-
-```sh
-pnpm infra adopt --dir .nolia/adopted --settings <effective-settings.json> \
-  --secrets <effective-secrets.json> --backup <configuration-backup.json> \
-  --snapshot <protected-snapshot>
-pnpm infra diagnose --dir .nolia/adopted
-pnpm infra update --dir .nolia/adopted --build
-```
-
-Adoption requires the coherent candidate images for CA inspection; use
-`adopt --build` to build them after read-only identity checks when necessary.
-Existing workload identities are compared through bounded in-memory Docker
-archives, without printing private material. The existing Caddy root/key identity
-is recorded before the authority is published. An adopted installation without
-issuer keys has uncertain issuer history: later automatic first-time issuer key
-creation is refused pending a separate authorized identity recovery/enrollment.
-
-An absent/uncertain previously provisioned role is a recovery blocker, not
-permission to invent its credential. Never-provisioned roles require an explicit
-authorized preparation/recovery handoff. Adoption does not run schema migration,
-reset OAuth protocol state, change credentials, switch issuer or replace a CA.
-There is no permanent old environment-file importer. Retire the redundant manual
-authoring files only after successful conversion and preservation evidence.
-
 ## Prepared Docker-only operations
 
 `diagnose` reports the exact project, context, source and launch bundle without
-credential values. A securely transferred prepared installation can perform
+credential values. The original prepared installation can perform
 ordinary operations without Node. Use a clean operator shell, the same local
 context, exact project/file set, unchanged bundle and existing containers/storage.
 Do not inherit `NOLIA_*`, `COMPOSE_*`, application/credential or Docker context

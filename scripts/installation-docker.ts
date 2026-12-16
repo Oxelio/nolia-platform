@@ -145,7 +145,7 @@ export function containers(run: Run, project: string): Container[] {
 export function assertFresh(run: Run, settings: Settings): void {
   requireCondition(
     containers(run, settings.project).length === 0,
-    "EXISTING_PROJECT_REQUIRES_ADOPTION",
+    "EXISTING_PROJECT_CHOOSE_ISOLATED_PROJECT_AND_VOLUMES",
   );
   for (const kind of ["network", "volume"]) {
     requireCondition(
@@ -156,13 +156,13 @@ export function assertFresh(run: Run, settings: Settings): void {
         "--filter",
         "label=com.docker.compose.project=" + settings.project,
       ]) === "",
-      "EXISTING_PROJECT_REQUIRES_ADOPTION",
+      "EXISTING_PROJECT_CHOOSE_ISOLATED_PROJECT_AND_VOLUMES",
     );
   }
   const volumes = new Set(run(["volume", "ls", "-q"]).split(/\s+/u));
   requireCondition(
     Object.values(settings.volumes).every((name) => !volumes.has(name)),
-    "EXISTING_VOLUME_REQUIRES_ADOPTION",
+    "EXISTING_VOLUME_CHOOSE_ISOLATED_PROJECT_AND_VOLUMES",
   );
 }
 export function verifyNetworkAvailability(
@@ -225,32 +225,47 @@ export function verifyNetworkAvailability(
     }
   }
 }
-function assertVolumes(run: Run, installation: Installation): void {
-  const { settings, identity } = installation;
+// Observe the existing local Engine and Compose volumes; never write a
+// marker into a database, persistent volume or additional Docker resource.
+export function storageDigest(run: Run, settings: Settings): string {
   const allVolumes = new Set(run(["volume", "ls", "-q"]).split(/\s+/u));
   const volumeKeys = {
     postgres: "postgres-data",
     redis: "redis-data",
     caddy: "web-caddy-data",
   };
-  for (const [key, name] of Object.entries(settings.volumes)) {
-    if (!allVolumes.has(name)) {
-      requireCondition(
-        identity.lifecycle === "pending" && !identity.creationStarted,
-        "MISSING_PERSISTENT_VOLUME_RECOVER_BACKUP",
-      );
-      continue;
-    }
-    const volume = json<{ Labels: Record<string, string> }[]>(
-      run(["volume", "inspect", name]),
-    )[0];
+  const volumes = [];
+  for (const key of ["postgres", "redis", "caddy"] as const) {
+    const name = settings.volumes[key];
+    requireCondition(
+      allVolumes.has(name),
+      "MISSING_PERSISTENT_VOLUME_RECOVER_BACKUP",
+    );
+    const volume = json<
+      {
+        Labels: Record<string, string>;
+        Driver: string;
+        CreatedAt: string;
+        Name: string;
+      }[]
+    >(run(["volume", "inspect", name]))[0];
     requireCondition(
       volume?.Labels?.["com.docker.compose.project"] === settings.project &&
-        volume.Labels["com.docker.compose.volume"] ===
-          volumeKeys[key as keyof typeof volumeKeys],
+        volume.Labels["com.docker.compose.volume"] === volumeKeys[key] &&
+        volume.Name === name &&
+        volume.Driver === "local" &&
+        typeof volume.CreatedAt === "string" &&
+        Number.isFinite(Date.parse(volume.CreatedAt)),
       "FOREIGN_PERSISTENT_VOLUME",
     );
+    volumes.push({ name, created: volume.CreatedAt });
   }
+  const engine = run(["info", "--format", "{{.ID}}"]);
+  requireCondition(
+    engine && engine !== "<no value>",
+    "UNVERIFIED_DOCKER_ENGINE",
+  );
+  return digest({ engine, volumes });
 }
 
 function assertContainerMount(
@@ -286,8 +301,18 @@ export function assertResources(
   run: Run,
   installation: Installation,
 ): Container[] {
-  assertVolumes(run, installation);
-  const { settings } = installation;
+  const { settings, identity } = installation;
+  if (identity.lifecycle === "pending" && !identity.creationStarted) {
+    requireCondition(!identity.storageDigest, "INVALID_IDENTITY_RECORD");
+    assertFresh(run, settings);
+    return [];
+  }
+  requireCondition(
+    identity.creationStarted &&
+      identity.storageDigest &&
+      storageDigest(run, settings) === identity.storageDigest,
+    "UNKNOWN_STORAGE_RECOVER_OR_CHOOSE_ISOLATED_PROJECT_AND_VOLUMES",
+  );
   const current = containers(run, settings.project);
   for (const container of current) {
     const service = container.Config.Labels["com.docker.compose.service"] ?? "";
@@ -591,7 +616,9 @@ export function verifyCredentials(
       verifyLogin(run, installation, databaseId, login);
     } else {
       requireCondition(
-        identity.lifecycle === "pending" && identity.fresh,
+        identity.lifecycle === "pending" &&
+          identity.creationStarted &&
+          identity.storageDigest,
         "MISSING_PROVISIONED_ROLE_REQUIRES_AUTHORIZED_RECOVERY",
       );
     }

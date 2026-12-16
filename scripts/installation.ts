@@ -5,7 +5,6 @@ import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { parseArgs } from "node:util";
 
-import { existingWorkloadIdentity } from "./installation-adoption.ts";
 import type { Environment, Settings } from "./installation-config.ts";
 import {
   cleanEnvironment,
@@ -29,6 +28,7 @@ import {
   composeTopology,
   containers,
   dockerRunner,
+  storageDigest,
   validateModel,
   verifiedDatabase,
   verifyCredentials,
@@ -202,7 +202,7 @@ function compose(run: Run, bundle: string, settings: Settings): Run {
   const base = composeArguments(repository, bundle, settings);
   return (args, input) => run([...base, ...args], input);
 }
-function assertCurrentConfiguration(
+export function assertCurrentConfiguration(
   run: Run,
   directory: string,
   installation: Installation,
@@ -224,6 +224,22 @@ function assertCurrentConfiguration(
     try {
       assertEffectiveConfiguration([container], installation);
     } catch (error) {
+      // Native preparation updates only dependencies. A stopped runtime may
+      // still carry the last Compose projection, never a running one.
+      if (
+        installation.identity.stoppedRuntimeAuthority &&
+        !container.State.Running &&
+        (runtimeServices.has(service ?? "") || service === "migrate")
+      ) {
+        assertEffectiveConfiguration(
+          [container],
+          loadInstallation(
+            directory,
+            installation.identity.stoppedRuntimeAuthority,
+          ),
+        );
+        continue;
+      }
       if (!previous) {
         throw error;
       }
@@ -323,7 +339,7 @@ function snapshotEvidence(
   snapshot: string | undefined,
   settings: Settings,
   secrets: unknown,
-): { backup: string; snapshot: string } {
+): void {
   requireCondition(
     backup && snapshot,
     "PROTECTED_BACKUP_AND_SNAPSHOT_REQUIRED",
@@ -343,84 +359,6 @@ function snapshotEvidence(
     lstatSync(path).isFile() && lstatSync(path).size > 0,
     "EMPTY_SNAPSHOT",
   );
-  return { backup: digest(saved), snapshot: path };
-}
-function adopt(
-  run: Run,
-  directory: string,
-  settings: Settings,
-  secrets: Installation["secrets"],
-  evidence: { backup: string; snapshot: string },
-  build: boolean,
-): Installation {
-  const candidate: Installation = {
-    settings,
-    secrets,
-    identity: {
-      version: 1,
-      lifecycle: "established",
-      settingsDigest: digest(settings),
-      secretsDigest: digest(secrets),
-      adoption: evidence,
-      caddyExpected: true,
-    },
-  };
-  const current = assertResources(run, candidate);
-  assertEffectiveConfiguration(current, candidate);
-  const database = current.find(
-    (c) => c.Config.Labels["com.docker.compose.service"] === "postgres",
-  );
-  requireCondition(database, "ADOPTION_REQUIRES_EXISTING_DATABASE_CONTAINER");
-  if (!database.State.Running) {
-    run(["start", database.Id]);
-  }
-  verifyCredentials(run, candidate, database.Id);
-  const source = sourceCandidate();
-  cleanCandidate();
-  if (settings.mcp) {
-    const staged = verifyWorkloads(directory);
-    candidate.identity.workloadsDigest = digest(staged);
-    for (const [service, name, identity] of [
-      ["mcp-gateway", "gateway", "mcp-gateway-1"],
-      ["mcp", "protocol", "mcp-protocol-1"],
-    ] as const) {
-      const container = current.find(
-        (item) => item.Config.Labels["com.docker.compose.service"] === service,
-      );
-      requireCondition(
-        container,
-        "ADOPTION_REQUIRES_EFFECTIVE_WORKLOAD_IDENTITY_EVIDENCE",
-      );
-      requireCondition(
-        digest(existingWorkloadIdentity(run, container.Id, identity)) ===
-          digest(JSON.parse(staged[name + "-tls.json"] ?? "")),
-        "STAGED_WORKLOAD_IDENTITY_DIFFERS_FROM_EXISTING_INSTALLATION",
-      );
-    }
-  }
-  if (build) {
-    const generation = projections(directory, candidate, source);
-    const bundle = launchBundle(directory, candidate, generation);
-    const composition = compose(run, bundle, settings);
-    validateConfiguration(run, composition, candidate);
-    composition([
-      "--parallel",
-      "1",
-      "--profile",
-      "mcp",
-      "build",
-      ...runtimeNames,
-    ]);
-  }
-  verifyImages(run, source);
-  const caddy = caddyIdentity(run, candidate, source).identity;
-  return persistInstallation(directory, settings, secrets, evidence, {
-    caddyExpected: true,
-    caddy,
-    ...(candidate.identity.workloadsDigest
-      ? { workloadsDigest: candidate.identity.workloadsDigest }
-      : {}),
-  });
 }
 function parseInvocation(argv: string[]) {
   const { positionals, values } = parseArgs({
@@ -448,7 +386,6 @@ function parseInvocation(argv: string[]) {
     command &&
       [
         "init",
-        "adopt",
         "diagnose",
         "project",
         "up",
@@ -458,7 +395,7 @@ function parseInvocation(argv: string[]) {
         "reconfigure",
         "admin",
       ].includes(command),
-    "USAGE_INSTALLATION_INIT_ADOPT_DIAGNOSE_PROJECT_UP_DEPENDENCIES_UPDATE_NATIVE",
+    "USAGE_INSTALLATION_INIT_DIAGNOSE_PROJECT_UP_DEPENDENCIES_UPDATE_NATIVE",
   );
   requireCondition(values.dir, "EXPLICIT_INSTALLATION_DIRECTORY_REQUIRED");
   const extraPositionals: Record<string, number> = { native: 2, admin: 3 };
@@ -489,7 +426,6 @@ function parseInvocation(argv: string[]) {
 type Options = ReturnType<typeof parseInvocation>["values"];
 
 function initializeFromOptions(
-  run: Run,
   directory: string,
   settings: Settings,
   values: Options,
@@ -501,19 +437,20 @@ function initializeFromOptions(
     const installation = loadInstallation(directory);
     requireCondition(
       installation.identity.lifecycle === "pending" &&
+        !installation.identity.creationStarted &&
+        installation.identity.workloadsDigest ===
+          initialFacts.workloadsDigest &&
         digest(settings) === digest(installation.settings),
       "INITIALIZATION_IDENTITY_CONFLICT",
     );
     return installation;
   }
 
-  assertFresh(run, settings);
   if (values.secrets) {
     return persistInstallation(
       directory,
       settings,
       validateSecrets(readJson(values.secrets), settings),
-      undefined,
       initialFacts,
     );
   } else if (settings.issuer) {
@@ -523,59 +460,33 @@ function initializeFromOptions(
     );
     const secrets = newSecrets();
     secrets.oauth = newOAuthSecrets();
-    return persistInstallation(
-      directory,
-      settings,
-      secrets,
-      undefined,
-      initialFacts,
-    );
+    return persistInstallation(directory, settings, secrets, initialFacts);
   }
   return initializeInstallation(directory, settings);
 }
 
-function adoptFromOptions(
-  run: Run,
-  directory: string,
-  settings: Settings,
-  values: Options,
-): Installation {
-  requireCondition(
-    values.settings && values.secrets,
-    "ADOPTION_REQUIRES_EXPLICIT_EFFECTIVE_INPUTS",
-  );
-  const secrets = validateSecrets(readJson(values.secrets), settings);
-  const evidence = snapshotEvidence(
-    values.backup,
-    values.snapshot,
-    settings,
-    secrets,
-  );
-  return adopt(run, directory, settings, secrets, evidence, values.build);
-}
-
-function saveInstallation(
-  command: string,
-  directory: string,
-  values: Options,
-): void {
+function saveInstallation(directory: string, values: Options): void {
   const settings = values.settings
     ? validateSettings(readJson(values.settings))
     : newSettings(values.project ?? "", values.context ?? "");
   const run = dockerRunner(settings);
   capabilities(run, settings.context);
+  assertFresh(run, settings);
   verifyNetworkAvailability(run, settings);
-  const installation =
-    command === "init"
-      ? initializeFromOptions(run, directory, settings, values)
-      : adoptFromOptions(run, directory, settings, values);
-  if (settings.mcp) {
-    installation.identity.workloadsDigest ??= digest(
-      verifyWorkloads(directory),
+  if (!existsSync(dirname(directory))) {
+    requireCondition(
+      dirname(directory) === join(repository, ".nolia"),
+      "CREATE_PROTECTED_PARENT_FIRST",
     );
-    atomicJson(identityPath(directory), installation.identity);
+    mkdirSync(dirname(directory), { mode: 0o700 });
+    protection(dirname(directory), true);
   }
-  assertResources(run, installation);
+  privateDirectory(directory);
+  withInstallationLock(directory, () => {
+    assertFresh(run, settings);
+    const installation = initializeFromOptions(directory, settings, values);
+    assertResources(run, installation);
+  });
   console.log(
     "Installation identity saved; no database preparation or runtime activation performed.",
   );
@@ -613,10 +524,6 @@ function stageReconfiguration(
     installation.secrets,
   );
   if (!installation.secrets.oauth && settings.issuer) {
-    requireCondition(
-      installation.identity.fresh,
-      "ISSUER_HISTORY_UNCERTAIN_RECOVER_AUTHORIZED_IDENTITY",
-    );
     requireCondition(
       values["initialize-issuer"],
       "EXPLICIT_FIRST_ISSUER_INITIALIZATION_REQUIRED",
@@ -759,6 +666,38 @@ export function requirePrepared(
   );
 }
 
+// Absence is not a request to migrate. Re-check the actual Engine under
+// its reservation as well as before writing projections or building images.
+export function startupPath(
+  run: Run,
+  directory: string,
+  installation: Installation,
+): "initialize" | "resume" {
+  const { identity, settings } = installation;
+  const journal = lstatSync(safePath(join(directory, "applied.json")), {
+    throwIfNoEntry: false,
+  });
+  if (journal) {
+    requireCondition(
+      journal.isFile() && identity.lifecycle === "established",
+      "INTERRUPTED_PREPARATION_RECOVER_EXPLICITLY",
+    );
+    return "resume";
+  }
+  requireCondition(
+    identity.lifecycle === "pending" &&
+      identity.storageDigest === undefined &&
+      identity.creationStarted === undefined &&
+      identity.previousAuthority === undefined &&
+      identity.stoppedRuntimeAuthority === undefined &&
+      identity.caddy === undefined &&
+      identity.caddyExpected === undefined,
+    "MISSING_PREPARATION_JOURNAL_RECOVER_EXPLICITLY",
+  );
+  assertFresh(run, settings);
+  return "initialize";
+}
+
 function resumeInstallation(
   run: Run,
   composition: Run,
@@ -843,6 +782,13 @@ export function applyPreparation(
           "mailpit",
           "web",
         ]);
+        // A failed/interrupted create has no binding. Never claim whatever
+        // happens to exist on a later invocation.
+        installation.identity.storageDigest = storageDigest(
+          run,
+          installation.settings,
+        );
+        atomicJson(identityPath(directory), installation.identity);
       }
     },
     () => {
@@ -850,7 +796,18 @@ export function applyPreparation(
       atomicJson(identityPath(directory), installation.identity);
     },
   );
+  verifyGeneration(directory, generation, installation, source);
   installation.identity.lifecycle = "established";
+  if (command === "dependencies" && installation.identity.previousAuthority) {
+    installation.identity.stoppedRuntimeAuthority ??=
+      installation.identity.previousAuthority;
+    if (
+      installation.identity.stoppedRuntimeAuthority === generation.configuration
+    ) {
+      delete installation.identity.stoppedRuntimeAuthority;
+    }
+    delete installation.identity.previousAuthority;
+  }
   atomicJson(identityPath(directory), installation.identity);
   atomicJson(join(directory, "applied.json"), {
     ...admission,
@@ -900,7 +857,10 @@ function runStack(
       }
     }
     const startedAt = new Date().toISOString();
-    if (command === "up" && existsSync(join(directory, "applied.json"))) {
+    if (
+      command === "up" &&
+      startupPath(run, directory, installation) === "resume"
+    ) {
       resumeInstallation(
         run,
         composition,
@@ -932,6 +892,7 @@ function runStack(
         startedAt,
       );
       delete installation.identity.previousAuthority;
+      delete installation.identity.stoppedRuntimeAuthority;
       atomicJson(identityPath(directory), installation.identity);
     }
     console.log(
@@ -947,22 +908,11 @@ export function main(argv = process.argv.slice(2)): void {
     parseInvocation(argv);
   cleanEnvironment(process.env);
   const directory = installationPath(repository, directoryInput);
-  if (["init", "adopt"].includes(command)) {
-    if (!existsSync(dirname(directory))) {
-      requireCondition(
-        dirname(directory) === join(repository, ".nolia"),
-        "CREATE_PROTECTED_PARENT_FIRST",
-      );
-      mkdirSync(dirname(directory), { mode: 0o700 });
-      protection(dirname(directory), true);
-    }
-    privateDirectory(directory);
+  if (command === "init") {
+    saveInstallation(directory, values);
+    return;
   }
   withInstallationLock(directory, () => {
-    if (command === "init" || command === "adopt") {
-      saveInstallation(command, directory, values);
-      return;
-    }
     const installation = loadInstallation(directory);
     requireCondition(
       command !== "dependencies" || installation.settings.mode === "local",
@@ -978,6 +928,9 @@ export function main(argv = process.argv.slice(2)): void {
     verifyNetworkAvailability(run, installation.settings);
     assertResources(run, installation);
     assertCurrentConfiguration(run, directory, installation);
+    if (command === "up") {
+      startupPath(run, directory, installation);
+    }
     if (command === "reconfigure") {
       stageReconfiguration(run, directory, installation, values);
       return;

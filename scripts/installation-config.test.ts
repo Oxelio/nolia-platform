@@ -73,6 +73,8 @@ test("Windows executable selection is explicit, local and independent of PATH", 
     "D:/Tools/../git.exe",
     "D:/Tools/other.exe",
     "D:/Tools./git.exe",
+    "D:/Too?ls/git.exe",
+    "D:/Tools /git.exe",
   ]) {
     assert.throws(
       () => windowsToolPath("git", path, inspect),

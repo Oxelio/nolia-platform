@@ -35,7 +35,7 @@ export function windowsToolPath(
     parts.every(
       (part) =>
         part.length &&
-        !/[\p{Cc}<>:"|?*]|[. ]$/u.test(part) &&
+        !/[\p{Cc}<>:"|?*]|(?:[. ]$)/u.test(part) &&
         !/^(?:con|prn|aux|nul|(?:com|lpt)[1-9¹²³])(?:\.|$)/iu.test(part),
     ) &&
     windowsTools[tool].some(
