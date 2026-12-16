@@ -7,12 +7,13 @@ import {
   writeFileSync,
 } from "node:fs";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { join, relative } from "node:path";
 import { test } from "node:test";
 
 import {
   cleanEnvironment,
   digest,
+  equivalentJson,
   newOAuthSecrets,
   newSecrets,
   newSettings,
@@ -38,8 +39,21 @@ import {
 } from "./installation-state.ts";
 
 const source = "a".repeat(40);
+test("semantic JSON equality preserves ring ordering without depending on object formatting", () => {
+  assert.equal(
+    equivalentJson(
+      { ring: ["active", "previous"], enabled: true },
+      { enabled: true, ring: ["active", "previous"] },
+    ),
+    true,
+  );
+  assert.equal(
+    equivalentJson(["active", "previous"], ["previous", "active"]),
+    false,
+  );
+});
 test(
-  "reconfiguration atomically switches authority and refuses credential or issuer replacement",
+  "reconfiguration atomically switches authority and retains existing identity",
   { timeout: 240_000 },
   () => {
     const scratch = mkdtempSync(join(tmpdir(), "nolia-reconfigure-test-"));
@@ -79,6 +93,10 @@ test(
       );
       assert.equal(privateRead(join(directory, "authority.json")), pointer);
     } finally {
+      assert.match(
+        relative(tmpdir(), scratch),
+        /^nolia-(?:config|reconfigure)-test-[^/\\]+$/u,
+      );
       rmSync(scratch, { recursive: true, force: true });
     }
   },

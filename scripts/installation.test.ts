@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
-import { join, resolve } from "node:path";
+import { join, relative, resolve } from "node:path";
 import { test } from "node:test";
 
 import { composeArguments, prepareAndStart } from "./installation.ts";
@@ -236,6 +236,7 @@ test(
         0,
         "actual raw env runtime values must match exactly",
       );
+      writeFileSync(join(scratch, "empty.env"), "");
       for (const filename of [
         "compose.iam-test.yml",
         "compose.manual-oauth.yml",
@@ -243,7 +244,16 @@ test(
       ]) {
         const fixture = spawnSync(
           "docker",
-          ["compose", "-f", filename, "config", "--format", "json"],
+          [
+            "compose",
+            "--env-file",
+            join(scratch, "empty.env"),
+            "-f",
+            filename,
+            "config",
+            "--format",
+            "json",
+          ],
           { encoding: "utf8", timeout: 30_000 },
         );
         assert.equal(
@@ -254,6 +264,10 @@ test(
         assert.equal(fixture.stdout.includes(scratch), false);
       }
     } finally {
+      assert.match(
+        relative(tmpdir(), scratch),
+        /^nolia-compose-model-[^/\\]+$/u,
+      );
       rmSync(scratch, { recursive: true, force: true });
     }
   },

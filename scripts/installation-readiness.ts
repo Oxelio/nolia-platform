@@ -112,7 +112,8 @@ for(const path of paths){let ready=false;while(Date.now()<deadline&&!ready){read
 });`;
 const peerProbe = `
 const fs=require('node:fs'),https=require('node:https');const gateway=Boolean(process.env.MCP_GATEWAY_CONFIG);const c=JSON.parse(process.env[gateway?'MCP_GATEWAY_CONFIG':'MCP_PROTOCOL_CONFIG']);const endpoint=gateway?c.peer.endpoint:c.origins[0].endpoint;
-const r=https.get(endpoint,{ca:fs.readFileSync(c.tls.caFile),cert:fs.readFileSync(c.tls.certFile),key:fs.readFileSync(c.tls.keyFile),timeout:5000},s=>{s.resume();if(!s.statusCode||s.statusCode>=500)process.exitCode=1;});r.on('error',()=>process.exit(1));r.on('timeout',()=>{r.destroy();process.exitCode=1});`;
+const target=new URL(endpoint);if(gateway)target.pathname='/ready';
+const r=https.get(target,{ca:fs.readFileSync(c.tls.caFile),cert:fs.readFileSync(c.tls.certFile),key:fs.readFileSync(c.tls.keyFile),timeout:5000},s=>{s.resume();if(gateway?s.statusCode!==204:!s.statusCode||s.statusCode>=500)process.exitCode=1;});r.on('error',()=>process.exit(1));r.on('timeout',()=>{r.destroy();process.exitCode=1});`;
 export function runtimeReadiness(
   run: Run,
   installation: Installation,

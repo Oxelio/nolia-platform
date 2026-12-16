@@ -9,6 +9,7 @@ import {
   capabilities,
   verifyCredentials,
   verifyImages,
+  verifyNetworkAvailability,
 } from "./installation-docker.ts";
 import type { Installation } from "./installation-state.ts";
 
@@ -26,6 +27,62 @@ function installation(): Installation {
     },
   };
 }
+test("global subnet collisions and changed project networks fail before mutation", () => {
+  const current = installation();
+  const calls: string[][] = [];
+  const runner =
+    (own: boolean, subnet: string): Run =>
+    (args) => {
+      calls.push(args);
+      return args[1] === "ls"
+        ? "network"
+        : JSON.stringify({
+            ipam: [{ Subnet: subnet }],
+            labels: {
+              "com.docker.compose.project": own
+                ? current.settings.project
+                : "another-project",
+              "com.docker.compose.network": "web-ingress",
+            },
+          });
+    };
+  assert.throws(
+    () =>
+      verifyNetworkAvailability(
+        runner(false, current.settings.network.webSubnet),
+        current.settings,
+      ),
+    /SUBNET_COLLISION/u,
+  );
+  assert.doesNotThrow(() =>
+    verifyNetworkAvailability(
+      runner(true, current.settings.network.webSubnet),
+      current.settings,
+    ),
+  );
+  assert.throws(
+    () =>
+      verifyNetworkAvailability(
+        runner(true, "10.20.30.0/28"),
+        current.settings,
+      ),
+    /QUIESCENT_DOWN/u,
+  );
+  assert.doesNotThrow(() =>
+    verifyNetworkAvailability(
+      runner(true, "10.20.30.0/28"),
+      current.settings,
+      true,
+    ),
+  );
+  assert.equal(
+    calls.every(
+      (args) =>
+        args[0] === "network" && ["ls", "inspect"].includes(args[1] ?? ""),
+    ),
+    true,
+  );
+});
 test("preparation credential checks use stdin, reject trust authentication and preserve all existing roles", () => {
   const current = installation();
   const calls: string[][] = [];

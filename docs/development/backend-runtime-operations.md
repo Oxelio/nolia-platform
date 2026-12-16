@@ -1,5 +1,9 @@
 # Backend runtime operations
 
+> Installation tooling in this candidate becomes effective on main only after
+> integration. Existing installations require explicit adoption; no live cutover
+> is authorized by this document update.
+
 Use this procedure for the coordinated API, OAuth, Worker, Web, MCP Gateway
 and MCP protocol release.
 The [Worker design](../technical-designs/TD-WORKER-001.md) and
@@ -8,6 +12,12 @@ The [Worker design](../technical-designs/TD-WORKER-001.md) and
 respective processing, isolation and operational requirements.
 
 ## Preparation and runtime configuration
+
+Use the [installation configuration workflow](installation-configuration.md) for
+initialization, adoption, reconfiguration, managed startup and native debugging.
+Use the exact context/project/file/profile prefix reported by `pnpm infra diagnose`
+for native Docker operations. Never run retained Compose without its prepared
+installation.
 
 Pin all six images to the same source candidate. Reuse the
 API image for its one-shot `dist/scripts/migrate-up.mjs` preparation command.
@@ -18,9 +28,10 @@ in place.
 The preparation environment contains database host, port and name, the
 preparation login, and the `API_DATABASE_*`, `OAUTH_DATABASE_*`,
 `WORKER_DATABASE_*` and `MCP_GATEWAY_DATABASE_*` user/password pairs.
-Each privileged runtime receives its own restricted credentials. In Compose,
-`NOLIA_OAUTH_DATABASE_PASSWORD` and `NOLIA_MCP_GATEWAY_DATABASE_PASSWORD`
-each supply matching credentials to preparation and the respective runtime. The
+Each privileged runtime receives only its own restricted credentials through a
+protected per-service projection. The installation authority supplies the same
+credential to preparation and its owning runtime; Compose interpolation contains
+no passwords. The
 [runtime access inventory](../../packages/shared/postgres-runtime/src/runtime-access.ts)
 defines the exact grants. OAuth has `UPDATE` on `iam_users.updated_at` to
 permit PostgreSQL's account row lock. Its other account capabilities are
@@ -46,7 +57,8 @@ replica count.
 
 ## OAuth configuration and rotation
 
-Set `DELEGATED_OAUTH_ISSUER` to the canonical public HTTPS origin.
+The following remain independent runtime contracts, projected by the installation
+tool for managed operation. The issuer is the derived canonical public HTTPS origin.
 OAuth and Gateway receive `DELEGATED_OAUTH_ACCESS_TOKEN_KEYS` as the same
 JSON array of canonical base64url-encoded 32-byte keys. API, OAuth and
 Gateway use the same resource-only `MCP_CONFIG`. When enabled, its keys are
@@ -70,10 +82,9 @@ Set the issuer to the same canonical HTTPS origin used by Web, API email links
 and browser requests. Keep existing issuer state and keys when upgrading a
 stack. Changing an active issuer requires a planned migration. API and OAuth
 accept forwarded requests from the exact Web address on `web-ingress`.
-`NOLIA_WEB_ADDRESS` configures that address, with `172.31.252.2` as the
-default. Set `NOLIA_WEB_INGRESS_SUBNET` with it when resolving an IPAM
-collision. The separate MCP ingress address and workload identities stay in
-effect.
+The installation settings jointly validate Web/MCP subnets and peer addresses;
+network changes require controlled non-destructive recreation after quiescence.
+The separate MCP ingress address and workload identities stay in effect.
 
 ## Web certificate trust
 
@@ -81,14 +92,13 @@ The base Compose stack publishes Caddy HTTPS on loopback. Web's root and key
 persist in the project-scoped `web-caddy-data` volume. Use a distinct Compose
 project for disposable fixtures. Keep existing database, Redis and Web CA
 volumes when updating the stack. The Web CA is separate from the MCP workload CA.
-When using loopback port 443, set both `NOLIA_WEB_PORT=443` and
-`NOLIA_WEB_ORIGIN=https://localhost` so Web and API receive the canonical
-origin without the default port suffix.
+A configured loopback port 443 derives `https://localhost` for every consumer;
+there is no independent origin override.
 
 Export only the Web root certificate from the intended running project.
 
 ```sh
-docker compose cp web:/data/caddy/pki/authorities/local/root.crt ./nolia-web-root.crt
+docker --context <context> compose --env-file <bundle>/compose.env -p <project> -f docker-compose.yml cp web:/data/caddy/pki/authorities/local/root.crt ./nolia-web-root.crt
 openssl x509 -in ./nolia-web-root.crt -noout -fingerprint -sha256
 ```
 
@@ -107,17 +117,17 @@ from each enrolled device. Never export the CA private key to a client.
 Use the existing remotely managed `nolia-local` tunnel and the owner-only
 WARP/Access policy for `nolia-web.internal` on TCP 443. The private overlay
 removes the Web host publication and Swagger. Cloudflared shares only the
-dedicated `tunnel-ingress` network with Web. Set
-`NOLIA_WEB_ORIGIN=https://nolia-web.internal`. Keep the existing token in
-the operator-restricted repository-root `.env` as `CLOUDFLARE_TUNNEL_TOKEN`.
-Docker Compose places the value at `/run/secrets/tunnel_token`, owned by root
-with mode `0444` in the connector container. Cloudflared reads it through
-`--token-file`. The environment-sourced secret requires a writable container
-filesystem so Compose can install the file. Cloudflared runs as non-root,
-with no Linux capabilities, and has read-only access to the secret. Recreate
-the connector to replace the container copy. Keep the token and trust material
-out of source, transcripts and CI, and keep the connector out of container
-commits or exports.
+dedicated `tunnel-ingress` network with Web. Private settings derive the exact
+HTTPS origin and require the protected persistent connector token. The tool
+projects that token to a protected file; Compose mounts it only into the
+connector at `/run/secrets/tunnel_token`. Cloudflared reads `--token-file`.
+The connector runs non-root with a read-only filesystem, no Linux capabilities
+and a read-only token mount. On Linux its UID/GID match the protected file owner;
+on Windows the host ACL and actual mount access are verified separately. File
+secret ownership/mode declarations do not remap bind-file permissions.
+Recreate the connector only in the separately authorized cutover when changing
+its selected token generation. Keep the token out of arguments, transcripts,
+container exports and build contexts. Managed startup never starts a connector.
 
 The [ADR-0017 D26 decision](../architecture/decisions/0017-single-web-ingress-and-private-access.md)
 limits the selected connector artifact to the assessed Linux/amd64 build and
@@ -148,8 +158,9 @@ Install only the verified Web root on the approved device, with explicit
 authorization for trust-store changes.
 
 ```sh
-docker compose -f docker-compose.yml -f compose.private.yml up -d --build web api oauth worker mailpit
-docker compose -f docker-compose.yml -f compose.private.yml up -d cloudflared
+pnpm infra update --dir <installation> --build
+# After separate operator authorization and the qualified Web check:
+docker --context <context> compose --env-file <bundle>/compose.env -p <project> -f docker-compose.yml -f compose.private.yml up -d --no-deps cloudflared
 ```
 
 With operator authorization, exercise HTTPS from the approved enrolled device
@@ -157,7 +168,7 @@ with normal certificate validation. Record actual denial from outside the
 approved identity or device scope and for destinations outside the approved
 hostname and port. Verify that API, OAuth and MCP workloads have no direct
 remote exposure. Use
-`docker compose -f docker-compose.yml -f compose.private.yml stop cloudflared`
+the same prepared context/project/file prefix followed by `stop cloudflared`
 to verify loss of access, then start the connector and verify access returns.
 If qualification fails, stop the replacement connector and restore the previous
 validated deployment and matching origin, credentials and authorized routes.
@@ -168,8 +179,9 @@ and verify it is unreachable through alternate routes. Identify the obsolete
 experimental connector, volumes and CA trust entries before removing them.
 Handle route removal, device trust removal and CA cleanup as separate authorized
 actions. Keep active and rollback resources until their dependencies are cleared.
-To rotate the token, use the existing tunnel, update the protected `.env`, and
-recreate the connector.
+For an explicitly authorized token replacement, retain the existing tunnel,
+stage the protected token through reconfiguration and recreate only its selected
+connector generation after the controlled checks.
 
 [ADR-0017](../architecture/decisions/0017-single-web-ingress-and-private-access.md)
 limits the pinned Caddy artifact to local development, synthetic validation
@@ -180,69 +192,25 @@ production eligibility and remediation.
 
 ## MCP network and workload configuration
 
-The Compose profile `mcp` includes the Gateway and protocol services.
-Enable the matching resource declarations and stage workload configuration and
-certificates before starting the profile. With the profile omitted, Web, API
-and OAuth can run without the MCP services.
+The installation's explicit MCP setting selects the Compose `mcp` profile and
+projects the coherent resource/issuer declarations to API, OAuth and Gateway.
+Protocol receives its own private peer contract without database or issuer keys.
+With MCP disabled, no resource declaration or MCP service is admitted; stale
+running optional workloads require explicit stop/drain.
 
-For the default Compose IPAM, use the following private addresses and JSON
-objects. The JSON can be serialized as one line for each environment setting.
+The [configuration resolver](../../scripts/installation-config.ts) derives JSON
+listeners and authenticated peer identities from jointly validated IPAM settings.
+The Gateway's public listener binds its MCP ingress interface; its private
+listener binds the exchange interface. Protocol joins only the isolated exchange
+network, while Gateway reaches PostgreSQL on its own database network. The MCP
+services publish no host ports. PostgreSQL, Redis and Mailpit use configured
+loopback host ports; Web provides HTTPS ingress without publishing API directly.
 
-```json
-{
-  "trustedProxyAddress": "172.31.254.2",
-  "publicListen": { "address": "172.31.254.3", "port": 3002 },
-  "privateListen": { "address": "172.31.253.2", "port": 3003 },
-  "tls": {
-    "caFile": "/run/mcp-tls/ca.pem",
-    "certFile": "/run/mcp-tls/cert.pem",
-    "keyFile": "/run/mcp-tls/key.pem"
-  },
-  "peer": {
-    "identity": "mcp-protocol-1",
-    "endpoint": "https://mcp-protocol-1:3004/protocol"
-  }
-}
-```
-
-Set that object as `MCP_GATEWAY_CONFIG`. The public listener must bind its
-ingress interface, and the private listener its exchange interface. Align the
-trusted proxy address with Web's fixed IP on the ingress network. The
-protocol container joins the internal exchange network only. The Gateway
-reaches PostgreSQL on its own database network. The two MCP services publish
-no host ports. Compose publishes the existing development database, Redis and
-Mailpit ports on loopback. Web provides HTTPS access to API routes, and Compose
-does not publish the API port directly.
-
-The `MCP_PROTOCOL_CONFIG` object for the same pair is
-
-```json
-{
-  "issuer": "https://nolia.example.test",
-  "listen": { "address": "172.31.253.3", "port": 3004 },
-  "tls": {
-    "caFile": "/run/mcp-tls/ca.pem",
-    "certFile": "/run/mcp-tls/cert.pem",
-    "keyFile": "/run/mcp-tls/key.pem"
-  },
-  "origins": [
-    {
-      "identity": "mcp-gateway-1",
-      "endpoint": "https://mcp-gateway-1:3003/consume"
-    }
-  ]
-}
-```
-
-Set the issuer to the same canonical HTTPS origin as OAuth and Gateway.
-Reserve non-overlapping subnets via `NOLIA_MCP_INGRESS_SUBNET` and
-`NOLIA_MCP_EXCHANGE_SUBNET` if deployment IPAM requires a change. Set the
-corresponding `NOLIA_MCP_WEB_IP`, `NOLIA_MCP_GATEWAY_PUBLIC_IP`,
-`NOLIA_MCP_GATEWAY_PRIVATE_IP` and `NOLIA_MCP_PROTOCOL_PRIVATE_IP`, and
-update the runtime JSON settings together. Use a Docker Engine with isolated
-bridge gateway mode for the exchange network. Before admitting production
-traffic, verify the protocol container cannot reach PostgreSQL, Redis,
-other application listeners, provider interfaces or host administration.
+Each workload receives only its own read-only `/run/mcp-tls` directory. Host
+source directories and files remain protected. Match the non-root runtime UID/GID
+to the Linux file owner; the managed path probes actual container access before
+starting either workload. Private peer identities continue to be certificate DNS
+SANs, independent of OS user IDs. Workload CA and Web CA are separate.
 
 ### Workload certificate issuance and rotation
 
@@ -271,9 +239,9 @@ openssl verify -CAfile workload-ca.pem -verify_hostname "$name" "$name-cert.pem"
 ```
 
 Stage each workload's `ca.pem`, `cert.pem` and `key.pem` in its own protected
-directory, readable by that container's non-root identity. Set
-`NOLIA_MCP_GATEWAY_TLS_DIR` and `NOLIA_MCP_PROTOCOL_TLS_DIR` to those
-directories. Compose mounts them read-only at `/run/mcp-tls` separately.
+directory, readable by that container's non-root identity. Stage those directories as the installation's `workloads/gateway` and
+`workloads/protocol`. The tool verifies custody, distinct keys, exact SANs, usage,
+chain and expiry before projecting their read-only mounts.
 
 Renew at least 30 days before expiry. Check each leaf with
 `openssl x509 -in cert.pem -noout -checkend 2592000`. For CA rollover,
@@ -306,17 +274,16 @@ backpressure and peer outage.
    revocation and Worker settlement. Compare IAM, Audit and Outbox state.
    Verify independent restarts behind Web ingress before restoring traffic.
 
-These local Compose commands stage an enabled MCP deployment after
-quiescence and configuration:
+Use the managed workflow after adopting/staging the exact installation:
 
-```bash
-docker compose --profile mcp build api oauth worker web mcp-gateway mcp
-docker compose up -d --wait postgres redis mailpit
-docker compose up --force-recreate --no-deps --exit-code-from migrate migrate
-docker compose --profile mcp up -d --no-deps worker oauth api web mcp-gateway mcp
+```sh
+pnpm infra update --dir <installation> --build
 ```
 
-Run all commands under the same Compose project and release configuration.
+The bounded command performs the preflight, quiescence, dependency wait,
+read-only authentication, serialized preparation and affected runtime startup.
+A failed preparation cannot admit the runtime set. Private connector activation
+remains a separate authorized operation using the same prepared bundle.
 
 ### Historical OAuth storage migration
 
@@ -325,10 +292,12 @@ Standard preparation refuses the migration on a database with populated
 legacy OAuth protocol state. A separately authorized migration rehearsal on
 populated disposable legacy state uses the following one-off preparation
 command. The reset removes legacy credentials, families and pending
-interactions and requires explicit client consent again.
+interactions and requires explicit client consent again. Ordinary installation
+commands never enable this flag. This historical procedure requires its own
+authorization and is not an installation-adoption recovery shortcut.
 
 ```bash
-docker compose run --rm -e OAUTH_ALLOW_PROTOCOL_RESET=true migrate
+docker --context <context> compose --env-file <bundle>/compose.env -p <project> -f docker-compose.yml run --rm -e OAUTH_ALLOW_PROTOCOL_RESET=true migrate
 ```
 
 ## OAuth, MCP and ingress recovery

@@ -3,7 +3,6 @@ dist
 .env
 .env.*
 !.env.example
-!apps/api/.env.preparation.example
 coverage
 .npmrc
 release-output

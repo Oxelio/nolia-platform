@@ -1,13 +1,16 @@
 import { execFileSync, spawnSync } from "node:child_process";
-import { existsSync, lstatSync, mkdirSync } from "node:fs";
+import { randomUUID } from "node:crypto";
+import { existsSync, lstatSync, mkdirSync, renameSync } from "node:fs";
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { parseArgs } from "node:util";
 
+import { existingWorkloadIdentity } from "./installation-adoption.ts";
 import type { Environment, Settings } from "./installation-config.ts";
 import {
   cleanEnvironment,
   digest,
+  equivalentJson,
   newOAuthSecrets,
   newSecrets,
   newSettings,
@@ -29,8 +32,15 @@ import {
   validateModel,
   verifyCredentials,
   verifyImages,
+  verifyNetworkAvailability,
   verifyWorkloads,
 } from "./installation-docker.ts";
+import { verifyNativeBuild } from "./installation-native.ts";
+import {
+  caddyIdentity,
+  runtimeReadiness,
+  verifyCredentialMounts,
+} from "./installation-readiness.ts";
 import type { Generation, Installation } from "./installation-state.ts";
 import {
   atomicJson,
@@ -116,7 +126,7 @@ function projections(
   const extras: Record<string, string> = settings.mcp
     ? verifyWorkloads(directory)
     : {};
-  if (installation.secrets.tunnelToken) {
+  if (settings.mode === "private" && installation.secrets.tunnelToken) {
     extras["tunnel-token"] = installation.secrets.tunnelToken;
   }
   if (settings.mcp) {
@@ -139,42 +149,44 @@ function launchBundle(
   const bundles = join(directory, "launch");
   privateDirectory(bundles);
   const target = join(bundles, generation.id);
+  const topology = composeTopology(
+    installation.settings,
+    generationPath,
+    generation.source,
+  );
+  topology["NOLIA_MCP_GATEWAY_TLS_DIR"] = join(
+    directory,
+    "workloads",
+    "gateway",
+  ).replaceAll("\\", "/");
+  topology["NOLIA_MCP_PROTOCOL_TLS_DIR"] = join(
+    directory,
+    "workloads",
+    "protocol",
+  ).replaceAll("\\", "/");
+  topology["NOLIA_TUNNEL_TOKEN_FILE"] = join(
+    generationPath,
+    "tunnel-token",
+  ).replaceAll("\\", "/");
+  const interpolation = topologyFile(topology);
+  const identity = JSON.stringify({
+    source: generation.source,
+    generation: generation.id,
+  });
   if (!existsSync(target)) {
-    privateDirectory(target);
-    const topology = composeTopology(
-      installation.settings,
-      generationPath,
-      generation.source,
-    );
-    topology["NOLIA_MCP_GATEWAY_TLS_DIR"] = join(
-      directory,
-      "workloads",
-      "gateway",
-    ).replaceAll("\\", "/");
-    topology["NOLIA_MCP_PROTOCOL_TLS_DIR"] = join(
-      directory,
-      "workloads",
-      "protocol",
-    ).replaceAll("\\", "/");
-    topology["NOLIA_TUNNEL_TOKEN_FILE"] = join(
-      generationPath,
-      "tunnel-token",
-    ).replaceAll("\\", "/");
-    // No credential values are Compose interpolation inputs.
-    privateWrite(join(target, "compose.env"), topologyFile(topology));
-    privateWrite(
-      join(target, "source.json"),
-      JSON.stringify({ source: generation.source, generation: generation.id }),
-    );
+    const staging = join(bundles, ".staging-" + randomUUID());
+    privateDirectory(staging);
+    privateWrite(join(staging, "compose.env"), interpolation);
+    privateWrite(join(staging, "source.json"), identity);
+    renameSync(staging, target);
   }
-  privateRead(join(target, "compose.env"));
+  requireCondition(
+    privateRead(join(target, "compose.env")) === interpolation &&
+      privateRead(join(target, "source.json")) === identity,
+    "MODIFIED_OR_PARTIAL_LAUNCH_BUNDLE_REPROJECT_FROM_AUTHORITY",
+  );
   return target;
 }
-import {
-  caddyIdentity,
-  runtimeReadiness,
-  verifyCredentialMounts,
-} from "./installation-readiness.ts";
 
 function compose(run: Run, bundle: string, settings: Settings): Run {
   const base = composeArguments(repository, bundle, settings);
@@ -206,7 +218,8 @@ function assertCurrentConfiguration(
         throw error;
       }
       requireCondition(
-        !container.State.Running,
+        !container.State.Running ||
+          ["postgres", "redis", "mailpit"].includes(service ?? ""),
         "QUIESCE_PREVIOUS_CONFIGURATION_BEFORE_UPDATE",
       );
       assertEffectiveConfiguration([container], previous);
@@ -307,8 +320,8 @@ function snapshotEvidence(
     secrets?: unknown;
   };
   requireCondition(
-    digest(saved.settings) === digest(settings) &&
-      digest(saved.secrets) === digest(secrets),
+    equivalentJson(saved.settings, settings) &&
+      equivalentJson(saved.secrets, secrets),
     "CONFIGURATION_BACKUP_CONFLICT",
   );
   const path = safePath(snapshot);
@@ -325,6 +338,7 @@ function adopt(
   settings: Settings,
   secrets: Installation["secrets"],
   evidence: { backup: string; snapshot: string },
+  build: boolean,
 ): Installation {
   const candidate: Installation = {
     settings,
@@ -348,14 +362,52 @@ function adopt(
     run(["start", database.Id]);
   }
   verifyCredentials(run, candidate, database.Id);
-  const saved = persistInstallation(directory, settings, secrets, evidence);
-  saved.identity.caddyExpected = true;
+  const source = sourceCandidate();
+  cleanCandidate();
   if (settings.mcp) {
-    saved.identity.workloadsDigest = digest(verifyWorkloads(directory));
-    atomicJson(identityPath(directory), saved.identity);
+    const staged = verifyWorkloads(directory);
+    candidate.identity.workloadsDigest = digest(staged);
+    for (const [service, name, identity] of [
+      ["mcp-gateway", "gateway", "mcp-gateway-1"],
+      ["mcp", "protocol", "mcp-protocol-1"],
+    ] as const) {
+      const container = current.find(
+        (item) => item.Config.Labels["com.docker.compose.service"] === service,
+      );
+      requireCondition(
+        container,
+        "ADOPTION_REQUIRES_EFFECTIVE_WORKLOAD_IDENTITY_EVIDENCE",
+      );
+      requireCondition(
+        digest(existingWorkloadIdentity(run, container.Id, identity)) ===
+          digest(JSON.parse(staged[name + "-tls.json"] ?? "")),
+        "STAGED_WORKLOAD_IDENTITY_DIFFERS_FROM_EXISTING_INSTALLATION",
+      );
+    }
   }
-  atomicJson(identityPath(directory), saved.identity);
-  return saved;
+  if (build) {
+    const generation = projections(directory, candidate, source);
+    const bundle = launchBundle(directory, candidate, generation);
+    const composition = compose(run, bundle, settings);
+    validateConfiguration(run, composition, candidate);
+    composition([
+      "--parallel",
+      "1",
+      "--profile",
+      "mcp",
+      "build",
+      ...runtimeNames,
+    ]);
+  }
+  verifyImages(run, source);
+  const caddy = caddyIdentity(run, candidate, source).identity;
+  return persistInstallation(directory, settings, secrets, evidence, {
+    caddyExpected: true,
+    caddy,
+    ...(candidate.identity.workloadsDigest
+      ? { workloadsDigest: candidate.identity.workloadsDigest }
+      : {}),
+  });
 }
 export function main(argv = process.argv.slice(2)): void {
   const { positionals, values } = parseArgs({
@@ -387,12 +439,14 @@ export function main(argv = process.argv.slice(2)): void {
         "update",
         "native",
         "reconfigure",
+        "admin",
       ].includes(command),
     "USAGE_INSTALLATION_INIT_ADOPT_DIAGNOSE_PROJECT_UP_DEPENDENCIES_UPDATE_NATIVE",
   );
   requireCondition(values.dir, "EXPLICIT_INSTALLATION_DIRECTORY_REQUIRED");
   requireCondition(
-    positionals.length === (command === "native" ? 2 : 1),
+    positionals.length ===
+      (command === "native" ? 2 : command === "admin" ? 3 : 1),
     "UNEXPECTED_COMMAND_ARGUMENTS",
   );
   requireCondition(
@@ -420,10 +474,11 @@ export function main(argv = process.argv.slice(2)): void {
         : newSettings(values.project ?? "", values.context ?? "");
       const run = dockerRunner(settings);
       capabilities(run, settings.context);
+      verifyNetworkAvailability(run, settings);
       if (command === "init") {
-        if (settings.mcp) {
-          verifyWorkloads(directory);
-        }
+        const initialFacts = settings.mcp
+          ? { workloadsDigest: digest(verifyWorkloads(directory)) }
+          : {};
         if (existsSync(join(directory, "authority.json"))) {
           installation = loadInstallation(directory);
           requireCondition(
@@ -438,6 +493,8 @@ export function main(argv = process.argv.slice(2)): void {
               directory,
               settings,
               validateSecrets(readJson(safePath(values.secrets)), settings),
+              undefined,
+              initialFacts,
             );
           } else if (settings.issuer) {
             requireCondition(
@@ -446,7 +503,13 @@ export function main(argv = process.argv.slice(2)): void {
             );
             const secrets = newSecrets();
             secrets.oauth = newOAuthSecrets();
-            installation = persistInstallation(directory, settings, secrets);
+            installation = persistInstallation(
+              directory,
+              settings,
+              secrets,
+              undefined,
+              initialFacts,
+            );
           } else {
             installation = initializeInstallation(directory, settings);
           }
@@ -466,7 +529,14 @@ export function main(argv = process.argv.slice(2)): void {
           settings,
           secrets,
         );
-        installation = adopt(run, directory, settings, secrets, evidence);
+        installation = adopt(
+          run,
+          directory,
+          settings,
+          secrets,
+          evidence,
+          values.build,
+        );
       }
       if (settings.mcp) {
         installation.identity.workloadsDigest ??= digest(
@@ -481,9 +551,18 @@ export function main(argv = process.argv.slice(2)): void {
       return;
     }
     installation = loadInstallation(directory);
+    requireCondition(
+      command !== "dependencies" || installation.settings.mode === "local",
+      "DEPENDENCIES_DEBUG_REQUIRES_LOCAL_MODE",
+    );
+    console.error(
+      "Validating protected installation and Compose configuration.",
+    );
+    cleanCandidate();
     const source = sourceCandidate();
     const run = dockerRunner(installation.settings);
     capabilities(run, installation.settings.context);
+    verifyNetworkAvailability(run, installation.settings);
     assertResources(run, installation);
     assertCurrentConfiguration(run, directory, installation);
     if (command === "reconfigure") {
@@ -514,12 +593,17 @@ export function main(argv = process.argv.slice(2)): void {
       );
       if (!installation.secrets.oauth && settings.issuer) {
         requireCondition(
+          installation.identity.fresh,
+          "ISSUER_HISTORY_UNCERTAIN_RECOVER_AUTHORIZED_IDENTITY",
+        );
+        requireCondition(
           values["initialize-issuer"],
           "EXPLICIT_FIRST_ISSUER_INITIALIZATION_REQUIRED",
         );
         secrets.oauth ??= newOAuthSecrets();
       }
       validateSecrets(secrets, settings);
+      verifyNetworkAvailability(run, settings, true);
       const database = current.find(
         (container) =>
           container.Config.Labels["com.docker.compose.service"] === "postgres",
@@ -537,11 +621,12 @@ export function main(argv = process.argv.slice(2)): void {
           workloads === installation.identity.workloadsDigest,
         "WORKLOAD_IDENTITY_CHANGE_REQUIRES_CONTROLLED_ROTATION",
       );
-      installation = reconfigureInstallation(directory, settings, secrets);
-      if (workloads) {
-        installation.identity.workloadsDigest = workloads;
-      }
-      atomicJson(identityPath(directory), installation.identity);
+      installation = reconfigureInstallation(
+        directory,
+        settings,
+        secrets,
+        workloads,
+      );
       console.log(
         "Configuration staged atomically; use managed update or dependencies after reviewing the prepared model. No issuer, credential or CA replacement performed.",
       );
@@ -562,6 +647,12 @@ export function main(argv = process.argv.slice(2)): void {
           lifecycle: installation.identity.lifecycle,
           origin: origin(installation.settings),
           composeBundle: bundle,
+          composeArguments: [
+            "docker",
+            "--context",
+            installation.settings.context,
+            ...composeArguments(repository, bundle, installation.settings),
+          ],
           credentials: "redacted",
           readiness:
             "configuration only; runtime and TLS readiness not established",
@@ -570,7 +661,56 @@ export function main(argv = process.argv.slice(2)): void {
       return;
     }
     cleanCandidate();
-    if (command === "native") {
+    if (command === "native" || command === "admin") {
+      verifyNativeBuild(repository, directory, source, values.build);
+      if (command === "admin") {
+        requireCondition(
+          runtime === "email" || runtime === "id",
+          "ADMIN_REQUIRES_EMAIL_OR_ID",
+        );
+        const applied = readJson(join(directory, "applied.json")) as {
+          generation: string;
+        };
+        requireCondition(
+          applied.generation === generation.id,
+          "PREPARE_INSTALLATION_BEFORE_ADMINISTRATION",
+        );
+        const env = readJson(
+          join(
+            generationDirectory(directory, generation.id),
+            "api.native.json",
+          ),
+        ) as Environment;
+        const script =
+          runtime === "email" ? "promote-admin.ts" : "promote-admin-by-id.ts";
+        const child = spawnSync(
+          process.execPath,
+          [
+            join(
+              repository,
+              "apps",
+              "api",
+              "node_modules",
+              "tsx",
+              "dist",
+              "cli.mjs",
+            ),
+            join(repository, "apps", "api", "src", "scripts", script),
+            positionals[2] ?? "",
+          ],
+          {
+            cwd: repository,
+            env: {
+              ...cleanEnvironment(process.env, env),
+              NOLIA_MANAGED_ENV: "1",
+            },
+            stdio: "inherit",
+            windowsHide: true,
+          },
+        );
+        requireCondition(child.status === 0, "ADMINISTRATION_COMMAND_FAILED");
+        return;
+      }
       requireCondition(
         runtime &&
           ["api", "oauth", "worker"].includes(runtime) &&
@@ -627,6 +767,7 @@ export function main(argv = process.argv.slice(2)): void {
       return;
     }
     if (values.build) {
+      console.log("Building all six coordinated source images.");
       composition([
         "--parallel",
         "1",
@@ -645,7 +786,10 @@ export function main(argv = process.argv.slice(2)): void {
         const workload = verifyWorkloads(directory);
         requireCondition(
           Object.values(workload).every(
-            (entry) => JSON.parse(entry).ca !== trust.identity.certificate,
+            (entry) =>
+              !JSON.parse(entry).caFingerprints.includes(
+                trust.identity.certificate,
+              ),
           ),
           "WEB_AND_WORKLOAD_CA_MUST_BE_DISTINCT",
         );
@@ -673,6 +817,9 @@ export function main(argv = process.argv.slice(2)): void {
         ...(installation.settings.mcp ? ["mcp-gateway", "mcp"] : []),
       ]);
     } else {
+      console.log(
+        "Checking persistent credentials and preparing the runtime set.",
+      );
       prepareAndStart(
         run,
         composition,
@@ -710,6 +857,9 @@ export function main(argv = process.argv.slice(2)): void {
     }
     verifyGeneration(directory, generation, installation, source);
     if (command !== "dependencies") {
+      console.log(
+        "Checking trusted HTTPS, runtime readiness and Worker progress.",
+      );
       installation.identity.caddy = runtimeReadiness(
         run,
         installation,

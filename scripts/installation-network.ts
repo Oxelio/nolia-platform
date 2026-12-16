@@ -20,7 +20,7 @@ export const defaultNetwork: NetworkSettings = {
   gatewayPrivateAddress: "172.31.253.2",
   protocolAddress: "172.31.253.3",
 };
-function address(value: unknown): number {
+export function ipv4Number(value: unknown): number {
   if (typeof value !== "string" || isIP(value) !== 4) {
     throw new Error("INVALID_NETWORK_ADDRESS");
   }
@@ -56,13 +56,13 @@ export function validateNetwork(value: unknown): NetworkSettings {
     if (parts?.length !== 2 || parts[1] !== "28") {
       throw new Error("REQUIRES_DISTINCT_28_BIT_COMPOSITION_NETWORKS");
     }
-    const block = address(parts[0]);
+    const block = ipv4Number(parts[0]);
     if (block % 16 !== 0 || blocks.has(block)) {
       throw new Error("OVERLAPPING_COMPOSITION_NETWORKS");
     }
     blocks.add(block);
     for (const peer of peers) {
-      const current = address(peer);
+      const current = ipv4Number(peer);
       if (
         current <= block + 1 ||
         current >= block + 15 ||

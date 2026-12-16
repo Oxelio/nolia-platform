@@ -16,6 +16,7 @@ import { dirname, isAbsolute, join, relative, resolve, sep } from "node:path";
 import type { Secrets, Settings } from "./installation-config.ts";
 import {
   digest,
+  equivalentJson,
   newSecrets,
   origin,
   projectEnvironment,
@@ -28,6 +29,7 @@ import {
 export interface Identity {
   version: 1;
   lifecycle: "pending" | "established";
+  fresh?: boolean;
   settingsDigest: string;
   secretsDigest: string;
   creationStarted?: boolean;
@@ -147,7 +149,9 @@ export function privateRead(path: string): string {
   safePath(path);
   protection(path);
   requireCondition(
-    lstatSync(path).isFile() && lstatSync(path).nlink === 1,
+    lstatSync(path).isFile() &&
+      lstatSync(path).nlink === 1 &&
+      lstatSync(path).size <= 1024 * 1024,
     "UNSAFE_FILE_TYPE",
   );
   return readFileSync(path, "utf8");
@@ -206,7 +210,25 @@ export function loadInstallation(directory: string, id?: string): Installation {
   const identity = readJson(join(persistent, "identity.json")) as Identity;
   requireCondition(
     identity.version === 1 &&
-      ["pending", "established"].includes(identity.lifecycle),
+      ["pending", "established"].includes(identity.lifecycle) &&
+      Object.keys(identity).every((key) =>
+        [
+          "version",
+          "lifecycle",
+          "fresh",
+          "settingsDigest",
+          "secretsDigest",
+          "creationStarted",
+          "workloadsDigest",
+          "caddyExpected",
+          "caddy",
+          "previousAuthority",
+          "adoption",
+        ].includes(key),
+      ) &&
+      [identity.fresh, identity.creationStarted, identity.caddyExpected].every(
+        (value) => value === undefined || typeof value === "boolean",
+      ),
     "INVALID_IDENTITY_RECORD",
   );
   requireCondition(
@@ -221,6 +243,7 @@ export function persistInstallation(
   settings: Settings,
   secrets: Secrets,
   adoption?: Identity["adoption"],
+  facts: Pick<Identity, "caddy" | "caddyExpected" | "workloadsDigest"> = {},
 ): Installation {
   validateSettings(settings);
   validateSecrets(secrets, settings);
@@ -243,8 +266,10 @@ export function persistInstallation(
   );
   privateDirectory(pending);
   const identity: Identity = {
+    ...facts,
     version: 1,
     lifecycle: adoption ? "established" : "pending",
+    fresh: !adoption,
     settingsDigest: digest(settings),
     secretsDigest: digest(secrets),
     ...(adoption ? { adoption } : {}),
@@ -287,6 +312,7 @@ export function reconfigureInstallation(
   directory: string,
   settings: Settings,
   secrets: Secrets,
+  workloadsDigest?: string,
 ): Installation {
   const current = loadInstallation(directory);
   requireCondition(
@@ -303,18 +329,18 @@ export function reconfigureInstallation(
     "volumes",
   ] as const) {
     requireCondition(
-      digest(settings[key]) === digest(current.settings[key]),
+      equivalentJson(settings[key], current.settings[key]),
       "INSTALLATION_IDENTITY_CHANGE_REQUIRES_SEPARATE_ADOPTION",
     );
   }
   requireCondition(
-    digest(secrets.passwords) === digest(current.secrets.passwords) &&
+    equivalentJson(secrets.passwords, current.secrets.passwords) &&
       secrets.encryptionKey === current.secrets.encryptionKey,
     "CREDENTIAL_ROTATION_REQUIRES_CONTROLLED_MIGRATION",
   );
   requireCondition(
     !current.secrets.oauth ||
-      digest(secrets.oauth) === digest(current.secrets.oauth),
+      equivalentJson(secrets.oauth, current.secrets.oauth),
     "ISSUER_KEY_CHANGE_REQUIRES_CONTROLLED_ROTATION",
   );
   requireCondition(
@@ -335,6 +361,7 @@ export function reconfigureInstallation(
   privateDirectory(pending);
   const identity: Identity = {
     ...current.identity,
+    ...(workloadsDigest ? { workloadsDigest } : {}),
     previousAuthority,
     settingsDigest: digest(settings),
     secretsDigest: digest(secrets),
@@ -435,6 +462,12 @@ export function verifyGeneration(
 }
 export function installationPath(repository: string, input: string): string {
   const path = safePath(input);
+  requireCondition(
+    !["\r", "\n", ",", "$", "'", '"', "#"].some((character) =>
+      path.includes(character),
+    ),
+    "UNSUPPORTED_INSTALLATION_PATH_CHARACTERS",
+  );
   const inside = relative(resolve(repository), path);
   if (
     !inside.startsWith(".." + sep) &&

@@ -62,6 +62,31 @@ flowchart LR
     Worker --> Readers[IAM PostgreSQL readers]
 ```
 
+## Installation composition
+
+The candidate implementation of [ADR-0018](decisions/0018-installation-configuration.md)
+uses an operator-owned protected installation authority with distinct persistent
+identities and deterministic per-runtime projections. It becomes effective on
+main only with integration; no operator migration is implied. Compose remains
+the topology/lifecycle owner and each runtime retains its independent validation
+contract. No domain/application package depends on installation tooling.
+
+The [installation tool](../../scripts/installation.ts) owns bounded initialization,
+adoption, projection, validation and managed startup. It authenticates existing
+roles before preparation, binds project/context/volume identities, stages complete
+configuration generations, rejects contradictory ambient inputs and preserves
+keys, issuer/resource and CA identity. Native debug paths receive the same stable
+API encryption and restricted login material with loopback dependency endpoints.
+Only preparation receives all five database credentials; workloads keep their
+existing secret and network boundaries. Workload certificate mounts retain
+non-root execution and read-only filesystems. The optional connector alone
+receives its protected token file.
+
+See [installation configuration](../development/installation-configuration.md)
+for explicit feature enrollment, one-time conversion, trusted prepared Docker-only
+operations and failure recovery. This tooling grants no production eligibility,
+route change, real-account MCP activation or authority to reset/rotate state.
+
 ## IAM capabilities
 
 - `accounts` handles registration, identities, verification, passwords, recovery, export and deletion.

@@ -346,11 +346,6 @@ export function validateSecrets(value: unknown, settings: Settings): Secrets {
     for (const name of ["username", "password", "from"]) {
       textValue(smtp[name]);
     }
-    requireCondition(
-      typeof smtp["from"] === "string" &&
-        /^[^\s@]+@[^\s@]+\.[^\s@]+$/u.test(smtp["from"]),
-      "INVALID_SMTP_FROM",
-    );
   }
   for (const name of ["slack", "sms"] as const) {
     requireCondition(
@@ -407,6 +402,17 @@ export function validateSecrets(value: unknown, settings: Settings): Secrets {
       new Set(rings).size === rings.length,
       "DEPENDENT_ISSUER_KEYS",
     );
+    const otherCredentials = [
+      s["encryptionKey"],
+      ...Object.values(passwords),
+      (s["smtp"] as Record<string, unknown>)["password"],
+      (s["workerSmtp"] as Record<string, unknown>)["password"],
+      s["tunnelToken"],
+    ].map((value) => String(value).normalize("NFKC"));
+    requireCondition(
+      rings.every((value) => !otherCredentials.includes(value)),
+      "CROSS_RUNTIME_KEY_REUSE",
+    );
     const jwks = object(oauth["jwks"], ["keys"], "INVALID_JWKS");
     requireCondition(
       Array.isArray(jwks["keys"]) &&
@@ -433,6 +439,11 @@ export function validateSecrets(value: unknown, settings: Settings): Secrets {
         "INVALID_JWKS",
       );
       kids.add(key["kid"] as string);
+      requireCondition(
+        !rings.includes(key["d"]) &&
+          !otherCredentials.includes(String(key["d"])),
+        "CROSS_RUNTIME_SIGNING_KEY_REUSE",
+      );
       createPrivateKey({ key: raw, format: "jwk" });
     }
   }
@@ -446,6 +457,19 @@ export function origin(settings: Settings): string {
 }
 export function digest(value: unknown): string {
   return createHash("sha256").update(JSON.stringify(value)).digest("hex");
+}
+export function equivalentJson(left: unknown, right: unknown): boolean {
+  const normalize = (value: unknown): unknown =>
+    Array.isArray(value)
+      ? value.map(normalize)
+      : value !== null && typeof value === "object"
+        ? Object.fromEntries(
+            Object.entries(value)
+              .sort(([a], [b]) => a.localeCompare(b))
+              .map(([key, child]) => [key, normalize(child)]),
+          )
+        : value;
+  return JSON.stringify(normalize(left)) === JSON.stringify(normalize(right));
 }
 
 // Installation tooling has no runtime authority. Each process still validates its own contract.

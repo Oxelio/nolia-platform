@@ -1,11 +1,6 @@
 import { spawnSync } from "node:child_process";
-import {
-  createPrivateKey,
-  createPublicKey,
-  randomBytes,
-  X509Certificate,
-} from "node:crypto";
-import { existsSync } from "node:fs";
+import { randomBytes } from "node:crypto";
+import { readdirSync } from "node:fs";
 import { join } from "node:path";
 
 import type {
@@ -15,15 +10,17 @@ import type {
 } from "./installation-config.ts";
 import {
   cleanEnvironment,
-  digest,
+  equivalentJson,
   loginNames,
   origin,
   projectEnvironment,
   requireCondition,
   runtimeNames,
 } from "./installation-config.ts";
+import { ipv4Number } from "./installation-network.ts";
 import type { Installation } from "./installation-state.ts";
-import { privateRead, safePath } from "./installation-state.ts";
+import { privateRead, protection, safePath } from "./installation-state.ts";
+import { workloadIdentity } from "./installation-workload.ts";
 
 export type Run = (args: string[], input?: string) => string;
 export function dockerRunner(settings: Settings): Run {
@@ -45,7 +42,13 @@ export function dockerRunner(settings: Settings): Run {
     // Docker output can contain entire environments, SQL literals and provider diagnostics.
     requireCondition(
       result.status === 0,
-      "DOCKER_OPERATION_FAILED_CHECK_PROTECTED_OPERATOR_DIAGNOSTICS",
+      /pool overlaps/iu.test(result.stderr ?? "")
+        ? "COMPOSITION_SUBNET_COLLISION_CHOOSE_JOINT_NETWORK_SETTINGS"
+        : /address already in use|port is already allocated/iu.test(
+              result.stderr ?? "",
+            )
+          ? "HOST_PORT_UNAVAILABLE"
+          : "DOCKER_OPERATION_FAILED",
     );
     return result.stdout.trim();
   };
@@ -88,6 +91,15 @@ interface Container {
   State: { Running: boolean; Status: string };
   Config: { Env: string[]; Labels: Record<string, string>; Image: string };
   Mounts: { Type: string; Name?: string; Destination: string }[];
+  HostConfig?: {
+    PortBindings?: Record<
+      string,
+      { HostIp: string; HostPort: string }[] | null
+    >;
+  };
+  NetworkSettings?: {
+    Ports?: Record<string, { HostIp: string; HostPort: string }[] | null>;
+  };
 }
 export function containers(run: Run, project: string): Container[] {
   const ids = run([
@@ -122,6 +134,66 @@ export function assertFresh(run: Run, settings: Settings): void {
     Object.values(settings.volumes).every((name) => !volumes.has(name)),
     "EXISTING_VOLUME_REQUIRES_ADOPTION",
   );
+}
+export function verifyNetworkAvailability(
+  run: Run,
+  settings: Settings,
+  allowOwnChange = false,
+): void {
+  const ids = run(["network", "ls", "-q"]).split(/\s+/u).filter(Boolean);
+  if (!ids.length) {
+    return;
+  }
+  const records = run([
+    "network",
+    "inspect",
+    "--format",
+    '{"ipam":{{json .IPAM.Config}},"labels":{{json .Labels}}}',
+    ...ids,
+  ]).split("\n");
+  const requested = {
+    "web-ingress": settings.network.webSubnet,
+    "mcp-ingress": settings.network.ingressSubnet,
+    "mcp-exchange": settings.network.exchangeSubnet,
+  };
+  for (const record of records) {
+    const current = json<{
+      ipam: { Subnet?: string }[] | null;
+      labels: Record<string, string> | null;
+    }>(record);
+    const own =
+      current.labels?.["com.docker.compose.project"] === settings.project;
+    const name = current.labels?.[
+      "com.docker.compose.network"
+    ] as keyof typeof requested;
+    for (const item of current.ipam ?? []) {
+      if (!item.Subnet || item.Subnet.includes(":")) {
+        continue;
+      }
+      const [base, prefix] = item.Subnet.split("/");
+      const lower = ipv4Number(base);
+      const upper = lower + 2 ** (32 - Number(prefix)) - 1;
+      if (
+        own &&
+        requested[name] &&
+        item.Subnet !== requested[name] &&
+        !allowOwnChange
+      ) {
+        throw new Error(
+          "PROJECT_NETWORK_CHANGE_REQUIRES_QUIESCENT_DOWN_WITHOUT_VOLUMES",
+        );
+      }
+      for (const subnet of Object.values(requested)) {
+        const desired = ipv4Number(subnet.split("/")[0]);
+        requireCondition(
+          desired > upper ||
+            desired + 15 < lower ||
+            (own && (allowOwnChange || requested[name] === subnet)),
+          "COMPOSITION_SUBNET_COLLISION_CHOOSE_JOINT_NETWORK_SETTINGS",
+        );
+      }
+    }
+  }
 }
 export function assertResources(
   run: Run,
@@ -200,10 +272,57 @@ export function assertResources(
   }
   return current;
 }
+
+function publishedPorts(
+  settings: Settings,
+  service: string,
+): Record<string, number> {
+  return service === "postgres"
+    ? { "5432/tcp": settings.ports.postgres }
+    : service === "redis"
+      ? { "6379/tcp": settings.ports.redis }
+      : service === "mailpit"
+        ? {
+            "1025/tcp": settings.ports.smtp,
+            "8025/tcp": settings.ports.mailpit,
+          }
+        : service === "web" && settings.mode === "local"
+          ? { "443/tcp": settings.ports.web }
+          : {};
+}
 export function assertEffectiveConfiguration(
   current: Container[],
   installation: Installation,
 ): void {
+  const equivalent = (
+    name: string,
+    actual: string | undefined,
+    expected: string | undefined,
+  ) => {
+    if (actual === expected || (!actual && !expected)) {
+      return true;
+    }
+    if (name === "MCP_CONFIG" && !expected && actual) {
+      try {
+        const config = JSON.parse(actual);
+        return config.enabled === false && Object.keys(config).length === 1;
+      } catch {
+        return false;
+      }
+    }
+    if (
+      actual &&
+      expected &&
+      (name.endsWith("_CONFIG") || name === "DELEGATED_OAUTH_ACCESS_TOKEN_KEYS")
+    ) {
+      try {
+        return equivalentJson(JSON.parse(actual), JSON.parse(expected));
+      } catch {
+        return false;
+      }
+    }
+    return false;
+  };
   const expected = projectEnvironment(
     installation.settings,
     installation.secrets,
@@ -231,7 +350,7 @@ export function assertEffectiveConfiguration(
         continue;
       }
       requireCondition(
-        actual[name] === value,
+        equivalent(name, actual[name], value),
         "EFFECTIVE_CONFIGURATION_CONFLICT_RECOVER_OPERATOR_STATE",
       );
     }
@@ -243,10 +362,32 @@ export function assertEffectiveConfiguration(
       "DELEGATED_OAUTH_ACCESS_TOKEN_KEYS",
     ]) {
       requireCondition(
-        actual[name] === expected[service as keyof typeof expected]?.[name] ||
-          (!actual[name] &&
-            !expected[service as keyof typeof expected]?.[name]),
+        equivalent(
+          name,
+          actual[name],
+          expected[service as keyof typeof expected]?.[name],
+        ),
         "ACTIVE_IDENTITY_OR_FEATURE_CONFLICT",
+      );
+    }
+    const expectedPorts = publishedPorts(installation.settings, service);
+    const bindings =
+      (container.State.Running
+        ? container.NetworkSettings?.Ports
+        : container.HostConfig?.PortBindings) ??
+      container.HostConfig?.PortBindings ??
+      {};
+    requireCondition(
+      Object.values(bindings).flatMap((values) => values ?? []).length ===
+        Object.keys(expectedPorts).length,
+      "PUBLISHED_PORT_OR_EXPOSURE_CONFLICT",
+    );
+    for (const [port, expected] of Object.entries(expectedPorts)) {
+      requireCondition(
+        bindings[port]?.length === 1 &&
+          bindings[port]?.[0]?.HostIp === "127.0.0.1" &&
+          bindings[port]?.[0]?.HostPort === String(expected),
+        "PUBLISHED_PORT_OR_EXPOSURE_CONFLICT",
       );
     }
   }
@@ -340,50 +481,29 @@ export function verifyCredentials(
 }
 export function verifyWorkloads(directory: string): Record<string, string> {
   const result: Record<string, string> = {};
-  let caFingerprint: string | undefined;
-  const publicKeys = new Set<string>();
+  const keys = new Set<string>();
+  let trust: string | undefined;
   for (const [name, identity] of [
     ["gateway", "mcp-gateway-1"],
     ["protocol", "mcp-protocol-1"],
-  ]) {
-    const root = safePath(join(directory, "workloads", name ?? ""));
-    const ca = new X509Certificate(privateRead(join(root, "ca.pem")));
-    const cert = new X509Certificate(privateRead(join(root, "cert.pem")));
-    const key = createPrivateKey(privateRead(join(root, "key.pem")));
+  ] as const) {
+    const root = safePath(join(directory, "workloads", name));
+    protection(root);
     requireCondition(
-      ca.ca &&
-        ca.verify(ca.publicKey) &&
-        cert.verify(ca.publicKey) &&
-        cert.checkHost(identity ?? "") === identity &&
-        cert.checkPrivateKey(key),
-      "INVALID_WORKLOAD_IDENTITY_OR_CHAIN",
+      readdirSync(root).sort().join(",") === "ca.pem,cert.pem,key.pem",
+      "WORKLOAD_DIRECTORY_MUST_CONTAIN_ONLY_ITS_CREDENTIALS",
     );
-    for (const current of [ca, cert]) {
-      requireCondition(
-        Date.parse(current.validFrom) <= Date.now() &&
-          Date.parse(current.validTo) > Date.now() + 7 * 86400_000,
-        "WORKLOAD_CERTIFICATE_EXPIRED_OR_EXPIRING",
-      );
-    }
-    requireCondition(
-      !existsSync(join(root, "ca-key.pem")),
-      "CA_SIGNING_KEY_IN_WORKLOAD_DIRECTORY",
+    const current = workloadIdentity(
+      privateRead(join(root, "ca.pem")),
+      privateRead(join(root, "cert.pem")),
+      privateRead(join(root, "key.pem")),
+      identity,
     );
-    const publicKey = createPublicKey(key)
-      .export({ type: "spki", format: "pem" })
-      .toString();
-    requireCondition(!publicKeys.has(publicKey), "DUPLICATE_WORKLOAD_KEYS");
-    publicKeys.add(publicKey);
-    requireCondition(
-      !caFingerprint || caFingerprint === ca.fingerprint256,
-      "WORKLOAD_CA_MISMATCH",
-    );
-    caFingerprint = ca.fingerprint256;
-    result[name + "-tls.json"] = JSON.stringify({
-      ca: ca.fingerprint256,
-      leaf: cert.fingerprint256,
-      key: digest(publicKey),
-    });
+    requireCondition(!keys.has(current.key), "DUPLICATE_WORKLOAD_KEYS");
+    keys.add(current.key);
+    requireCondition(!trust || trust === current.ca, "WORKLOAD_CA_MISMATCH");
+    trust = current.ca;
+    result[name + "-tls.json"] = JSON.stringify(current);
   }
   return result;
 }
@@ -393,7 +513,9 @@ export function composeTopology(
   source: string,
 ): Environment {
   requireCondition(
-    !/[\r\n$'"#]/u.test(directory),
+    !["\r", "\n", ",", "$", "'", '"', "#"].some((character) =>
+      directory.includes(character),
+    ),
     "UNSUPPORTED_INSTALLATION_PATH_CHARACTERS",
   );
   const uid = process.platform === "win32" ? 65532 : process.getuid?.();
@@ -440,11 +562,17 @@ export function validateModel(
   installation: Installation,
 ): void {
   const config = model as {
+    volumes?: Record<string, { name?: string }>;
     services: Record<
       string,
       {
         environment?: Environment;
-        ports?: unknown[];
+        ports?: {
+          host_ip?: string;
+          target?: number;
+          published?: string;
+          protocol?: string;
+        }[];
         networks?: Record<string, unknown>;
       }
     >;
@@ -453,6 +581,70 @@ export function validateModel(
     installation.settings,
     installation.secrets,
   );
+  for (const [logical, name] of [
+    ["postgres-data", installation.settings.volumes.postgres],
+    ["redis-data", installation.settings.volumes.redis],
+    ["web-caddy-data", installation.settings.volumes.caddy],
+  ]) {
+    requireCondition(
+      config.volumes?.[logical ?? ""]?.name === name,
+      "COMPOSE_PERSISTENT_VOLUME_IDENTITY_CONFLICT",
+    );
+  }
+  for (const [service, value] of Object.entries(config.services)) {
+    const expected = publishedPorts(installation.settings, service);
+    requireCondition(
+      (value.ports?.length ?? 0) === Object.keys(expected).length,
+      "COMPOSE_PUBLISHED_PORT_OR_EXPOSURE_CONFLICT",
+    );
+    for (const port of value.ports ?? []) {
+      requireCondition(
+        port.host_ip === "127.0.0.1" &&
+          String(port.published) ===
+            String(
+              expected[String(port.target) + "/" + (port.protocol ?? "tcp")],
+            ),
+        "COMPOSE_PUBLISHED_PORT_OR_EXPOSURE_CONFLICT",
+      );
+    }
+  }
+  const expectedNetworks: Record<string, string[]> = {
+    postgres: ["default", "mcp-database"],
+    redis: ["default"],
+    mailpit: ["default"],
+    api: ["default", "web-ingress"],
+    oauth: ["default", "web-ingress"],
+    worker: ["default"],
+    migrate: ["default"],
+    web: [
+      "web-ingress",
+      "mcp-ingress",
+      ...(installation.settings.mode === "private" ? ["tunnel-ingress"] : []),
+    ],
+    ...(installation.settings.mcp
+      ? {
+          "mcp-gateway": ["mcp-ingress", "mcp-exchange", "mcp-database"],
+          mcp: ["mcp-exchange"],
+        }
+      : {}),
+    ...(installation.settings.mode === "private"
+      ? { cloudflared: ["tunnel-ingress"] }
+      : {}),
+  };
+  requireCondition(
+    Object.keys(config.services).length ===
+      Object.keys(expectedNetworks).length,
+    "UNEXPECTED_COMPOSE_SERVICE",
+  );
+  for (const [name, networks] of Object.entries(expectedNetworks)) {
+    requireCondition(
+      equivalentJson(
+        Object.keys(config.services[name]?.networks ?? {}).sort(),
+        [...networks].sort(),
+      ),
+      "COMPOSE_RUNTIME_NETWORK_BOUNDARY_CONFLICT",
+    );
+  }
   for (const [service, env] of Object.entries(expected)) {
     if (
       ["mcp", "mcp-gateway"].includes(service) &&
@@ -462,6 +654,11 @@ export function validateModel(
       continue;
     }
     requireCondition(config.services[service], "MISSING_COMPOSE_SERVICE");
+    requireCondition(
+      Object.keys(config.services[service]?.environment ?? {}).length ===
+        Object.keys(env).length,
+      "UNEXPECTED_RUNTIME_ENVIRONMENT_MATERIAL",
+    );
     for (const [name, value] of Object.entries(env)) {
       requireCondition(
         String(config.services[service]?.environment?.[name]).replaceAll(
