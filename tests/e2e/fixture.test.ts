@@ -1,10 +1,15 @@
 import assert from "node:assert/strict";
+import { mkdtempSync, readFileSync, rmSync, statSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import { test } from "node:test";
 
+import { authenticator } from "./authenticator.ts";
 import { lifecycle, resources } from "./fixture.ts";
 import { type Model, settings, verifyRuntime } from "./isolation.ts";
 import { mailbox, newMailbox } from "./mailbox.ts";
 import { until } from "./probe.ts";
+import { projectFixture } from "./projection.ts";
 import { supervised } from "./supervisor.ts";
 
 const project = "nolia-e2e-" + "a".repeat(24);
@@ -288,4 +293,50 @@ test("runtime rejects published ports, wrong networks, mounts and migration fail
     mutate(candidate);
     assert.throws(() => verifyRuntime(model, candidate), /mismatch/u);
   }
+});
+
+test("protected projections use per-service inputs and private files only", () => {
+  const home = mkdtempSync(join(tmpdir(), "nolia-projection-"));
+  try {
+    const env = settings(project, 55437);
+    const interpolation = projectFixture(home, env);
+    const dir = interpolation.NOLIA_GENERATION_DIR;
+    assert.equal(statSync(dir).mode & 0o777, 0o700);
+    assert.ok(
+      !Object.keys(interpolation).some((key) => /PASSWORD|KEY/u.test(key)),
+    );
+    const read = (name: string) => {
+      const file = join(dir, name + ".env");
+      assert.equal(statSync(file).mode & 0o777, 0o600);
+      return readFileSync(file, "utf8").split("\n");
+    };
+    assert.ok(
+      read("api").includes(
+        "DATABASE_PASSWORD=" + env.NOLIA_API_DATABASE_PASSWORD,
+      ),
+    );
+    assert.ok(
+      !read("api").some((line) =>
+        line.includes(env.NOLIA_WORKER_DATABASE_PASSWORD),
+      ),
+    );
+    assert.ok(read("worker").includes("WORKER_SMTP_HOST=mailpit"));
+    assert.ok(read("web").includes("NOLIA_WEB_ORIGIN=" + env.NOLIA_WEB_ORIGIN));
+    assert.ok(
+      read("oauth").includes("TRUSTED_WEB_ADDRESS=" + env.NOLIA_WEB_ADDRESS),
+    );
+    assert.equal(
+      interpolation.NOLIA_WEB_DYNAMIC_RANGE,
+      env.NOLIA_WEB_ADDRESS.slice(0, -1) + "8/29",
+    );
+    assert.throws(() => projectFixture(home, env));
+  } finally {
+    rmSync(home, { recursive: true, force: true });
+  }
+});
+
+test("six-digit authenticator matches the public RFC 6238 SHA1 example at 59 seconds", () => {
+  const example = "GEZDGNBVGY3TQOJQGEZDGNBVGY3TQOJQ";
+  assert.equal(authenticator(example, 1), "287082");
+  assert.throws(() => authenticator("invalid", 1));
 });

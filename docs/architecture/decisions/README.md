@@ -98,6 +98,11 @@ its scoped design; the [architecture overview](../overview.md) describes
 the integrated source architecture. Private development eligibility remains
 bounded by D21, D25 and D26.
 
+[ADR-0018](0018-installation-configuration.md) records the accepted installation
+configuration authority and explicit lifecycle target of Work #313. See
+[TD-INFRA-CONFIG-001](../../technical-designs/TD-INFRA-CONFIG-001.md) for the
+scoped target. Effective architecture is synchronized only upon integration.
+
 ## Open decisions
 
 The following topics are not established decisions merely because they are

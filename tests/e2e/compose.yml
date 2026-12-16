@@ -47,10 +47,6 @@ services:
     <<: *built
     read_only: true
     tmpfs: ["/tmp"]
-    environment:
-      SMTP_USERNAME: fixture
-      SMTP_PASSWORD: "${NOLIA_WORKER_SMTP_PASSWORD:?}"
-      SMTP_FROM_ADDRESS: fixture@example.test
 
   oauth:
     <<: *built

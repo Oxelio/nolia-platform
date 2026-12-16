@@ -126,6 +126,7 @@ const database = z.object({
 const redis = z.object({ host: required, port });
 
 export interface OAuthRuntimeConfig {
+  readonly listenAddress?: string;
   readonly database: z.infer<typeof database>;
   readonly port: number;
   readonly issuer:
@@ -145,6 +146,10 @@ export function loadOAuthConfig(
     password: env["OAUTH_DATABASE_PASSWORD"],
   });
   const listen = port.safeParse(env["OAUTH_PORT"] ?? "3001");
+  const listenAddress = env["OAUTH_LISTEN_ADDRESS"];
+  if (listenAddress !== undefined && isIP(listenAddress) === 0) {
+    throw new Error("Invalid OAuth listen address");
+  }
   if (!pg.success || !listen.success) {
     throw new Error("Invalid OAuth runtime configuration");
   }
@@ -154,6 +159,7 @@ export function loadOAuthConfig(
     throw new Error("Invalid MCP configuration");
   }
   const runtime = {
+    ...(listenAddress ? { listenAddress } : {}),
     database: pg.data,
     port: listen.data,
     resources: mcp ? [createMcpResource(mcp.resource)] : [],

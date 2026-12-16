@@ -32,6 +32,14 @@ const base = {
   MCP_GATEWAY_DATABASE_PASSWORD: "gateway-sentinel",
 };
 
+it("keeps managed preparation independent from an application's stale dotenv file", () => {
+  vi.mocked(config).mockClear();
+  expect(
+    loadDatabasePreparationConfig({ ...base, NOLIA_MANAGED_ENV: "1" }).user,
+  ).toBe(base.PREPARATION_DATABASE_USER);
+  expect(config).not.toHaveBeenCalled();
+});
+
 it("loads owner and runtime values without requiring any API or provider configuration", () => {
   expect(loadDatabasePreparationConfig(base)).toEqual({
     host: "postgres",

@@ -3,11 +3,13 @@ dist
 .env
 .env.*
 !.env.example
-!apps/api/.env.preparation.example
 coverage
 .npmrc
 release-output
 release-plan.json
+
+# Protected installation authority and projections
+.nolia
 
 # Browser E2E diagnostics, disposable credentials and interactive state
 /tests/e2e/.private/

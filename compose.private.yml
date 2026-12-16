@@ -1,19 +1,10 @@
 services:
   web:
     ports: !reset []
-    environment:
-      NOLIA_WEB_MODE: private
-      NOLIA_WEB_ORIGIN: ${NOLIA_WEB_ORIGIN:?Set the canonical private HTTPS Web origin}
-      NOLIA_PRIVATE_HOSTNAME: ${NOLIA_PRIVATE_HOSTNAME:-nolia-web.internal}
-      NOLIA_LOCAL_SWAGGER: "false"
     networks:
       tunnel-ingress:
         aliases:
           - ${NOLIA_PRIVATE_HOSTNAME:-nolia-web.internal}
-
-  api:
-    environment:
-      NOLIA_LOCAL_SWAGGER: "false"
 
   cloudflared:
     image: cloudflare/cloudflared:2026.12.0@sha256:cfe98613e211b393c5dd7dfd7adc4d302a16d87d7601b5f193edf343cc1e0254
@@ -27,6 +18,8 @@ services:
         --token-file,
         /run/secrets/tunnel_token,
       ]
+    user: "${NOLIA_CREDENTIAL_UID:?Prepare credential ownership}:${NOLIA_CREDENTIAL_GID:?Prepare credential ownership}"
+    read_only: true
     restart: unless-stopped
     cap_drop: [ALL]
     security_opt: [no-new-privileges:true]
@@ -38,7 +31,7 @@ services:
 
 secrets:
   tunnel_token:
-    environment: CLOUDFLARE_TUNNEL_TOKEN
+    file: ${NOLIA_TUNNEL_TOKEN_FILE:?Prepare protected connector token}
 
 networks:
   tunnel-ingress:

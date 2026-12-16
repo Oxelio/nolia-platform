@@ -32,5 +32,8 @@ pnpm-debug.log*
 **/*.crt
 **/*.p12
 
+# Protected installation authority and projections
+.nolia
+
 # Never stage the test harness, its dependencies or browser state.
 tests/e2e

@@ -18,6 +18,7 @@ import {
 } from "./isolation.ts";
 import { mailbox } from "./mailbox.ts";
 import { smoke, until } from "./probe.ts";
+import { projectFixture } from "./projection.ts";
 import { type Profile, requireSupervisor } from "./supervisor.ts";
 
 const execute = promisify(execFile);
@@ -321,7 +322,8 @@ export async function withFixture<T>(run: (fixture: Fixture) => Promise<T>) {
   try {
     const port = await tunnel.listen();
     const env = settings(project, port);
-    const docker = commands(home, env);
+    const interpolation = projectFixture(home, env);
+    const docker = commands(home, interpolation);
     const owned = resources(docker, project);
     const empty = join(home, "empty.env");
     writeFileSync(empty, "", { mode: 0o600 });
@@ -365,6 +367,7 @@ export async function withFixture<T>(run: (fixture: Fixture) => Promise<T>) {
           "--wait-timeout",
           "120",
         );
+        rmSync(interpolation.NOLIA_GENERATION_DIR, { recursive: true });
         stage = "isolation";
         const { ids, names, built } = await owned.inventory(setup);
         same(names, [project + "_default", project + "_web-ingress"]);
