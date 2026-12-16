@@ -68,6 +68,25 @@ untouched and fails the run on leftovers or a failed removal. Test an
 interruption separately while setup and the runner are active and verify the
 inventory below is empty after each, including after a failed run.
 
+For a repeatable **browser-phase** interruption, first run the offline
+checks. Then use the full, independently verified candidate commit from the
+PR on the disposable host (not a branch name or a SHA inferred from the
+current checkout):
+
+```sh
+python3 -I -B tests/e2e/interrupt.test.py -v
+python3 -I -B tests/e2e/interrupt.py "$EXPECTED_SHA"
+```
+
+The rehearsal checks the clean checkout before and after the run. It
+creates a fresh fixture and waits for a sandboxed Chromium page to confirm
+HTTPS 200 on that fixture's origin. It sends SIGINT only to its own fixture
+child, not to the terminal or other browsers. Do not press Ctrl+C yourself.
+A pass requires the interrupted exit, supervisor drain within eight seconds,
+profile removal and fixture exit within 98 seconds, then an empty scoped
+Docker inventory. An inconclusive run is not a pass. This does not cover
+setup interruption or any product journey. Retain only the minimized result.
+
 If the host is killed, recover **only** the exact generated project identifier
 from that run's output (`nolia-e2e-` followed by 24 lowercase hex characters).
 First confirm the runner has stopped, then inspect without dumping secrets:
