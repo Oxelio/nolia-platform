@@ -31,3 +31,6 @@ pnpm-debug.log*
 **/*.key
 **/*.crt
 **/*.p12
+
+# Protected installation authority and projections
+.nolia

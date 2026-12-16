@@ -3,8 +3,10 @@ dist
 .env
 .env.*
 !.env.example
-!apps/api/.env.preparation.example
 coverage
 .npmrc
 release-output
 release-plan.json
+
+# Protected installation authority and projections
+.nolia

@@ -34,6 +34,13 @@ import {
   UnauthorizedError,
 } from "@modelcontextprotocol/client";
 
+import {
+  newSecrets,
+  newSettings,
+  projectEnvironment,
+  rawEnvironment,
+} from "./installation-config.ts";
+
 const project = "oauth-smoke-" + randomBytes(6).toString("hex");
 const scratch = mkdtempSync(join(tmpdir(), project + "-"));
 const override = join(scratch, "compose.yml");
@@ -71,7 +78,58 @@ const composeArgs = [
   override,
 ];
 
+function projectFixtureConfiguration() {
+  const settings = newSettings(project, "default");
+  settings.ports.web = Number(env["NOLIA_WEB_PORT"] ?? 5173);
+  settings.issuer = Boolean(env["DELEGATED_OAUTH_ISSUER"]);
+  settings.mcp = settings.issuer;
+  const secrets = newSecrets();
+  for (const [login, variable] of [
+    ["owner", "NOLIA_PREPARATION_DATABASE_PASSWORD"],
+    ["api", "NOLIA_API_DATABASE_PASSWORD"],
+    ["oauth", "NOLIA_OAUTH_DATABASE_PASSWORD"],
+    ["worker", "NOLIA_WORKER_DATABASE_PASSWORD"],
+    ["gateway", "NOLIA_MCP_GATEWAY_DATABASE_PASSWORD"],
+  ] as const) {
+    secrets.passwords[login] =
+      env[variable] ?? "fixture-uninitialized-" + login;
+  }
+  secrets.encryptionKey =
+    env["NOLIA_API_ENCRYPTION_KEY"] ?? "fixture-uninitialized-encryption-key";
+  if (settings.issuer) {
+    secrets.oauth = {
+      ...JSON.parse(env["DELEGATED_OAUTH_CONFIG"] ?? "{}"),
+      accessTokenKeys: JSON.parse(
+        env["DELEGATED_OAUTH_ACCESS_TOKEN_KEYS"] ?? "[]",
+      ),
+    };
+  }
+  const projection = projectEnvironment(settings, secrets);
+  for (const name of ["api", "oauth"] as const) {
+    projection[name]["TRUSTED_WEB_ADDRESS"] =
+      env["NOLIA_WEB_ADDRESS"] ?? "172.31.252.2";
+  }
+  if (settings.mcp) {
+    projection["mcp-gateway"]["MCP_GATEWAY_CONFIG"] =
+      env["MCP_GATEWAY_CONFIG"] ?? "";
+    projection["mcp"]["MCP_PROTOCOL_CONFIG"] = env["MCP_PROTOCOL_CONFIG"] ?? "";
+  }
+  for (const [name, values] of Object.entries(projection)) {
+    writeFileSync(join(scratch, name + ".env"), rawEnvironment(values), {
+      mode: 0o600,
+    });
+  }
+  Object.assign(env, {
+    NOLIA_GENERATION_DIR: scratch.replaceAll("\\", "/"),
+    NOLIA_POSTGRES_VOLUME: project + "_postgres-data",
+    NOLIA_REDIS_VOLUME: project + "_redis-data",
+    NOLIA_CADDY_VOLUME: project + "_web-caddy-data",
+    NOLIA_CREDENTIAL_UID: String(process.getuid?.() || 65532),
+    NOLIA_CREDENTIAL_GID: String(process.getgid?.() || 65532),
+  });
+}
 function compose(args: string[]) {
+  projectFixtureConfiguration();
   execFileSync("docker", [...composeArgs, ...args], { env, stdio: "inherit" });
 }
 
@@ -1188,6 +1246,7 @@ async function smoke() {
     NOLIA_MCP_GATEWAY_DATABASE_PASSWORD: inputKey(),
     NOLIA_API_ENCRYPTION_KEY: inputKey(),
     NOLIA_WEB_INGRESS_SUBNET: smokeSubnet + ".32/28",
+    NOLIA_WEB_DYNAMIC_RANGE: smokeSubnet + ".40/29",
     NOLIA_WEB_ADDRESS: smokeSubnet + ".34",
     NOLIA_MCP_INGRESS_SUBNET: smokeSubnet + ".0/28",
     NOLIA_MCP_EXCHANGE_SUBNET: smokeSubnet + ".16/28",
@@ -1574,6 +1633,18 @@ test("coordinated runtime images recover independently behind Web HTTPS", async 
         if (existsSync(directory)) {
           rmdirSync(directory);
         }
+      }
+      for (const name of [
+        "postgres",
+        "api",
+        "oauth",
+        "worker",
+        "migrate",
+        "web",
+        "mcp-gateway",
+        "mcp",
+      ]) {
+        rmSync(join(scratch, name + ".env"), { force: true });
       }
       rmdirSync(scratch);
     }

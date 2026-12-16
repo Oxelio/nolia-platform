@@ -9,7 +9,10 @@ const starting = Promise.resolve().then(async () => {
   const server = await buildOAuthServer(config);
   try {
     if (!stopping.signal.aborted) {
-      await server.listen({ host: "0.0.0.0", port: config.port });
+      await server.listen({
+        host: config.listenAddress ?? "0.0.0.0",
+        port: config.port,
+      });
       console.info("oauth.started");
     }
     return server;

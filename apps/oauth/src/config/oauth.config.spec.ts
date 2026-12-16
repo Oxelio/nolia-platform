@@ -37,6 +37,22 @@ function envFor(options = fixture(), access = [secret(), secret()]) {
 }
 
 describe("delegated OAuth deployment settings", () => {
+  it("supports an explicit native loopback listener and rejects a malformed address", () => {
+    const database = {
+      OAUTH_DATABASE_HOST: "127.0.0.1",
+      OAUTH_DATABASE_PORT: "5432",
+      OAUTH_DATABASE_NAME: "fixture",
+      OAUTH_DATABASE_USER: "oauth",
+      OAUTH_DATABASE_PASSWORD: "synthetic-password",
+    };
+    expect(
+      loadOAuthConfig({ ...database, OAUTH_LISTEN_ADDRESS: "127.0.0.1" })
+        .listenAddress,
+    ).toBe("127.0.0.1");
+    expect(() =>
+      loadOAuthConfig({ ...database, OAUTH_LISTEN_ADDRESS: "localhost:3001" }),
+    ).toThrow("Invalid OAuth listen address");
+  });
   it("loads the configured HTTPS authority and independent rings with active keys first", () => {
     const options = fixture();
     const access = [secret(), secret()];

@@ -190,6 +190,10 @@ jobs:
         run: pnpm ci:test:integration
 
       - name: Test CI tooling with native Node coverage
+        env:
+          TEST_INSTALLATION_DOCKER: "1"
+          RUN_INSTALLATION_REHEARSAL: "1"
+          NODE_V8_COVERAGE: ${{ runner.temp }}/installation-native-v8
         run: pnpm ci:test:tooling
 
       - name: Prepare repository-relative LCOV
