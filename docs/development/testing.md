@@ -99,12 +99,26 @@ eligibility unverified. The tenth failed or abandoned provider attempt reaches
 
 ## Proportional verification
 
-Documentation-only changes should validate relative links and referenced paths,
-run Prettier or `format:check`, and run `git diff --check`.
+The Developer runs the smallest set of local checks that makes the candidate
+credible. Expand it when the Work, risk or missing CI coverage requires earlier
+or additional evidence.
 
-A business change should run core tests, typechecks for affected packages,
-adapter tests, and consuming app tests/lint/build. A changed port or public
-export warrants full-workspace validation.
+- Documentation only: check [relative links](#markdown-links) and referenced
+  paths, run Prettier on affected files or `pnpm format:check`, then
+  `git diff --check`.
+- Code: run affected tests, typechecks, lint, formatting and builds. For a
+  business change include the affected core, adapters and consuming apps.
+  Run targeted integration and other checks for the boundaries at risk.
+- Port or public contract changes, including public exports, require
+  full-workspace validation. Current-candidate CI can supply it instead of a
+  duplicate local run only when CI covers the relevant boundaries and a full
+  run is not needed earlier to deliver a safe candidate.
+
+Normally leave coverage aggregation, the broad compatibility matrix and remote
+checks to CI. Identify outstanding evidence at handoff. Obtain additional local
+or manual evidence for uncovered risks before acceptance. Skipped or unavailable
+checks are not passes; this allocation does not change either
+[required check](../project/delivery-pipeline.md#required-checks-on-main).
 
 ## Candidate-bound validation evidence
 
