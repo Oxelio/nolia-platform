@@ -13,10 +13,17 @@ Run the tool as a non-root operator on Linux. On Windows, the tool uses the
 current user's restricted ACLs and verifies effective access. PowerShell 7 is
 used when installed; Windows PowerShell remains the fallback.
 
-The installation directory must be outside the repository or below its ignored
-`.nolia` directory. Keep it out of builds, source releases, coverage uploads and
-shared storage. The operator owns the whole directory; each container receives
-only its runtime projection or its own credential mount.
+Choose a directory below the repository's ignored `.nolia` directory, or give
+the full absolute path of a separate local directory. Use explicit file paths
+for settings, secrets, backups and snapshots. The tool rejects parent path
+components, links and ambiguous Windows path spellings. Keep installation state
+out of builds, source releases, coverage uploads and shared storage. The operator
+owns the whole directory; each container receives only its runtime projection
+or its own credential mount.
+
+Run the CLI from a trusted operator environment. Git, Docker and PowerShell are
+resolved from the operator's `PATH`. Use known tool installations and keep
+untrusted directories out of that search path.
 
 `authority.json` selects one protected `authorities/<id>` bundle containing
 `settings.json`, `secrets.json` and `identity.json`. Settings and secrets are
@@ -39,6 +46,9 @@ private hostname and per-runtime mail destinations. Restricted inputs contain
 the five distinct database passwords, API encryption key, separate API/Worker
 SMTP credentials, selected webhooks, issuer rings/private JWKS and optional
 connector token. Runtime parsers remain independent owners of their contracts.
+The built-in private IP ranges are local Compose defaults. The tool checks
+them against the selected Docker context and requires explicit joint subnet and
+peer-address settings if an existing network overlaps them.
 
 ## Fresh local installation
 

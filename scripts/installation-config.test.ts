@@ -4,10 +4,11 @@ import {
   mkdtempSync,
   readFileSync,
   rmSync,
+  symlinkSync,
   writeFileSync,
 } from "node:fs";
 import { tmpdir } from "node:os";
-import { join, relative } from "node:path";
+import { dirname, join, relative, sep } from "node:path";
 import { test } from "node:test";
 
 import {
@@ -26,6 +27,7 @@ import {
 import {
   authorityDirectory,
   initializeInstallation,
+  installationPath,
   loadInstallation,
   privateDirectory,
   privateRead,
@@ -34,11 +36,53 @@ import {
   publishGeneration,
   readJson,
   reconfigureInstallation,
+  safePath,
   verifyGeneration,
   withInstallationLock,
 } from "./installation-state.ts";
 
 const source = "a".repeat(40);
+test("protected paths resolve explicit local locations and refuse ambiguous paths", () => {
+  const scratch = mkdtempSync(join(tmpdir(), "nolia-path-test-"));
+  try {
+    const repository = join(scratch, "repository");
+    const external = join(scratch, "external");
+    mkdirSync(repository);
+    mkdirSync(external);
+    assert.equal(installationPath(repository, external), safePath(external));
+    assert.equal(
+      installationPath(repository, join(repository, ".nolia", "local")),
+      join(safePath(repository), ".nolia", "local"),
+    );
+    assert.throws(
+      () => installationPath(repository, dirname(repository)),
+      /EXCLUDED_FROM_SOURCE/u,
+    );
+    assert.throws(
+      () => safePath([external, "..", "other"].join(sep)),
+      /UNSAFE_PARENT_PATH_COMPONENT/u,
+    );
+    const alias = join(scratch, "alias");
+    symlinkSync(
+      external,
+      alias,
+      process.platform === "win32" ? "junction" : "dir",
+    );
+    assert.throws(
+      () => safePath(join(alias, "new-entry")),
+      /UNSAFE_PATH_LINK/u,
+    );
+    if (process.platform === "win32") {
+      assert.throws(
+        () => safePath(join(external, "invalid.")),
+        /UNSAFE_PATH_SYNTAX/u,
+      );
+    }
+  } finally {
+    assert.match(relative(tmpdir(), scratch), /^nolia-path-test-[^/\\]+$/u);
+    rmSync(scratch, { recursive: true, force: true });
+  }
+});
 test("semantic JSON equality preserves ring ordering without depending on object formatting", () => {
   assert.equal(
     equivalentJson(

@@ -40,20 +40,20 @@ export function dockerRunner(settings: Settings): Run {
       },
     );
     // Docker output can contain entire environments, SQL literals and provider diagnostics.
-    requireCondition(
-      result.status === 0,
-      /pool overlaps/iu.test(result.stderr ?? "")
-        ? "COMPOSITION_SUBNET_COLLISION_CHOOSE_JOINT_NETWORK_SETTINGS"
-        : /networking: Address already in use/iu.test(result.stderr ?? "")
-          ? "COMPOSITION_ADDRESS_ALREADY_IN_USE"
-          : /address already in use|port is already allocated/iu.test(
-                result.stderr ?? "",
-              )
-            ? "HOST_PORT_UNAVAILABLE"
-            : "DOCKER_OPERATION_FAILED",
-    );
+    requireCondition(result.status === 0, dockerError(result.stderr ?? ""));
     return result.stdout.trim();
   };
+}
+function dockerError(message: string): string {
+  if (/pool overlaps/iu.test(message)) {
+    return "COMPOSITION_SUBNET_COLLISION_CHOOSE_JOINT_NETWORK_SETTINGS";
+  }
+  if (/networking: Address already in use/iu.test(message)) {
+    return "COMPOSITION_ADDRESS_ALREADY_IN_USE";
+  }
+  return /address already in use|port is already allocated/iu.test(message)
+    ? "HOST_PORT_UNAVAILABLE"
+    : "DOCKER_OPERATION_FAILED";
 }
 function json<T>(value: string): T {
   try {
@@ -201,10 +201,7 @@ export function verifyNetworkAvailability(
     }
   }
 }
-export function assertResources(
-  run: Run,
-  installation: Installation,
-): Container[] {
+function assertVolumes(run: Run, installation: Installation): void {
   const { settings, identity } = installation;
   const allVolumes = new Set(run(["volume", "ls", "-q"]).split(/\s+/u));
   const volumeKeys = {
@@ -230,12 +227,44 @@ export function assertResources(
       "FOREIGN_PERSISTENT_VOLUME",
     );
   }
-  const current = containers(run, settings.project);
+}
+
+function assertContainerMount(
+  container: Container,
+  settings: Settings,
+  service: string,
+): void {
+  const volumes = {
+    postgres: settings.volumes.postgres,
+    redis: settings.volumes.redis,
+    web: settings.volumes.caddy,
+  };
   const destinations = {
     postgres: "/var/lib/postgresql",
     redis: "/data",
     web: "/data",
   };
+  const volume = volumes[service as keyof typeof volumes];
+  if (volume) {
+    requireCondition(
+      container.Mounts.some(
+        (m) =>
+          m.Type === "volume" &&
+          m.Name === volume &&
+          m.Destination === destinations[service as keyof typeof destinations],
+      ),
+      "PERSISTENT_MOUNT_CONFLICT",
+    );
+  }
+}
+
+export function assertResources(
+  run: Run,
+  installation: Installation,
+): Container[] {
+  assertVolumes(run, installation);
+  const { settings } = installation;
+  const current = containers(run, settings.project);
   for (const container of current) {
     const service = container.Config.Labels["com.docker.compose.service"] ?? "";
     requireCondition(
@@ -249,26 +278,7 @@ export function assertResources(
       ].includes(service),
       "UNKNOWN_PROJECT_SERVICE",
     );
-    const volume =
-      service === "postgres"
-        ? settings.volumes.postgres
-        : service === "redis"
-          ? settings.volumes.redis
-          : service === "web"
-            ? settings.volumes.caddy
-            : undefined;
-    if (volume) {
-      requireCondition(
-        container.Mounts.some(
-          (m) =>
-            m.Type === "volume" &&
-            m.Name === volume &&
-            m.Destination ===
-              destinations[service as keyof typeof destinations],
-        ),
-        "PERSISTENT_MOUNT_CONFLICT",
-      );
-    }
+    assertContainerMount(container, settings, service);
     requireCondition(
       !container.State.Running ||
         (!(service === "cloudflared" && settings.mode !== "private") &&
@@ -283,18 +293,21 @@ function publishedPorts(
   settings: Settings,
   service: string,
 ): Record<string, number> {
-  return service === "postgres"
-    ? { "5432/tcp": settings.ports.postgres }
-    : service === "redis"
-      ? { "6379/tcp": settings.ports.redis }
-      : service === "mailpit"
-        ? {
-            "1025/tcp": settings.ports.smtp,
-            "8025/tcp": settings.ports.mailpit,
-          }
-        : service === "web" && settings.mode === "local"
-          ? { "443/tcp": settings.ports.web }
-          : {};
+  switch (service) {
+    case "postgres":
+      return { "5432/tcp": settings.ports.postgres };
+    case "redis":
+      return { "6379/tcp": settings.ports.redis };
+    case "mailpit":
+      return {
+        "1025/tcp": settings.ports.smtp,
+        "8025/tcp": settings.ports.mailpit,
+      };
+    case "web":
+      return settings.mode === "local" ? { "443/tcp": settings.ports.web } : {};
+    default:
+      return {};
+  }
 }
 export function assertEffectiveConfiguration(
   current: Container[],
@@ -497,7 +510,9 @@ export function verifyWorkloads(directory: string): Record<string, string> {
     const root = safePath(join(directory, "workloads", name));
     protection(root);
     requireCondition(
-      readdirSync(root).sort().join(",") === "ca.pem,cert.pem,key.pem",
+      readdirSync(root)
+        .sort((a, b) => a.localeCompare(b, "en"))
+        .join(",") === "ca.pem,cert.pem,key.pem",
       "WORKLOAD_DIRECTORY_MUST_CONTAIN_ONLY_ITS_CREDENTIALS",
     );
     const current = workloadIdentity(
@@ -565,30 +580,31 @@ export function verifyImages(run: Run, source: string): void {
     requireCondition(label === source, "INCOHERENT_IMAGE_SOURCE_CANDIDATE");
   }
 }
+interface ComposeModel {
+  volumes?: Record<string, { name?: string }>;
+  networks?: Record<
+    string,
+    { ipam?: { config?: { subnet?: string; ip_range?: string }[] } }
+  >;
+  services: Record<
+    string,
+    {
+      environment?: Environment;
+      ports?: {
+        host_ip?: string;
+        target?: number;
+        published?: string;
+        protocol?: string;
+      }[];
+      networks?: Record<string, unknown>;
+    }
+  >;
+}
 export function validateModel(
   model: unknown,
   installation: Installation,
 ): void {
-  const config = model as {
-    volumes?: Record<string, { name?: string }>;
-    networks?: Record<
-      string,
-      { ipam?: { config?: { subnet?: string; ip_range?: string }[] } }
-    >;
-    services: Record<
-      string,
-      {
-        environment?: Environment;
-        ports?: {
-          host_ip?: string;
-          target?: number;
-          published?: string;
-          protocol?: string;
-        }[];
-        networks?: Record<string, unknown>;
-      }
-    >;
-  };
+  const config = model as ComposeModel;
   const network = installation.settings.network;
   const ingress = config.networks?.["web-ingress"]?.ipam?.config;
   requireCondition(
@@ -611,8 +627,24 @@ export function validateModel(
       "COMPOSE_PERSISTENT_VOLUME_IDENTITY_CONFLICT",
     );
   }
+  assertModelPorts(config, installation.settings);
+  assertModelNetworks(config, installation.settings);
+  assertModelEnvironments(config, installation.settings, expected);
+  if (installation.settings.mode === "private") {
+    requireCondition(
+      !config.services["web"]?.ports?.length && config.services["cloudflared"],
+      "PRIVATE_EXPOSURE_CONFLICT",
+    );
+  }
+  requireCondition(
+    origin(installation.settings).startsWith("https://"),
+    "INVALID_ORIGIN",
+  );
+}
+
+function assertModelPorts(config: ComposeModel, settings: Settings): void {
   for (const [service, value] of Object.entries(config.services)) {
-    const expected = publishedPorts(installation.settings, service);
+    const expected = publishedPorts(settings, service);
     requireCondition(
       (value.ports?.length ?? 0) === Object.keys(expected).length,
       "COMPOSE_PUBLISHED_PORT_OR_EXPOSURE_CONFLICT",
@@ -628,6 +660,8 @@ export function validateModel(
       );
     }
   }
+}
+function assertModelNetworks(config: ComposeModel, settings: Settings): void {
   const expectedNetworks: Record<string, string[]> = {
     postgres: ["default", "mcp-database"],
     redis: ["default"],
@@ -639,17 +673,15 @@ export function validateModel(
     web: [
       "web-ingress",
       "mcp-ingress",
-      ...(installation.settings.mode === "private" ? ["tunnel-ingress"] : []),
+      ...(settings.mode === "private" ? ["tunnel-ingress"] : []),
     ],
-    ...(installation.settings.mcp
+    ...(settings.mcp
       ? {
           "mcp-gateway": ["mcp-ingress", "mcp-exchange", "mcp-database"],
           mcp: ["mcp-exchange"],
         }
       : {}),
-    ...(installation.settings.mode === "private"
-      ? { cloudflared: ["tunnel-ingress"] }
-      : {}),
+    ...(settings.mode === "private" ? { cloudflared: ["tunnel-ingress"] } : {}),
   };
   requireCondition(
     Object.keys(config.services).length ===
@@ -659,17 +691,22 @@ export function validateModel(
   for (const [name, networks] of Object.entries(expectedNetworks)) {
     requireCondition(
       equivalentJson(
-        Object.keys(config.services[name]?.networks ?? {}).sort(),
-        [...networks].sort(),
+        Object.keys(config.services[name]?.networks ?? {}).sort((a, b) =>
+          a.localeCompare(b, "en"),
+        ),
+        [...networks].sort((a, b) => a.localeCompare(b, "en")),
       ),
       "COMPOSE_RUNTIME_NETWORK_BOUNDARY_CONFLICT",
     );
   }
+}
+function assertModelEnvironments(
+  config: ComposeModel,
+  settings: Settings,
+  expected: ReturnType<typeof projectEnvironment>,
+): void {
   for (const [service, env] of Object.entries(expected)) {
-    if (
-      ["mcp", "mcp-gateway"].includes(service) &&
-      !installation.settings.mcp
-    ) {
+    if (["mcp", "mcp-gateway"].includes(service) && !settings.mcp) {
       requireCondition(!config.services[service], "DISABLED_WORKLOAD_IN_MODEL");
       continue;
     }
@@ -695,14 +732,4 @@ export function validateModel(
       );
     }
   }
-  if (installation.settings.mode === "private") {
-    requireCondition(
-      !config.services["web"]?.ports?.length && config.services["cloudflared"],
-      "PRIVATE_EXPOSURE_CONFLICT",
-    );
-  }
-  requireCondition(
-    origin(installation.settings).startsWith("https://"),
-    "INVALID_ORIGIN",
-  );
 }

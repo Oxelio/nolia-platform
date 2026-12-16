@@ -100,10 +100,10 @@ export function textValue(value: unknown): asserts value is string {
   requireCondition(
     typeof value === "string" &&
       value.length > 0 &&
-      ![...value].some(
-        (character) =>
-          character.charCodeAt(0) < 32 || character.charCodeAt(0) === 127,
-      ),
+      ![...value].some((character) => {
+        const code = character.codePointAt(0) ?? 0;
+        return code < 32 || code === 127;
+      }),
     "INVALID_TEXT",
   );
 }
@@ -329,24 +329,21 @@ export function validateSecrets(value: unknown, settings: Settings): Secrets {
     [...loginNames],
     "INVALID_PASSWORDS",
   );
-  loginNames.forEach((name) => textValue(passwords[name]));
+  const passwordValues = loginNames.map((name) => {
+    const password = passwords[name];
+    textValue(password);
+    return password.normalize("NFKC");
+  });
   requireCondition(
-    new Set(Object.values(passwords).map((v) => String(v).normalize("NFKC")))
-      .size === 5,
+    new Set(passwordValues).size === loginNames.length,
     "DUPLICATE_PASSWORDS",
   );
-  textValue(s["encryptionKey"]);
-  requireCondition(s["encryptionKey"].length >= 32, "INVALID_ENCRYPTION_KEY");
-  for (const field of ["smtp", "workerSmtp"]) {
-    const smtp = object(
-      s[field],
-      ["username", "password", "from"],
-      "INVALID_SMTP",
-    );
-    for (const name of ["username", "password", "from"]) {
-      textValue(smtp[name]);
-    }
-  }
+  const encryptionKey = s["encryptionKey"];
+  textValue(encryptionKey);
+  requireCondition(encryptionKey.length >= 32, "INVALID_ENCRYPTION_KEY");
+  const smtpPasswords = ["smtp", "workerSmtp"].map((field) =>
+    smtpPassword(s[field]),
+  );
   for (const name of ["slack", "sms"] as const) {
     requireCondition(
       settings.channels.includes(name) === (s[name] !== undefined),
@@ -372,104 +369,130 @@ export function validateSecrets(value: unknown, settings: Settings): Secrets {
     "MISSING_ISSUER_KEYS",
   );
   if (s["oauth"] !== undefined) {
-    const oauth = object(
-      s["oauth"],
-      ["accessTokenKeys", "cookieKeys", "artifactKeys", "bindingKeys", "jwks"],
-      "INVALID_ISSUER_KEYS",
+    const otherCredentials = new Set(
+      [encryptionKey, ...passwordValues, ...smtpPasswords].map((item) =>
+        item.normalize("NFKC"),
+      ),
     );
-    const rings = [
-      "accessTokenKeys",
-      "cookieKeys",
-      "artifactKeys",
-      "bindingKeys",
-    ].flatMap((name) => {
-      const ring = oauth[name];
-      requireCondition(
-        Array.isArray(ring) &&
-          ring.length >= 1 &&
-          ring.length <= 2 &&
-          ring.every(
-            (v) =>
-              typeof v === "string" &&
-              /^[A-Za-z0-9_-]{43}$/u.test(v) &&
-              Buffer.from(v, "base64url").toString("base64url") === v,
-          ),
-        "INVALID_ISSUER_KEYS",
-      );
-      return ring;
-    });
-    requireCondition(
-      new Set(rings).size === rings.length,
-      "DEPENDENT_ISSUER_KEYS",
-    );
-    const otherCredentials = [
-      s["encryptionKey"],
-      ...Object.values(passwords),
-      (s["smtp"] as Record<string, unknown>)["password"],
-      (s["workerSmtp"] as Record<string, unknown>)["password"],
-      s["tunnelToken"],
-    ].map((value) => String(value).normalize("NFKC"));
-    requireCondition(
-      rings.every((value) => !otherCredentials.includes(value)),
-      "CROSS_RUNTIME_KEY_REUSE",
-    );
-    const jwks = object(oauth["jwks"], ["keys"], "INVALID_JWKS");
-    requireCondition(
-      Array.isArray(jwks["keys"]) &&
-        jwks["keys"].length >= 1 &&
-        jwks["keys"].length <= 2,
-      "INVALID_JWKS",
-    );
-    const kids = new Set<string>();
-    for (const raw of jwks["keys"]) {
-      const key = object(
-        raw,
-        ["kty", "crv", "kid", "alg", "use", "x", "y", "d"],
-        "INVALID_JWKS",
-      );
-      for (const name of ["x", "y", "d", "kid"]) {
-        textValue(key[name]);
-      }
-      requireCondition(
-        key["kty"] === "EC" &&
-          key["crv"] === "P-256" &&
-          key["alg"] === "ES256" &&
-          key["use"] === "sig" &&
-          !kids.has(key["kid"] as string),
-        "INVALID_JWKS",
-      );
-      kids.add(key["kid"] as string);
-      requireCondition(
-        !rings.includes(key["d"]) &&
-          !otherCredentials.includes(String(key["d"])),
-        "CROSS_RUNTIME_SIGNING_KEY_REUSE",
-      );
-      createPrivateKey({ key: raw, format: "jwk" });
+    if (typeof s["tunnelToken"] === "string") {
+      otherCredentials.add(s["tunnelToken"].normalize("NFKC"));
     }
+    validateIssuerSecrets(s["oauth"], otherCredentials);
   }
   return value as Secrets;
 }
+
+function smtpPassword(value: unknown): string {
+  const smtp = object(value, ["username", "password", "from"], "INVALID_SMTP");
+  textValue(smtp["username"]);
+  textValue(smtp["from"]);
+  const password = smtp["password"];
+  textValue(password);
+  return password;
+}
+
+function validateIssuerSecrets(
+  value: unknown,
+  otherCredentials: ReadonlySet<string>,
+): void {
+  const oauth = object(
+    value,
+    ["accessTokenKeys", "cookieKeys", "artifactKeys", "bindingKeys", "jwks"],
+    "INVALID_ISSUER_KEYS",
+  );
+  const rings = [
+    "accessTokenKeys",
+    "cookieKeys",
+    "artifactKeys",
+    "bindingKeys",
+  ].flatMap((name) => {
+    const ring = oauth[name];
+    requireCondition(
+      Array.isArray(ring) &&
+        ring.length >= 1 &&
+        ring.length <= 2 &&
+        ring.every(
+          (v) =>
+            typeof v === "string" &&
+            /^[A-Za-z0-9_-]{43}$/u.test(v) &&
+            Buffer.from(v, "base64url").toString("base64url") === v,
+        ),
+      "INVALID_ISSUER_KEYS",
+    );
+    return ring;
+  });
+  requireCondition(
+    new Set(rings).size === rings.length,
+    "DEPENDENT_ISSUER_KEYS",
+  );
+  requireCondition(
+    rings.every((value) => !otherCredentials.has(value)),
+    "CROSS_RUNTIME_KEY_REUSE",
+  );
+  const jwks = object(oauth["jwks"], ["keys"], "INVALID_JWKS");
+  requireCondition(
+    Array.isArray(jwks["keys"]) &&
+      jwks["keys"].length >= 1 &&
+      jwks["keys"].length <= 2,
+    "INVALID_JWKS",
+  );
+  const kids = new Set<string>();
+  for (const raw of jwks["keys"]) {
+    const key = object(
+      raw,
+      ["kty", "crv", "kid", "alg", "use", "x", "y", "d"],
+      "INVALID_JWKS",
+    );
+    for (const name of ["x", "y", "d", "kid"]) {
+      textValue(key[name]);
+    }
+    const privateScalar = key["d"];
+    const kid = key["kid"];
+    textValue(privateScalar);
+    textValue(kid);
+    requireCondition(
+      key["kty"] === "EC" &&
+        key["crv"] === "P-256" &&
+        key["alg"] === "ES256" &&
+        key["use"] === "sig" &&
+        !kids.has(kid),
+      "INVALID_JWKS",
+    );
+    kids.add(kid);
+    requireCondition(
+      !rings.includes(privateScalar) && !otherCredentials.has(privateScalar),
+      "CROSS_RUNTIME_SIGNING_KEY_REUSE",
+    );
+    createPrivateKey({ key: raw, format: "jwk" });
+  }
+}
 export function origin(settings: Settings): string {
-  return settings.mode === "private"
-    ? "https://" + settings.hostname
-    : "https://localhost" +
-        (settings.ports.web === 443 ? "" : ":" + settings.ports.web);
+  if (settings.mode === "private") {
+    return "https://" + settings.hostname;
+  }
+  const portSuffix = settings.ports.web === 443 ? "" : ":" + settings.ports.web;
+  return "https://localhost" + portSuffix;
 }
 export function digest(value: unknown): string {
   return createHash("sha256").update(JSON.stringify(value)).digest("hex");
 }
+function normalizeJson(value: unknown): unknown {
+  if (Array.isArray(value)) {
+    return value.map(normalizeJson);
+  }
+  if (value !== null && typeof value === "object") {
+    return Object.fromEntries(
+      Object.entries(value)
+        .sort(([a], [b]) => a.localeCompare(b))
+        .map(([key, child]) => [key, normalizeJson(child)]),
+    );
+  }
+  return value;
+}
 export function equivalentJson(left: unknown, right: unknown): boolean {
-  const normalize = (value: unknown): unknown =>
-    Array.isArray(value)
-      ? value.map(normalize)
-      : value !== null && typeof value === "object"
-        ? Object.fromEntries(
-            Object.entries(value)
-              .sort(([a], [b]) => a.localeCompare(b))
-              .map(([key, child]) => [key, normalize(child)]),
-          )
-        : value;
-  return JSON.stringify(normalize(left)) === JSON.stringify(normalize(right));
+  return (
+    JSON.stringify(normalizeJson(left)) === JSON.stringify(normalizeJson(right))
+  );
 }
 
 // Installation tooling has no runtime authority. Each process still validates its own contract.
@@ -603,15 +626,35 @@ export function projectEnvironment(
     "mcp-gateway": {},
     mcp: {},
   };
-  if (settings.issuer && secrets.oauth) {
-    const { accessTokenKeys, ...privateSettings } = secrets.oauth;
+  if (secrets.oauth) {
+    projectDelegatedFeatures(
+      result,
+      settings,
+      secrets.oauth,
+      webOrigin,
+      db("MCP_GATEWAY_DATABASE_", "gateway"),
+    );
+  }
+  return result;
+}
+
+function projectDelegatedFeatures(
+  result: RuntimeEnvironments,
+  settings: Settings,
+  issuer: NonNullable<Secrets["oauth"]>,
+  webOrigin: string,
+  gatewayDatabase: Environment,
+): void {
+  const { api, oauth } = result;
+  if (settings.issuer) {
+    const { accessTokenKeys, ...privateSettings } = issuer;
     api["DELEGATED_OAUTH_ISSUER"] = webOrigin;
     oauth["DELEGATED_OAUTH_ISSUER"] = webOrigin;
     oauth["DELEGATED_OAUTH_ACCESS_TOKEN_KEYS"] =
       JSON.stringify(accessTokenKeys);
     oauth["DELEGATED_OAUTH_CONFIG"] = JSON.stringify(privateSettings);
   }
-  if (settings.mcp && secrets.oauth) {
+  if (settings.mcp) {
     const mcp = JSON.stringify({ enabled: true, resource: webOrigin + "/mcp" });
     api["MCP_CONFIG"] = mcp;
     oauth["MCP_CONFIG"] = mcp;
@@ -621,13 +664,11 @@ export function projectEnvironment(
       keyFile: "/run/mcp-tls/key.pem",
     };
     result["mcp-gateway"] = {
-      ...db("MCP_GATEWAY_DATABASE_", "gateway"),
+      ...gatewayDatabase,
       NODE_ENV: "production",
       MCP_CONFIG: mcp,
       DELEGATED_OAUTH_ISSUER: webOrigin,
-      DELEGATED_OAUTH_ACCESS_TOKEN_KEYS: JSON.stringify(
-        secrets.oauth.accessTokenKeys,
-      ),
+      DELEGATED_OAUTH_ACCESS_TOKEN_KEYS: JSON.stringify(issuer.accessTokenKeys),
       MCP_GATEWAY_CONFIG: JSON.stringify({
         trustedProxyAddress: settings.network.webMcpAddress,
         publicListen: {
@@ -660,7 +701,6 @@ export function projectEnvironment(
       }),
     };
   }
-  return result;
 }
 export function rawEnvironment(env: Environment): string {
   return (
@@ -674,8 +714,43 @@ export function rawEnvironment(env: Environment): string {
       .join("\n") + "\n"
   );
 }
-export const managedVariable =
-  /^(?:NOLIA_|COMPOSE_|DELEGATED_|MCP_|DATABASE_|PREPARATION_|API_DATABASE_|OAUTH_|WORKER_|REDIS_|SMTP_|SECURITY_ENCRYPTION_KEY$|WEB_ORIGIN$|TRUSTED_WEB_ADDRESS$|COOKIE_SECURE$|CLOUDFLARE_|NODE_ENV$|NODE_OPTIONS$|NODE_TLS_REJECT_UNAUTHORIZED$|PG|DOCKER_(?:HOST|CONTEXT|API_VERSION|TLS_VERIFY)$)/iu;
+const managedPrefixes = [
+  "NOLIA_",
+  "COMPOSE_",
+  "DELEGATED_",
+  "MCP_",
+  "DATABASE_",
+  "PREPARATION_",
+  "API_DATABASE_",
+  "OAUTH_",
+  "WORKER_",
+  "REDIS_",
+  "SMTP_",
+  "CLOUDFLARE_",
+  "PG",
+];
+const managedNames = new Set([
+  "SECURITY_ENCRYPTION_KEY",
+  "WEB_ORIGIN",
+  "TRUSTED_WEB_ADDRESS",
+  "COOKIE_SECURE",
+  "NODE_ENV",
+  "NODE_OPTIONS",
+  "NODE_TLS_REJECT_UNAUTHORIZED",
+  "DOCKER_HOST",
+  "DOCKER_CONTEXT",
+  "DOCKER_API_VERSION",
+  "DOCKER_TLS_VERIFY",
+]);
+export const managedVariable = {
+  test(name: string): boolean {
+    const upper = name.toUpperCase();
+    return (
+      managedNames.has(upper) ||
+      managedPrefixes.some((prefix) => upper.startsWith(prefix))
+    );
+  },
+};
 export function cleanEnvironment(
   env: NodeJS.ProcessEnv,
   expected: Environment = {},

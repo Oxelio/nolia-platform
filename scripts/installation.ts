@@ -63,7 +63,7 @@ import {
 } from "./installation-state.ts";
 
 const repository = fileURLToPath(new URL("../", import.meta.url));
-const runtimeServices = [
+const runtimeServices = new Set([
   "api",
   "oauth",
   "worker",
@@ -71,7 +71,7 @@ const runtimeServices = [
   "mcp-gateway",
   "mcp",
   "cloudflared",
-];
+]);
 function sourceCandidate(): string {
   return execFileSync("git", ["rev-parse", "HEAD"], {
     cwd: repository,
@@ -230,9 +230,7 @@ function stopAffected(run: Run, current: ReturnType<typeof containers>): void {
   const affected = current.filter(
     (c) =>
       c.State.Running &&
-      runtimeServices.includes(
-        c.Config.Labels["com.docker.compose.service"] ?? "",
-      ),
+      runtimeServices.has(c.Config.Labels["com.docker.compose.service"] ?? ""),
   );
   if (affected.length) {
     run(["stop", ...affected.map((c) => c.Id)]);
@@ -412,7 +410,7 @@ function adopt(
       : {}),
   });
 }
-export function main(argv = process.argv.slice(2)): void {
+function parseInvocation(argv: string[]) {
   const { positionals, values } = parseArgs({
     args: argv,
     allowPositionals: true,
@@ -447,17 +445,480 @@ export function main(argv = process.argv.slice(2)): void {
     "USAGE_INSTALLATION_INIT_ADOPT_DIAGNOSE_PROJECT_UP_DEPENDENCIES_UPDATE_NATIVE",
   );
   requireCondition(values.dir, "EXPLICIT_INSTALLATION_DIRECTORY_REQUIRED");
+  const extraPositionals: Record<string, number> = { native: 2, admin: 3 };
+  const expectedPositionals = extraPositionals[command] ?? 1;
   requireCondition(
-    positionals.length ===
-      (command === "native" ? 2 : command === "admin" ? 3 : 1),
+    positionals.length === expectedPositionals,
     "UNEXPECTED_COMMAND_ARGUMENTS",
   );
   requireCondition(
     !values.inspect || command === "native",
     "INSPECT_REQUIRES_NATIVE_DEBUG",
   );
+  for (const key of ["settings", "secrets", "backup", "snapshot"] as const) {
+    const path = values[key];
+    if (path !== undefined) {
+      values[key] = safePath(path);
+    }
+  }
+  return {
+    command,
+    runtime,
+    directoryInput: values.dir,
+    subject: positionals[2] ?? "",
+    values,
+  };
+}
+
+type Options = ReturnType<typeof parseInvocation>["values"];
+
+function initializeFromOptions(
+  run: Run,
+  directory: string,
+  settings: Settings,
+  values: Options,
+): Installation {
+  const initialFacts = settings.mcp
+    ? { workloadsDigest: digest(verifyWorkloads(directory)) }
+    : {};
+  if (existsSync(join(directory, "authority.json"))) {
+    const installation = loadInstallation(directory);
+    requireCondition(
+      installation.identity.lifecycle === "pending" &&
+        digest(settings) === digest(installation.settings),
+      "INITIALIZATION_IDENTITY_CONFLICT",
+    );
+    return installation;
+  }
+
+  assertFresh(run, settings);
+  if (values.secrets) {
+    return persistInstallation(
+      directory,
+      settings,
+      validateSecrets(readJson(values.secrets), settings),
+      undefined,
+      initialFacts,
+    );
+  } else if (settings.issuer) {
+    requireCondition(
+      !existsSync(join(directory, "authority.json")),
+      "USE_EXISTING_PERSISTENT_IDENTITY",
+    );
+    const secrets = newSecrets();
+    secrets.oauth = newOAuthSecrets();
+    return persistInstallation(
+      directory,
+      settings,
+      secrets,
+      undefined,
+      initialFacts,
+    );
+  }
+  return initializeInstallation(directory, settings);
+}
+
+function adoptFromOptions(
+  run: Run,
+  directory: string,
+  settings: Settings,
+  values: Options,
+): Installation {
+  requireCondition(
+    values.settings && values.secrets,
+    "ADOPTION_REQUIRES_EXPLICIT_EFFECTIVE_INPUTS",
+  );
+  const secrets = validateSecrets(readJson(values.secrets), settings);
+  const evidence = snapshotEvidence(
+    values.backup,
+    values.snapshot,
+    settings,
+    secrets,
+  );
+  return adopt(run, directory, settings, secrets, evidence, values.build);
+}
+
+function saveInstallation(
+  command: string,
+  directory: string,
+  values: Options,
+): void {
+  const settings = values.settings
+    ? validateSettings(readJson(values.settings))
+    : newSettings(values.project ?? "", values.context ?? "");
+  const run = dockerRunner(settings);
+  capabilities(run, settings.context);
+  verifyNetworkAvailability(run, settings);
+  const installation =
+    command === "init"
+      ? initializeFromOptions(run, directory, settings, values)
+      : adoptFromOptions(run, directory, settings, values);
+  if (settings.mcp) {
+    installation.identity.workloadsDigest ??= digest(
+      verifyWorkloads(directory),
+    );
+    atomicJson(identityPath(directory), installation.identity);
+  }
+  assertResources(run, installation);
+  console.log(
+    "Installation identity saved; no database preparation or runtime activation performed.",
+  );
+}
+
+function stageReconfiguration(
+  run: Run,
+  directory: string,
+  installation: Installation,
+  values: Options,
+): void {
+  requireCondition(
+    values.settings,
+    "EXPLICIT_RECONFIGURATION_SETTINGS_REQUIRED",
+  );
+  const current = containers(run, installation.settings.project);
+  requireCondition(
+    !current.some(
+      (container) =>
+        container.State.Running &&
+        runtimeServices.has(
+          container.Config.Labels["com.docker.compose.service"] ?? "",
+        ),
+    ),
+    "STOP_RUNTIME_SET_FOR_RECONFIGURATION",
+  );
+  const settings = validateSettings(readJson(values.settings));
+  const secrets = values.secrets
+    ? (readJson(values.secrets) as Installation["secrets"])
+    : structuredClone(installation.secrets);
+  snapshotEvidence(
+    values.backup,
+    values.snapshot,
+    installation.settings,
+    installation.secrets,
+  );
+  if (!installation.secrets.oauth && settings.issuer) {
+    requireCondition(
+      installation.identity.fresh,
+      "ISSUER_HISTORY_UNCERTAIN_RECOVER_AUTHORIZED_IDENTITY",
+    );
+    requireCondition(
+      values["initialize-issuer"],
+      "EXPLICIT_FIRST_ISSUER_INITIALIZATION_REQUIRED",
+    );
+    secrets.oauth ??= newOAuthSecrets();
+  }
+  validateSecrets(secrets, settings);
+  verifyNetworkAvailability(run, settings, true);
+  const database = current.find(
+    (container) =>
+      container.Config.Labels["com.docker.compose.service"] === "postgres",
+  );
+  requireCondition(
+    database?.State.Running,
+    "START_VERIFIED_DATABASE_BEFORE_RECONFIGURATION",
+  );
+  verifyCredentials(run, installation, database.Id);
+  const workloads = settings.mcp
+    ? digest(verifyWorkloads(directory))
+    : installation.identity.workloadsDigest;
+  requireCondition(
+    !installation.identity.workloadsDigest ||
+      workloads === installation.identity.workloadsDigest,
+    "WORKLOAD_IDENTITY_CHANGE_REQUIRES_CONTROLLED_ROTATION",
+  );
+  reconfigureInstallation(directory, settings, secrets, workloads);
+  console.log(
+    "Configuration staged atomically; use managed update or dependencies after reviewing the prepared model. No issuer, credential or CA replacement performed.",
+  );
+}
+
+function runAdmin(
+  directory: string,
+  generation: Generation,
+  runtime: string | undefined,
+  subject: string,
+): void {
+  requireCondition(
+    runtime === "email" || runtime === "id",
+    "ADMIN_REQUIRES_EMAIL_OR_ID",
+  );
+  const applied = readJson(join(directory, "applied.json")) as {
+    generation: string;
+  };
+  requireCondition(
+    applied.generation === generation.id,
+    "PREPARE_INSTALLATION_BEFORE_ADMINISTRATION",
+  );
+  const env = readJson(
+    join(generationDirectory(directory, generation.id), "api.native.json"),
+  ) as Environment;
+  const script =
+    runtime === "email" ? "promote-admin.ts" : "promote-admin-by-id.ts";
+  const child = spawnSync(
+    process.execPath,
+    [
+      join(repository, "apps", "api", "node_modules", "tsx", "dist", "cli.mjs"),
+      join(repository, "apps", "api", "src", "scripts", script),
+      subject,
+    ],
+    {
+      cwd: repository,
+      env: {
+        ...cleanEnvironment(process.env, env),
+        NOLIA_MANAGED_ENV: "1",
+      },
+      stdio: "inherit",
+      windowsHide: true,
+    },
+  );
+  requireCondition(child.status === 0, "ADMINISTRATION_COMMAND_FAILED");
+}
+
+function runNative(
+  run: Run,
+  directory: string,
+  installation: Installation,
+  generation: Generation,
+  runtime: string | undefined,
+  inspect: boolean,
+): void {
+  requireCondition(
+    runtime &&
+      ["api", "oauth", "worker"].includes(runtime) &&
+      installation.settings.mode === "local",
+    "NATIVE_DEBUG_REQUIRES_LOCAL_API_OAUTH_OR_WORKER",
+  );
+  requireCondition(
+    !containers(run, installation.settings.project).some(
+      (c) =>
+        c.State.Running &&
+        runtimeServices.has(
+          c.Config.Labels["com.docker.compose.service"] ?? "",
+        ),
+    ),
+    "STOP_CONTAINER_RUNTIMES_BEFORE_NATIVE_DEBUG",
+  );
+  const applied = readJson(join(directory, "applied.json")) as {
+    generation: string;
+    mode: string;
+  };
+  requireCondition(
+    applied.generation === generation.id && applied.mode === "native",
+    "PREPARE_DEPENDENCIES_BEFORE_NATIVE_DEBUG",
+  );
+  const env = readJson(
+    join(
+      generationDirectory(directory, generation.id),
+      runtime + ".native.json",
+    ),
+  ) as Environment;
+  const child = spawnSync(
+    process.execPath,
+    [
+      ...(inspect ? ["--inspect=127.0.0.1:9229"] : []),
+      join(
+        repository,
+        "apps",
+        runtime,
+        "dist",
+        runtime === "worker" ? "main.js" : "main.mjs",
+      ),
+    ],
+    {
+      cwd: repository,
+      env: {
+        ...cleanEnvironment(process.env, env),
+        NOLIA_MANAGED_ENV: "1",
+      },
+      stdio: "inherit",
+      windowsHide: true,
+    },
+  );
+  requireCondition(child.status === 0, "NATIVE_RUNTIME_FAILED");
+}
+
+function resumeInstallation(
+  run: Run,
+  composition: Run,
+  directory: string,
+  installation: Installation,
+  generation: Generation,
+  source: string,
+): void {
+  const applied = readJson(join(directory, "applied.json")) as {
+    generation: string;
+    mode: string;
+  };
+  requireCondition(
+    applied.generation === generation.id && applied.mode === "compose",
+    "EXPLICIT_UPDATE_REQUIRED",
+  );
+  const current = containers(run, installation.settings.project);
+  const dependencies = ["postgres", "redis", "mailpit"];
+  const runtimes = ["api", "oauth", "worker", "web"];
+  if (installation.settings.mcp) {
+    runtimes.push("mcp-gateway", "mcp");
+  }
+  for (const service of [...dependencies, ...runtimes]) {
+    const matches = current.filter(
+      (container) =>
+        container.Config.Labels["com.docker.compose.service"] === service,
+    );
+    requireCondition(
+      matches.length === 1 &&
+        (!runtimes.includes(service) ||
+          matches[0]?.Config.Image === `architecture-web-${service}:${source}`),
+      "EXPLICIT_UPDATE_REQUIRED",
+    );
+  }
+  // Compose start traverses service dependencies and can run preparation again.
+  for (const services of [dependencies, runtimes]) {
+    composition([
+      "up",
+      "-d",
+      "--wait",
+      "--wait-timeout",
+      "90",
+      "--no-deps",
+      "--no-recreate",
+      "--no-build",
+      ...services,
+    ]);
+  }
+}
+
+function applyPreparation(
+  run: Run,
+  composition: Run,
+  directory: string,
+  installation: Installation,
+  generation: Generation,
+  source: string,
+  command: string,
+): void {
+  console.log("Checking persistent credentials and preparing the runtime set.");
+  prepareAndStart(
+    run,
+    composition,
+    installation,
+    command === "dependencies",
+    () => {
+      if (
+        !installation.identity.creationStarted &&
+        installation.identity.lifecycle === "pending"
+      ) {
+        installation.identity.creationStarted = true;
+        atomicJson(identityPath(directory), installation.identity);
+        composition([
+          "create",
+          "--no-build",
+          "postgres",
+          "redis",
+          "mailpit",
+          "web",
+        ]);
+      }
+    },
+    () => {
+      installation.identity.caddyExpected = true;
+      atomicJson(identityPath(directory), installation.identity);
+    },
+  );
+  installation.identity.lifecycle = "established";
+  atomicJson(identityPath(directory), installation.identity);
+  atomicJson(join(directory, "applied.json"), {
+    generation: generation.id,
+    source,
+    mode: command === "dependencies" ? "native" : "compose",
+  });
+}
+
+function runStack(
+  run: Run,
+  composition: Run,
+  directory: string,
+  installation: Installation,
+  generation: Generation,
+  source: string,
+  command: string,
+  build: boolean,
+): void {
+  if (build) {
+    console.log("Building all six coordinated source images.");
+    composition([
+      "--parallel",
+      "1",
+      "--profile",
+      "mcp",
+      "build",
+      ...runtimeNames,
+    ]);
+  }
+  verifyImages(run, source);
+  verifyCredentialMounts(run, directory, installation, source);
+  if (installation.identity.caddy || installation.identity.caddyExpected) {
+    const trust = caddyIdentity(run, installation, source);
+    installation.identity.caddy ??= trust.identity;
+    if (installation.settings.mcp) {
+      const workload = verifyWorkloads(directory);
+      requireCondition(
+        Object.values(workload).every(
+          (entry) =>
+            !JSON.parse(entry).caFingerprints.includes(
+              trust.identity.certificate,
+            ),
+        ),
+        "WEB_AND_WORKLOAD_CA_MUST_BE_DISTINCT",
+      );
+    }
+  }
+  const startedAt = new Date().toISOString();
+  if (command === "up" && existsSync(join(directory, "applied.json"))) {
+    resumeInstallation(
+      run,
+      composition,
+      directory,
+      installation,
+      generation,
+      source,
+    );
+  } else {
+    applyPreparation(
+      run,
+      composition,
+      directory,
+      installation,
+      generation,
+      source,
+      command,
+    );
+  }
+  verifyGeneration(directory, generation, installation, source);
+  if (command !== "dependencies") {
+    console.log(
+      "Checking trusted HTTPS, runtime readiness and Worker progress.",
+    );
+    installation.identity.caddy = runtimeReadiness(
+      run,
+      installation,
+      source,
+      startedAt,
+    );
+    delete installation.identity.previousAuthority;
+    atomicJson(identityPath(directory), installation.identity);
+  }
+  console.log(
+    command === "dependencies"
+      ? "Dependencies prepared; native projections are ready for isolated debugging."
+      : "Trusted HTTPS, runtime startup and Worker progress verified. Client CA enrollment and private connector activation remain explicit operator steps.",
+  );
+}
+
+export function main(argv = process.argv.slice(2)): void {
+  const { command, runtime, subject, directoryInput, values } =
+    parseInvocation(argv);
   cleanEnvironment(process.env);
-  const directory = installationPath(repository, values.dir);
+  const directory = installationPath(repository, directoryInput);
   if (["init", "adopt"].includes(command)) {
     if (!existsSync(dirname(directory))) {
       requireCondition(
@@ -470,90 +931,11 @@ export function main(argv = process.argv.slice(2)): void {
     privateDirectory(directory);
   }
   withInstallationLock(directory, () => {
-    let installation: Installation;
     if (command === "init" || command === "adopt") {
-      const settings = values.settings
-        ? validateSettings(readJson(safePath(values.settings)))
-        : newSettings(values.project ?? "", values.context ?? "");
-      const run = dockerRunner(settings);
-      capabilities(run, settings.context);
-      verifyNetworkAvailability(run, settings);
-      if (command === "init") {
-        const initialFacts = settings.mcp
-          ? { workloadsDigest: digest(verifyWorkloads(directory)) }
-          : {};
-        if (existsSync(join(directory, "authority.json"))) {
-          installation = loadInstallation(directory);
-          requireCondition(
-            installation.identity.lifecycle === "pending" &&
-              digest(settings) === digest(installation.settings),
-            "INITIALIZATION_IDENTITY_CONFLICT",
-          );
-        } else {
-          assertFresh(run, settings);
-          if (values.secrets) {
-            installation = persistInstallation(
-              directory,
-              settings,
-              validateSecrets(readJson(safePath(values.secrets)), settings),
-              undefined,
-              initialFacts,
-            );
-          } else if (settings.issuer) {
-            requireCondition(
-              !existsSync(join(directory, "authority.json")),
-              "USE_EXISTING_PERSISTENT_IDENTITY",
-            );
-            const secrets = newSecrets();
-            secrets.oauth = newOAuthSecrets();
-            installation = persistInstallation(
-              directory,
-              settings,
-              secrets,
-              undefined,
-              initialFacts,
-            );
-          } else {
-            installation = initializeInstallation(directory, settings);
-          }
-        }
-      } else {
-        requireCondition(
-          values.settings && values.secrets,
-          "ADOPTION_REQUIRES_EXPLICIT_EFFECTIVE_INPUTS",
-        );
-        const secrets = validateSecrets(
-          readJson(safePath(values.secrets)),
-          settings,
-        );
-        const evidence = snapshotEvidence(
-          values.backup,
-          values.snapshot,
-          settings,
-          secrets,
-        );
-        installation = adopt(
-          run,
-          directory,
-          settings,
-          secrets,
-          evidence,
-          values.build,
-        );
-      }
-      if (settings.mcp) {
-        installation.identity.workloadsDigest ??= digest(
-          verifyWorkloads(directory),
-        );
-        atomicJson(identityPath(directory), installation.identity);
-      }
-      assertResources(run, installation);
-      console.log(
-        "Installation identity saved; no database preparation or runtime activation performed.",
-      );
+      saveInstallation(command, directory, values);
       return;
     }
-    installation = loadInstallation(directory);
+    const installation = loadInstallation(directory);
     requireCondition(
       command !== "dependencies" || installation.settings.mode === "local",
       "DEPENDENCIES_DEBUG_REQUIRES_LOCAL_MODE",
@@ -569,70 +951,7 @@ export function main(argv = process.argv.slice(2)): void {
     assertResources(run, installation);
     assertCurrentConfiguration(run, directory, installation);
     if (command === "reconfigure") {
-      requireCondition(
-        values.settings,
-        "EXPLICIT_RECONFIGURATION_SETTINGS_REQUIRED",
-      );
-      const current = containers(run, installation.settings.project);
-      requireCondition(
-        !current.some(
-          (container) =>
-            container.State.Running &&
-            runtimeServices.includes(
-              container.Config.Labels["com.docker.compose.service"] ?? "",
-            ),
-        ),
-        "STOP_RUNTIME_SET_FOR_RECONFIGURATION",
-      );
-      const settings = validateSettings(readJson(safePath(values.settings)));
-      const secrets = values.secrets
-        ? (readJson(safePath(values.secrets)) as Installation["secrets"])
-        : structuredClone(installation.secrets);
-      snapshotEvidence(
-        values.backup,
-        values.snapshot,
-        installation.settings,
-        installation.secrets,
-      );
-      if (!installation.secrets.oauth && settings.issuer) {
-        requireCondition(
-          installation.identity.fresh,
-          "ISSUER_HISTORY_UNCERTAIN_RECOVER_AUTHORIZED_IDENTITY",
-        );
-        requireCondition(
-          values["initialize-issuer"],
-          "EXPLICIT_FIRST_ISSUER_INITIALIZATION_REQUIRED",
-        );
-        secrets.oauth ??= newOAuthSecrets();
-      }
-      validateSecrets(secrets, settings);
-      verifyNetworkAvailability(run, settings, true);
-      const database = current.find(
-        (container) =>
-          container.Config.Labels["com.docker.compose.service"] === "postgres",
-      );
-      requireCondition(
-        database?.State.Running,
-        "START_VERIFIED_DATABASE_BEFORE_RECONFIGURATION",
-      );
-      verifyCredentials(run, installation, database.Id);
-      const workloads = settings.mcp
-        ? digest(verifyWorkloads(directory))
-        : installation.identity.workloadsDigest;
-      requireCondition(
-        !installation.identity.workloadsDigest ||
-          workloads === installation.identity.workloadsDigest,
-        "WORKLOAD_IDENTITY_CHANGE_REQUIRES_CONTROLLED_ROTATION",
-      );
-      installation = reconfigureInstallation(
-        directory,
-        settings,
-        secrets,
-        workloads,
-      );
-      console.log(
-        "Configuration staged atomically; use managed update or dependencies after reviewing the prepared model. No issuer, credential or CA replacement performed.",
-      );
+      stageReconfiguration(run, directory, installation, values);
       return;
     }
     const generation = projections(directory, installation, source);
@@ -664,240 +983,31 @@ export function main(argv = process.argv.slice(2)): void {
       return;
     }
     cleanCandidate();
-    if (command === "native" || command === "admin") {
+    if (command === "admin" || command === "native") {
       verifyNativeBuild(repository, directory, source, values.build);
       if (command === "admin") {
-        requireCondition(
-          runtime === "email" || runtime === "id",
-          "ADMIN_REQUIRES_EMAIL_OR_ID",
+        runAdmin(directory, generation, runtime, subject);
+      } else {
+        runNative(
+          run,
+          directory,
+          installation,
+          generation,
+          runtime,
+          values.inspect,
         );
-        const applied = readJson(join(directory, "applied.json")) as {
-          generation: string;
-        };
-        requireCondition(
-          applied.generation === generation.id,
-          "PREPARE_INSTALLATION_BEFORE_ADMINISTRATION",
-        );
-        const env = readJson(
-          join(
-            generationDirectory(directory, generation.id),
-            "api.native.json",
-          ),
-        ) as Environment;
-        const script =
-          runtime === "email" ? "promote-admin.ts" : "promote-admin-by-id.ts";
-        const child = spawnSync(
-          process.execPath,
-          [
-            join(
-              repository,
-              "apps",
-              "api",
-              "node_modules",
-              "tsx",
-              "dist",
-              "cli.mjs",
-            ),
-            join(repository, "apps", "api", "src", "scripts", script),
-            positionals[2] ?? "",
-          ],
-          {
-            cwd: repository,
-            env: {
-              ...cleanEnvironment(process.env, env),
-              NOLIA_MANAGED_ENV: "1",
-            },
-            stdio: "inherit",
-            windowsHide: true,
-          },
-        );
-        requireCondition(child.status === 0, "ADMINISTRATION_COMMAND_FAILED");
-        return;
       }
-      requireCondition(
-        runtime &&
-          ["api", "oauth", "worker"].includes(runtime) &&
-          installation.settings.mode === "local",
-        "NATIVE_DEBUG_REQUIRES_LOCAL_API_OAUTH_OR_WORKER",
-      );
-      requireCondition(
-        !containers(run, installation.settings.project).some(
-          (c) =>
-            c.State.Running &&
-            runtimeServices.includes(
-              c.Config.Labels["com.docker.compose.service"] ?? "",
-            ),
-        ),
-        "STOP_CONTAINER_RUNTIMES_BEFORE_NATIVE_DEBUG",
-      );
-      const applied = readJson(join(directory, "applied.json")) as {
-        generation: string;
-        mode: string;
-      };
-      requireCondition(
-        applied.generation === generation.id && applied.mode === "native",
-        "PREPARE_DEPENDENCIES_BEFORE_NATIVE_DEBUG",
-      );
-      const env = readJson(
-        join(
-          generationDirectory(directory, generation.id),
-          runtime + ".native.json",
-        ),
-      ) as Environment;
-      const child = spawnSync(
-        process.execPath,
-        [
-          ...(values.inspect ? ["--inspect=127.0.0.1:9229"] : []),
-          join(
-            repository,
-            "apps",
-            runtime,
-            "dist",
-            runtime === "worker" ? "main.js" : "main.mjs",
-          ),
-        ],
-        {
-          cwd: repository,
-          env: {
-            ...cleanEnvironment(process.env, env),
-            NOLIA_MANAGED_ENV: "1",
-          },
-          stdio: "inherit",
-          windowsHide: true,
-        },
-      );
-      requireCondition(child.status === 0, "NATIVE_RUNTIME_FAILED");
       return;
     }
-    if (values.build) {
-      console.log("Building all six coordinated source images.");
-      composition([
-        "--parallel",
-        "1",
-        "--profile",
-        "mcp",
-        "build",
-        ...runtimeNames,
-      ]);
-    }
-    verifyImages(run, source);
-    verifyCredentialMounts(run, directory, installation, source);
-    if (installation.identity.caddy || installation.identity.caddyExpected) {
-      const trust = caddyIdentity(run, installation, source);
-      installation.identity.caddy ??= trust.identity;
-      if (installation.settings.mcp) {
-        const workload = verifyWorkloads(directory);
-        requireCondition(
-          Object.values(workload).every(
-            (entry) =>
-              !JSON.parse(entry).caFingerprints.includes(
-                trust.identity.certificate,
-              ),
-          ),
-          "WEB_AND_WORKLOAD_CA_MUST_BE_DISTINCT",
-        );
-      }
-    }
-    const startedAt = new Date().toISOString();
-    if (command === "up" && existsSync(join(directory, "applied.json"))) {
-      const applied = readJson(join(directory, "applied.json")) as {
-        generation: string;
-        mode: string;
-      };
-      requireCondition(
-        applied.generation === generation.id && applied.mode === "compose",
-        "EXPLICIT_UPDATE_REQUIRED",
-      );
-      const current = containers(run, installation.settings.project);
-      const dependencies = ["postgres", "redis", "mailpit"];
-      const runtimes = ["api", "oauth", "worker", "web"];
-      if (installation.settings.mcp) {
-        runtimes.push("mcp-gateway", "mcp");
-      }
-      for (const service of [...dependencies, ...runtimes]) {
-        const matches = current.filter(
-          (container) =>
-            container.Config.Labels["com.docker.compose.service"] === service,
-        );
-        requireCondition(
-          matches.length === 1 &&
-            (!runtimes.includes(service) ||
-              matches[0]?.Config.Image ===
-                `architecture-web-${service}:${source}`),
-          "EXPLICIT_UPDATE_REQUIRED",
-        );
-      }
-      // Compose start traverses service dependencies and can run preparation again.
-      for (const services of [dependencies, runtimes]) {
-        composition([
-          "up",
-          "-d",
-          "--wait",
-          "--wait-timeout",
-          "90",
-          "--no-deps",
-          "--no-recreate",
-          "--no-build",
-          ...services,
-        ]);
-      }
-    } else {
-      console.log(
-        "Checking persistent credentials and preparing the runtime set.",
-      );
-      prepareAndStart(
-        run,
-        composition,
-        installation,
-        command === "dependencies",
-        () => {
-          if (
-            !installation.identity.creationStarted &&
-            installation.identity.lifecycle === "pending"
-          ) {
-            installation.identity.creationStarted = true;
-            atomicJson(identityPath(directory), installation.identity);
-            composition([
-              "create",
-              "--no-build",
-              "postgres",
-              "redis",
-              "mailpit",
-              "web",
-            ]);
-          }
-        },
-        () => {
-          installation.identity.caddyExpected = true;
-          atomicJson(identityPath(directory), installation.identity);
-        },
-      );
-      installation.identity.lifecycle = "established";
-      atomicJson(identityPath(directory), installation.identity);
-      atomicJson(join(directory, "applied.json"), {
-        generation: generation.id,
-        source,
-        mode: command === "dependencies" ? "native" : "compose",
-      });
-    }
-    verifyGeneration(directory, generation, installation, source);
-    if (command !== "dependencies") {
-      console.log(
-        "Checking trusted HTTPS, runtime readiness and Worker progress.",
-      );
-      installation.identity.caddy = runtimeReadiness(
-        run,
-        installation,
-        source,
-        startedAt,
-      );
-      delete installation.identity.previousAuthority;
-      atomicJson(identityPath(directory), installation.identity);
-    }
-    console.log(
-      command === "dependencies"
-        ? "Dependencies prepared; native projections are ready for isolated debugging."
-        : "Trusted HTTPS, runtime startup and Worker progress verified. Client CA enrollment and private connector activation remain explicit operator steps.",
+    runStack(
+      run,
+      composition,
+      directory,
+      installation,
+      generation,
+      source,
+      command,
+      values.build,
     );
   });
 }

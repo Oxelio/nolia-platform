@@ -51,7 +51,7 @@ export function workloadIdentity(
   for (const current of [...authorities, cert]) {
     requireCondition(
       Date.parse(current.validFrom) <= Date.now() &&
-        Date.parse(current.validTo) > Date.now() + 30 * 86400_000,
+        Date.parse(current.validTo) > Date.now() + 30 * 86_400_000,
       "WORKLOAD_CERTIFICATE_EXPIRED_OR_EXPIRING",
     );
   }
@@ -59,10 +59,12 @@ export function workloadIdentity(
     key.asymmetricKeyDetails?.namedCurve === "prime256v1" &&
       cert.keyUsage?.includes("1.3.6.1.5.5.7.3.1") &&
       cert.keyUsage.includes("1.3.6.1.5.5.7.3.2") &&
-      Date.parse(cert.validTo) - Date.parse(cert.validFrom) <= 90 * 86400_000,
+      Date.parse(cert.validTo) - Date.parse(cert.validFrom) <= 90 * 86_400_000,
     "INVALID_WORKLOAD_KEY_USAGE_OR_VALIDITY",
   );
-  const caFingerprints = authorities.map((ca) => ca.fingerprint256).sort();
+  const caFingerprints = authorities
+    .map((ca) => ca.fingerprint256)
+    .sort((a, b) => a.localeCompare(b, "en"));
   requireCondition(
     new Set(caFingerprints).size === caFingerprints.length,
     "DUPLICATE_WORKLOAD_TRUST_ANCHOR",

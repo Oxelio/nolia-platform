@@ -24,7 +24,7 @@ function artifacts(repository: string): string {
         /\.(?:mjs|cjs|js|json)$/u.test(name) &&
         lstatSync(join(repository, name)).isFile(),
     )
-    .sort();
+    .sort((a, b) => a.localeCompare(b, "en"));
   for (const [runtime, filename] of [
     ["api", "main.mjs"],
     ["oauth", "main.mjs"],

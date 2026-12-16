@@ -2,16 +2,30 @@ import { spawnSync } from "node:child_process";
 import { randomUUID } from "node:crypto";
 import {
   chmodSync,
+  closeSync,
+  constants,
   existsSync,
+  fstatSync,
   lstatSync,
   mkdirSync,
+  openSync,
   readdirSync,
   readFileSync,
+  realpathSync,
   renameSync,
   rmdirSync,
   writeFileSync,
 } from "node:fs";
-import { dirname, isAbsolute, join, relative, resolve, sep } from "node:path";
+import {
+  basename,
+  dirname,
+  isAbsolute,
+  join,
+  parse,
+  relative,
+  resolve,
+  sep,
+} from "node:path";
 
 import type { Secrets, Settings } from "./installation-config.ts";
 import {
@@ -45,16 +59,57 @@ export interface Installation {
   identity: Identity;
 }
 
+function validatePathSpelling(path: string): void {
+  requireCondition(
+    path.length > 0 && !/\p{Cc}/u.test(path),
+    "UNSAFE_PATH_SYNTAX",
+  );
+  const windows = process.platform === "win32";
+  const root = parse(path).root;
+  requireCondition(
+    !windows || root === "" || /^[a-z]:[/\\]$/iu.test(root),
+    "UNSAFE_PATH_SYNTAX",
+  );
+  const parts = path.slice(root.length).split(windows ? /[/\\]/u : "/");
+  for (const part of parts) {
+    requireCondition(part !== "..", "UNSAFE_PARENT_PATH_COMPONENT");
+    if (windows && part !== ".") {
+      requireCondition(
+        !/[<>:"|?*]|[. ]$/u.test(part) &&
+          !/^(?:con|prn|aux|nul|(?:com|lpt)[1-9¹²³])(?:\.|$)/iu.test(part),
+        "UNSAFE_PATH_SYNTAX",
+      );
+    }
+  }
+}
+function pathEntry(path: string): ReturnType<typeof lstatSync> | undefined {
+  try {
+    return lstatSync(path);
+  } catch (error) {
+    if ((error as NodeJS.ErrnoException).code === "ENOENT") {
+      return undefined;
+    }
+    throw error;
+  }
+}
 export function safePath(path: string): string {
+  validatePathSpelling(path);
   const absolute = resolve(path);
   let cursor = absolute;
+  let canonical: string | undefined;
+  const missing: string[] = [];
   while (true) {
-    if (existsSync(cursor)) {
-      requireCondition(!lstatSync(cursor).isSymbolicLink(), "UNSAFE_PATH_LINK");
+    const entry = pathEntry(cursor);
+    if (entry) {
+      requireCondition(!entry.isSymbolicLink(), "UNSAFE_PATH_LINK");
+      canonical ??= realpathSync.native(cursor);
+    } else {
+      missing.unshift(basename(cursor));
     }
     const parent = dirname(cursor);
     if (parent === cursor) {
-      break;
+      requireCondition(canonical, "UNSAFE_PATH_ROOT");
+      return join(canonical, ...missing);
     }
     cursor = parent;
   }
@@ -87,7 +142,12 @@ foreach ($rule in $rules) { if ($rule.IdentityReference.Value -ne $sid.Value -or
 `;
 let aclShell: string | undefined;
 export function protection(path: string, write = false): void {
-  safePath(path);
+  path = safePath(path);
+  const info = lstatSync(path);
+  requireCondition(
+    info.isDirectory() || (info.isFile() && info.nlink === 1),
+    "UNSAFE_FILE_TYPE",
+  );
   if (process.platform === "win32") {
     // PowerShell 7's inherited module path can prevent Windows PowerShell from loading its ACL cmdlets.
     const env = Object.fromEntries(
@@ -119,8 +179,11 @@ export function protection(path: string, write = false): void {
     );
     requireCondition(result.status === 0, "WINDOWS_FILE_PROTECTION_FAILED");
   } else {
-    const info = lstatSync(path);
     if (write) {
+      requireCondition(
+        info.uid === process.getuid?.(),
+        "UNSAFE_FILE_PERMISSIONS",
+      );
       chmodSync(path, info.isDirectory() ? 0o700 : 0o600);
     }
     const current = lstatSync(path);
@@ -131,30 +194,46 @@ export function protection(path: string, write = false): void {
   }
 }
 export function privateDirectory(path: string): void {
-  safePath(path);
-  if (!existsSync(path)) {
+  path = safePath(path);
+  const entry = pathEntry(path);
+  if (!entry) {
     mkdirSync(path, { mode: 0o700 });
     protection(path, true);
   } else {
+    requireCondition(entry.isDirectory(), "UNSAFE_DIRECTORY_TYPE");
     protection(path);
   }
 }
 export function privateWrite(path: string, value: string): void {
-  safePath(path);
+  path = safePath(path);
   protection(dirname(path));
   writeFileSync(path, value, { flag: "wx", mode: 0o600, flush: true });
   protection(path, true);
 }
 export function privateRead(path: string): string {
-  safePath(path);
+  path = safePath(path);
+  const checked = lstatSync(path);
+  requireCondition(checked.isFile(), "UNSAFE_FILE_TYPE");
   protection(path);
-  requireCondition(
-    lstatSync(path).isFile() &&
-      lstatSync(path).nlink === 1 &&
-      lstatSync(path).size <= 1024 * 1024,
-    "UNSAFE_FILE_TYPE",
-  );
-  return readFileSync(path, "utf8");
+  const flags =
+    process.platform === "win32"
+      ? constants.O_RDONLY
+      : constants.O_RDONLY | constants.O_NOFOLLOW | constants.O_NONBLOCK;
+  const fd = openSync(path, flags);
+  try {
+    const actual = fstatSync(fd);
+    requireCondition(
+      actual.isFile() &&
+        actual.nlink === 1 &&
+        actual.size <= 1024 * 1024 &&
+        actual.dev === checked.dev &&
+        actual.ino === checked.ino,
+      "UNSAFE_FILE_TYPE",
+    );
+    return readFileSync(fd, "utf8");
+  } finally {
+    closeSync(fd);
+  }
 }
 export function readJson(path: string): unknown {
   try {
@@ -164,12 +243,18 @@ export function readJson(path: string): unknown {
   }
 }
 export function atomicJson(path: string, value: unknown): void {
+  path = safePath(path);
+  const existing = pathEntry(path);
+  requireCondition(
+    !existing || (existing.isFile() && existing.nlink === 1),
+    "UNSAFE_FILE_TYPE",
+  );
   const temporary = path + "." + randomUUID();
   privateWrite(temporary, JSON.stringify(value, null, 2) + "\n");
   renameSync(temporary, path);
 }
 export function withInstallationLock<T>(directory: string, work: () => T): T {
-  safePath(directory);
+  directory = safePath(directory);
   protection(directory);
   const lock = join(directory, "operation.lock");
   try {
@@ -384,6 +469,9 @@ export function generationDirectory(directory: string, id: string): string {
   requireCondition(/^[a-f0-9]{64}$/u.test(id), "INVALID_GENERATION_ID");
   return join(directory, "generations", id);
 }
+function assertProjectionName(name: string): void {
+  requireCondition(/^[a-z][a-z0-9.-]*$/u.test(name), "INVALID_PROJECTION_NAME");
+}
 export function publishGeneration(
   directory: string,
   installation: Installation,
@@ -420,7 +508,7 @@ export function publishGeneration(
     const staging = join(generations, ".staging-" + randomUUID());
     privateDirectory(staging);
     for (const [name, data] of Object.entries(files)) {
-      requireCondition(/^[a-z0-9.-]+$/u.test(name), "INVALID_PROJECTION_NAME");
+      assertProjectionName(name);
       privateWrite(join(staging, name), data);
     }
     privateWrite(join(staging, "generation.json"), JSON.stringify(generation));
@@ -449,7 +537,7 @@ export function verifyGeneration(
   const target = generationDirectory(directory, generation.id);
   protection(target);
   for (const [name, expected] of Object.entries(generation.files)) {
-    requireCondition(/^[a-z0-9.-]+$/u.test(name), "INVALID_PROJECTION_NAME");
+    assertProjectionName(name);
     requireCondition(
       digest(privateRead(join(target, name))) === expected,
       "PARTIAL_OR_MODIFIED_GENERATION",
@@ -463,17 +551,25 @@ export function verifyGeneration(
 export function installationPath(repository: string, input: string): string {
   const path = safePath(input);
   requireCondition(
-    !["\r", "\n", ",", "$", "'", '"', "#"].some((character) =>
-      path.includes(character),
-    ),
+    (process.platform === "win32" || !path.includes("\\")) &&
+      !["\r", "\n", ",", "$", "'", '"', "#"].some((character) =>
+        path.includes(character),
+      ),
     "UNSUPPORTED_INSTALLATION_PATH_CHARACTERS",
   );
-  const inside = relative(resolve(repository), path);
-  if (
-    !inside.startsWith(".." + sep) &&
-    inside !== ".." &&
-    !isAbsolute(inside)
-  ) {
+  const source = safePath(repository);
+  const inside = relative(source, path);
+  const outside =
+    inside.startsWith(".." + sep) || inside === ".." || isAbsolute(inside);
+  if (outside) {
+    const fromInstallation = relative(path, source);
+    requireCondition(
+      isAbsolute(input) &&
+        (isAbsolute(fromInstallation) ||
+          fromInstallation.startsWith(".." + sep)),
+      "INSTALLATION_MUST_BE_EXCLUDED_FROM_SOURCE",
+    );
+  } else {
     requireCondition(
       inside.startsWith(".nolia" + sep),
       "INSTALLATION_MUST_BE_EXCLUDED_FROM_SOURCE",
