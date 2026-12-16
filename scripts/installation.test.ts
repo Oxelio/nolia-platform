@@ -5,7 +5,11 @@ import { tmpdir } from "node:os";
 import { join, relative, resolve } from "node:path";
 import { test } from "node:test";
 
-import { composeArguments, prepareAndStart } from "./installation.ts";
+import {
+  applyPreparation,
+  composeArguments,
+  requirePrepared,
+} from "./installation.ts";
 import {
   newOAuthSecrets,
   newSecrets,
@@ -14,8 +18,19 @@ import {
   rawEnvironment,
 } from "./installation-config.ts";
 import type { Run } from "./installation-docker.ts";
-import { composeTopology, validateModel } from "./installation-docker.ts";
+import {
+  composeTopology,
+  validateModel,
+  verifiedDatabase,
+} from "./installation-docker.ts";
 import type { Installation } from "./installation-state.ts";
+import {
+  atomicJson,
+  persistInstallation,
+  privateDirectory,
+  publishGeneration,
+  readJson,
+} from "./installation-state.ts";
 
 test("preparation failure blocks runtime startup, with credentials checked before quiescence", () => {
   const settings = newSettings("fixture", "default");
@@ -32,6 +47,38 @@ test("preparation failure blocks runtime startup, with credentials checked befor
   };
   const calls: string[][] = [];
   let databaseCreated = false;
+  let running = true;
+  let duplicate = false;
+  let healthy = true;
+  let roleMissing = false;
+  let published = settings.ports.postgres;
+  let volume = settings.volumes.postgres;
+  let migrationFails = true;
+  const database = () => ({
+    Id: "database",
+    State: {
+      Running: running,
+      Status: running ? "running" : "exited",
+      Health: { Status: healthy ? "healthy" : "unhealthy" },
+    },
+    Config: {
+      Env: Object.entries(projectEnvironment(settings, secrets).postgres).map(
+        ([name, value]) => name + "=" + value,
+      ),
+      Labels: {
+        "com.docker.compose.project": settings.project,
+        "com.docker.compose.service": "postgres",
+      },
+    },
+    Mounts: [
+      { Type: "volume", Name: volume, Destination: "/var/lib/postgresql" },
+    ],
+    NetworkSettings: {
+      Ports: {
+        "5432/tcp": [{ HostIp: "127.0.0.1", HostPort: String(published) }],
+      },
+    },
+  });
   const run: Run = (args, input) => {
     calls.push(args);
     if (args[0] === "volume" && args[1] === "ls") {
@@ -55,27 +102,15 @@ test("preparation failure blocks runtime startup, with credentials checked befor
       return databaseCreated ? "database" : "";
     }
     if (args[0] === "inspect") {
-      return JSON.stringify([
-        {
-          Id: "database",
-          State: { Running: true },
-          Config: {
-            Env: [],
-            Labels: { "com.docker.compose.service": "postgres" },
-          },
-          Mounts: [
-            {
-              Type: "volume",
-              Name: settings.volumes.postgres,
-              Destination: "/var/lib/postgresql",
-            },
-          ],
-        },
-      ]);
+      return JSON.stringify(
+        duplicate ? [database(), database()] : [database()],
+      );
     }
     if (args[0] === "exec") {
       if (args.at(-1)?.includes("pg_roles")) {
-        return Object.values(settings.users).join("\n");
+        return roleMissing
+          ? settings.users.owner
+          : Object.values(settings.users).join("\n");
       }
       if (
         Object.values(secrets.passwords).some(
@@ -84,7 +119,7 @@ test("preparation failure blocks runtime startup, with credentials checked befor
       ) {
         return "1";
       }
-      throw new Error("password rejected");
+      throw new Error("DATABASE_PASSWORD_REJECTED");
     }
     throw new Error("unexpected read");
   };
@@ -93,21 +128,122 @@ test("preparation failure blocks runtime startup, with credentials checked befor
     if (args.at(-1) === "postgres") {
       databaseCreated = true;
     }
-    if (args[0] === "run") {
+    if (args[0] === "run" && migrationFails) {
       throw new Error("PREPARATION_FAILED");
     }
     return "";
   };
+  // No host process may receive credentials on ambiguous or stale publication.
   assert.throws(
-    () => prepareAndStart(run, composition, installation, false),
-    /PREPARATION_FAILED/u,
+    () => verifiedDatabase(run, installation),
+    /RUNNING_PROJECT_DATABASE/u,
   );
+  databaseCreated = true;
+  duplicate = true;
+  assert.throws(
+    () => verifiedDatabase(run, installation),
+    /RUNNING_PROJECT_DATABASE/u,
+  );
+  duplicate = false;
+  running = false;
+  assert.throws(
+    () => verifiedDatabase(run, installation),
+    /RUNNING_PROJECT_DATABASE/u,
+  );
+  running = true;
+  healthy = false;
+  assert.throws(
+    () => verifiedDatabase(run, installation),
+    /RUNNING_PROJECT_DATABASE/u,
+  );
+  healthy = true;
+  published++;
+  assert.throws(() => verifiedDatabase(run, installation), /PUBLISHED_PORT/u);
+  published--;
+  volume = "wrong-volume";
+  assert.throws(() => verifiedDatabase(run, installation), /MOUNT_CONFLICT/u);
+  volume = settings.volumes.postgres;
   assert.equal(
-    calls.some((args) => args[0] === "up" && args.includes("api")),
+    calls.some((args) => args[0] === "exec"),
     false,
   );
-  assert.equal(calls.filter((args) => args[0] === "exec").length, 7);
-  assert.equal(calls.filter((args) => args[0] === "run").length, 1);
+
+  const scratch = mkdtempSync(join(tmpdir(), "nolia-admission-"));
+  try {
+    const directory = join(scratch, "installation");
+    privateDirectory(directory);
+    const saved = persistInstallation(directory, settings, secrets, {
+      backup: "fixture",
+      snapshot: "fixture",
+    });
+    const source = "a".repeat(40);
+    const generation = publishGeneration(directory, saved, source);
+    const path = join(directory, "applied.json");
+    atomicJson(path, {
+      state: "prepared",
+      generation: generation.id,
+      source,
+      mode: "compose",
+    });
+    requirePrepared(directory, generation, "up");
+    const prepare = (command: string) =>
+      applyPreparation(
+        run,
+        (args, input) => {
+          assert.equal(
+            (readJson(path) as { state: string }).state,
+            "preparing",
+          );
+          return composition(args, input);
+        },
+        directory,
+        saved,
+        generation,
+        source,
+        command,
+      );
+    assert.throws(() => prepare("update"), /PREPARATION_FAILED/u);
+    assert.equal(
+      calls.some((args) => args[0] === "up" && args.includes("api")),
+      false,
+    );
+    assert.equal(calls.filter((args) => args[0] === "exec").length, 11);
+    assert.equal(calls.filter((args) => args[0] === "run").length, 1);
+    for (const command of ["up", "native", "admin"] as const) {
+      assert.throws(
+        () => requirePrepared(directory, generation, command),
+        /SUCCESSFUL_PREPARATION/u,
+      );
+    }
+    migrationFails = false;
+    roleMissing = true;
+    saved.identity.lifecycle = "pending";
+    saved.identity.fresh = true;
+    saved.identity.creationStarted = true;
+    assert.throws(() => prepare("dependencies"), /MISSING_PROVISIONED_ROLE/u);
+    assert.throws(
+      () => requirePrepared(directory, generation, "native"),
+      /SUCCESSFUL_PREPARATION/u,
+    );
+    roleMissing = false;
+    prepare("dependencies");
+    requirePrepared(directory, generation, "native");
+    requirePrepared(directory, generation, "admin");
+    assert.throws(
+      () => requirePrepared(directory, generation, "up"),
+      /SUCCESSFUL_PREPARATION/u,
+    );
+    prepare("update");
+    requirePrepared(directory, generation, "up");
+    requirePrepared(directory, generation, "admin");
+    assert.throws(
+      () => requirePrepared(directory, generation, "native"),
+      /SUCCESSFUL_PREPARATION/u,
+    );
+  } finally {
+    assert.match(relative(tmpdir(), scratch), /^nolia-admission-[^/\\]+$/u);
+    rmSync(scratch, { recursive: true, force: true });
+  }
 });
 
 const dockerEnabled = process.env["TEST_INSTALLATION_DOCKER"] === "1";

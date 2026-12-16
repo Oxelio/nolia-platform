@@ -10,6 +10,7 @@ import type {
 } from "./installation-config.ts";
 import {
   cleanEnvironment,
+  digest,
   equivalentJson,
   loginNames,
   origin,
@@ -41,9 +42,31 @@ export function dockerRunner(settings: Settings): Run {
       },
     );
     // Docker output can contain entire environments, SQL literals and provider diagnostics.
-    requireCondition(result.status === 0, dockerError(result.stderr ?? ""));
+    if (result.status !== 0) {
+      if (args[0] === "exec" && args[6] === "credential-check") {
+        throw new Error(
+          credentialError(result.status, result.stderr ?? "", args[7]),
+        );
+      }
+      throw new Error(dockerError(result.stderr ?? ""));
+    }
     return result.stdout.trim();
   };
+}
+export function credentialError(
+  status: number | null,
+  stderr: string,
+  user?: string,
+): string {
+  // psql returns 2 for connection failures, including transport errors. Only
+  // a single explicit server denial for this exact user proves rejection.
+  const denial =
+    /^psql: error: [^\r\n]*FATAL:[ \t]+password authentication failed for user "([a-z_][a-z0-9_]*)"$/u.exec(
+      stderr.trim(),
+    );
+  return status === 2 && user && denial?.[1] === user
+    ? "DATABASE_PASSWORD_REJECTED"
+    : "DATABASE_AUTHENTICATION_INDETERMINATE";
 }
 function dockerError(message: string): string {
   if (/pool overlaps/iu.test(message)) {
@@ -91,7 +114,7 @@ export function capabilities(run: Run, context: string): void {
 interface Container {
   Id: string;
   Name: string;
-  State: { Running: boolean; Status: string };
+  State: { Running: boolean; Status: string; Health?: { Status: string } };
   Config: { Env: string[]; Labels: Record<string, string>; Image: string };
   Mounts: { Type: string; Name?: string; Destination: string }[];
   HostConfig?: {
@@ -412,6 +435,81 @@ export function assertEffectiveConfiguration(
     }
   }
 }
+export function verifiedDatabase(run: Run, installation: Installation): void {
+  const matches = assertResources(run, installation).filter(
+    (item) => item.Config.Labels["com.docker.compose.service"] === "postgres",
+  );
+  const db = matches[0];
+  requireCondition(
+    matches.length === 1 &&
+      db?.Id &&
+      db.Config.Labels["com.docker.compose.project"] ===
+        installation.settings.project &&
+      db.State.Running &&
+      db.State.Status === "running" &&
+      (!db.State.Health || db.State.Health.Status === "healthy") &&
+      db.NetworkSettings?.Ports?.["5432/tcp"]?.length === 1,
+    "EXPECTED_ONE_RUNNING_PROJECT_DATABASE",
+  );
+  // Do not admit a staged previous configuration or a merely requested
+  // binding: native processes use the active host publication.
+  assertEffectiveConfiguration([db], installation);
+  verifyCredentials(run, installation, db.Id);
+}
+
+export function operationName(settings: Settings): string {
+  return "nolia-operation-" + digest(settings.volumes.postgres);
+}
+
+export function withDatabaseLock(
+  run: Run,
+  settings: Settings,
+  source: string,
+  work: () => void,
+): void {
+  // Docker reserves names atomically on one Engine, even across context
+  // aliases, different operator directories and separate CLI processes.
+  // Never start this container, mount storage or supply credentials.
+  let id: string;
+  try {
+    id = run([
+      "create",
+      "--pull=never",
+      "--network",
+      "none",
+      "--name",
+      operationName(settings),
+      "--entrypoint",
+      "/bin/false",
+      "architecture-web-api:" + source,
+    ]);
+  } catch {
+    throw new Error("DATABASE_OPERATION_LOCK_UNAVAILABLE");
+  }
+  requireCondition(
+    /^[a-f0-9]{64}$/u.test(id),
+    "DATABASE_OPERATION_LOCK_UNVERIFIED",
+  );
+  try {
+    // Compose run one-offs need not have a container-number label. A client
+    // timeout can leave the preceding migration running after releasing a lock.
+    requireCondition(
+      run([
+        "ps",
+        "-q",
+        "--filter",
+        "label=com.docker.compose.project=" + settings.project,
+        "--filter",
+        "label=com.docker.compose.service=migrate",
+      ]) === "",
+      "ACTIVE_MIGRATION_REQUIRES_OPERATOR_INSPECTION",
+    );
+    work();
+  } finally {
+    run(["rm", id]);
+  }
+}
+
 function authenticate(
   run: Run,
   settings: Settings,
@@ -429,7 +527,7 @@ function authenticate(
       id,
       "sh",
       "-c",
-      'IFS= read -r PGPASSWORD; export PGPASSWORD; exec psql -X -w -v ON_ERROR_STOP=1 -At -h postgres -U "$1" -d "$2" -c "$3"',
+      'IFS= read -r PGPASSWORD; export PGPASSWORD; export LC_ALL=C; exec psql -X -w -v ON_ERROR_STOP=1 -At -h postgres -U "$1" -d "$2" -c "$3"',
       "credential-check",
       settings.users[login],
       settings.database,
@@ -438,39 +536,46 @@ function authenticate(
     password + "\n",
   );
 }
+function verifyLogin(
+  run: Run,
+  installation: Installation,
+  databaseId: string,
+  login: LoginName,
+): void {
+  const { settings, secrets } = installation;
+  requireCondition(
+    authenticate(run, settings, databaseId, login, secrets.passwords[login]) ===
+      "1",
+    "DATABASE_AUTHENTICATION_INDETERMINATE",
+  );
+  // Host rules can differ by role. A successful connection alone is not
+  // proof that PostgreSQL checked this role's stored password.
+  try {
+    authenticate(
+      run,
+      settings,
+      databaseId,
+      login,
+      randomBytes(32).toString("base64url"),
+    );
+  } catch (error) {
+    if (
+      error instanceof Error &&
+      error.message === "DATABASE_PASSWORD_REJECTED"
+    ) {
+      return;
+    }
+    throw error;
+  }
+  throw new Error("DATABASE_AUTHENTICATION_DOES_NOT_VERIFY_PASSWORD");
+}
 export function verifyCredentials(
   run: Run,
   installation: Installation,
   databaseId: string,
 ): void {
   const { settings, secrets, identity } = installation;
-  requireCondition(
-    authenticate(
-      run,
-      settings,
-      databaseId,
-      "owner",
-      secrets.passwords.owner,
-    ) === "1",
-    "OWNER_AUTHENTICATION_FAILED",
-  );
-  // A trust rule would otherwise make a successful login meaningless evidence.
-  let rejected = false;
-  try {
-    authenticate(
-      run,
-      settings,
-      databaseId,
-      "owner",
-      randomBytes(32).toString("base64url"),
-    );
-  } catch {
-    rejected = true;
-  }
-  requireCondition(
-    rejected,
-    "DATABASE_AUTHENTICATION_DOES_NOT_VERIFY_PASSWORD",
-  );
+  verifyLogin(run, installation, databaseId, "owner");
   const roles = new Set(
     authenticate(
       run,
@@ -482,20 +587,12 @@ export function verifyCredentials(
     ).split("\n"),
   );
   for (const login of loginNames.filter((name) => name !== "owner")) {
-    requireCondition(
-      roles.has(settings.users[login]) || identity.lifecycle === "pending",
-      "MISSING_PROVISIONED_ROLE_REQUIRES_AUTHORIZED_RECOVERY",
-    );
     if (roles.has(settings.users[login])) {
+      verifyLogin(run, installation, databaseId, login);
+    } else {
       requireCondition(
-        authenticate(
-          run,
-          settings,
-          databaseId,
-          login,
-          secrets.passwords[login],
-        ) === "1",
-        "RUNTIME_AUTHENTICATION_FAILED",
+        identity.lifecycle === "pending" && identity.fresh,
+        "MISSING_PROVISIONED_ROLE_REQUIRES_AUTHORIZED_RECOVERY",
       );
     }
   }

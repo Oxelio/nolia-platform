@@ -12,6 +12,19 @@ export interface WorkloadIdentity {
   leaf: string;
   key: string;
 }
+export function assertWorkloadLeaf(
+  leaf: Pick<X509Certificate, "ca" | "subjectAltName" | "publicKey">,
+  authorities: Pick<X509Certificate, "publicKey">[],
+  identity: string,
+): void {
+  requireCondition(
+    !leaf.ca &&
+      leaf.subjectAltName === "DNS:" + identity &&
+      authorities.every((ca) => !ca.publicKey.equals(leaf.publicKey)),
+    "INVALID_WORKLOAD_LEAF_IDENTITY",
+  );
+}
+
 export function workloadIdentity(
   caPem: string,
   certPem: string,
@@ -41,10 +54,12 @@ export function workloadIdentity(
   const authorities = certificates.map((pem) => new X509Certificate(pem));
   const cert = new X509Certificate(certPem);
   const key = createPrivateKey(keyPem);
+  assertWorkloadLeaf(cert, authorities, identity);
   requireCondition(
     authorities.every((ca) => ca.ca && ca.verify(ca.publicKey)) &&
-      authorities.some((ca) => cert.verify(ca.publicKey)) &&
-      cert.checkHost(identity, { subject: "never" }) === identity &&
+      authorities.some(
+        (ca) => cert.checkIssued(ca) && cert.verify(ca.publicKey),
+      ) &&
       cert.checkPrivateKey(key),
     "INVALID_WORKLOAD_IDENTITY_OR_CHAIN",
   );

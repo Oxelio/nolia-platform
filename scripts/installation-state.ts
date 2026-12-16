@@ -6,6 +6,7 @@ import {
   constants,
   existsSync,
   fstatSync,
+  fsyncSync,
   lstatSync,
   mkdirSync,
   openSync,
@@ -143,7 +144,6 @@ $rules = $acl.GetAccessRules($true, $true, [System.Security.Principal.SecurityId
 if ($rules.Count -eq 0) { throw 'empty' }
 foreach ($rule in $rules) { if ($rule.IdentityReference.Value -ne $sid.Value -or $rule.AccessControlType -ne 'Allow') { throw 'access' } }
 `;
-let aclShell: string | undefined;
 export function protection(path: string, write = false): void {
   path = safePath(path);
   const info = lstatSync(path);
@@ -158,7 +158,7 @@ export function protection(path: string, write = false): void {
         ([name]) => name.toUpperCase() !== "PSMODULEPATH",
       ),
     );
-    aclShell ??= installationTool("powershell");
+    const aclShell = installationTool("powershell");
     const result = spawnSync(
       aclShell,
       ["-NoProfile", "-NonInteractive", "-Command", aclScript],
@@ -248,6 +248,19 @@ export function atomicJson(path: string, value: unknown): void {
   const temporary = path + "." + randomUUID();
   privateWrite(temporary, JSON.stringify(value, null, 2) + "\n");
   renameSync(temporary, path);
+  // privateWrite flushes the file. On POSIX also persist the replacement
+  // directory entry before a later step can change the installation.
+  if (process.platform !== "win32") {
+    const fd = openSync(
+      dirname(path),
+      constants.O_RDONLY | constants.O_DIRECTORY,
+    );
+    try {
+      fsyncSync(fd);
+    } finally {
+      closeSync(fd);
+    }
+  }
 }
 export function withInstallationLock<T>(directory: string, work: () => T): T {
   directory = safePath(directory);
@@ -436,10 +449,9 @@ export function reconfigureInstallation(
   requireCondition(id !== previousAuthority, "CONFIGURATION_UNCHANGED");
   const pending = join(directory, "pending-reconfiguration");
   requireCondition(
-    !existsSync(pending) && !existsSync(join(directory, "authorities", id)),
+    !existsSync(pending),
     "INTERRUPTED_RECONFIGURATION_RECOVER_STAGED_AUTHORITY",
   );
-  privateDirectory(pending);
   const identity: Identity = {
     ...current.identity,
     ...(workloadsDigest ? { workloadsDigest } : {}),
@@ -447,10 +459,27 @@ export function reconfigureInstallation(
     settingsDigest: digest(settings),
     secretsDigest: digest(secrets),
   };
-  privateWrite(join(pending, "settings.json"), JSON.stringify(settings));
-  privateWrite(join(pending, "secrets.json"), JSON.stringify(secrets));
-  privateWrite(join(pending, "identity.json"), JSON.stringify(identity));
-  renameSync(pending, join(directory, "authorities", id));
+  const target = authorityDirectory(directory, id);
+  if (existsSync(target)) {
+    // Returning to a completed configuration: verify immutable inputs, but
+    // carry forward current lifecycle and trust facts, not historical ones.
+    const historical = loadInstallation(directory, id);
+    requireCondition(
+      !historical.identity.previousAuthority &&
+        digest({
+          settings: historical.settings,
+          secrets: historical.secrets,
+        }) === id,
+      "INTERRUPTED_RECONFIGURATION_RECOVER_STAGED_AUTHORITY",
+    );
+    atomicJson(join(target, "identity.json"), identity);
+  } else {
+    privateDirectory(pending);
+    privateWrite(join(pending, "settings.json"), JSON.stringify(settings));
+    privateWrite(join(pending, "secrets.json"), JSON.stringify(secrets));
+    privateWrite(join(pending, "identity.json"), JSON.stringify(identity));
+    renameSync(pending, target);
+  }
   atomicJson(join(directory, "authority.json"), { id });
   return { settings, secrets, identity };
 }

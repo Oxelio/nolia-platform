@@ -1,4 +1,5 @@
 import assert from "node:assert/strict";
+import { generateKeyPairSync } from "node:crypto";
 import {
   mkdirSync,
   mkdtempSync,
@@ -25,7 +26,9 @@ import {
   validateSettings,
 } from "./installation-config.ts";
 import {
+  atomicJson,
   authorityDirectory,
+  identityPath,
   initializeInstallation,
   installationPath,
   loadInstallation,
@@ -40,8 +43,67 @@ import {
   verifyGeneration,
   withInstallationLock,
 } from "./installation-state.ts";
+import { windowsToolPath } from "./installation-tools.ts";
+import { assertWorkloadLeaf } from "./installation-workload.ts";
 
 const source = "a".repeat(40);
+
+test("Windows executable selection is explicit, local and independent of PATH", () => {
+  const inspect = (path: string) =>
+    path.endsWith(".exe") ? "file" : "directory";
+  for (const [tool, basename] of [
+    ["git", "git.exe"],
+    ["docker", "docker.exe"],
+    ["powershell", "pwsh.exe"],
+  ] as const) {
+    const path = "D:/Trusted Tools/" + basename;
+    assert.equal(
+      windowsToolPath(tool, path, inspect),
+      path.replaceAll("/", "\\"),
+    );
+    assert.throws(
+      () => windowsToolPath(tool, path, () => undefined),
+      /INVALID_WINDOWS_TOOL/u,
+    );
+  }
+  for (const path of [
+    "git.exe",
+    "D:git.exe",
+    "//server/share/git.exe",
+    "D:/Tools/../git.exe",
+    "D:/Tools/other.exe",
+    "D:/Tools./git.exe",
+  ]) {
+    assert.throws(
+      () => windowsToolPath("git", path, inspect),
+      /INVALID_WINDOWS_TOOL/u,
+    );
+  }
+});
+
+test("workload leaves have one exact DNS SAN and no CA capability or signing key", () => {
+  const key = () =>
+    generateKeyPairSync("ec", { namedCurve: "prime256v1" }).publicKey;
+  const authority = { publicKey: key() };
+  const identity = "mcp-gateway-1";
+  const leaf = {
+    ca: false,
+    subjectAltName: "DNS:" + identity,
+    publicKey: key(),
+  };
+  assertWorkloadLeaf(leaf, [authority], identity);
+  for (const changes of [
+    { ca: true },
+    { subjectAltName: "DNS:mcp-protocol-1" },
+    { subjectAltName: leaf.subjectAltName + ", DNS:mcp-protocol-1" },
+    authority,
+  ]) {
+    assert.throws(
+      () => assertWorkloadLeaf({ ...leaf, ...changes }, [authority], identity),
+      /INVALID_WORKLOAD_LEAF/u,
+    );
+  }
+});
 test("protected paths resolve explicit local locations and refuse ambiguous paths", () => {
   const scratch = mkdtempSync(join(tmpdir(), "nolia-path-test-"));
   try {
@@ -136,6 +198,22 @@ test(
         /PENDING_RECONFIGURATION/u,
       );
       assert.equal(privateRead(join(directory, "authority.json")), pointer);
+
+      // Finish B and return to A, retaining B's latest preservation facts.
+      delete changed.identity.previousAuthority;
+      changed.identity.lifecycle = "established";
+      changed.identity.caddy = { certificate: "synthetic", key: "preserved" };
+      atomicJson(identityPath(directory), changed.identity);
+      const restored = reconfigureInstallation(
+        directory,
+        initial.settings,
+        initial.secrets,
+      );
+      assert.equal(authorityDirectory(directory), originalAuthority);
+      assert.deepEqual(loadInstallation(directory).secrets, initial.secrets);
+      assert.deepEqual(restored.identity.caddy, changed.identity.caddy);
+      assert.equal(restored.identity.lifecycle, "established");
+      assert.equal(restored.identity.previousAuthority, JSON.parse(pointer).id);
     } finally {
       assert.match(
         relative(tmpdir(), scratch),

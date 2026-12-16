@@ -16,6 +16,7 @@ import {
 } from "./installation-config.ts";
 import {
   containers,
+  operationName,
   verifyNetworkAvailability,
 } from "./installation-docker.ts";
 import type { Generation, Installation } from "./installation-state.ts";
@@ -335,6 +336,15 @@ test(
         ),
         "synthetic-existing-MFA-secret",
       );
+      const operation = docker([
+        "inspect",
+        "--type",
+        "container",
+        "--format",
+        "{{.Id}}",
+        operationName(settings),
+      ]);
+      assert.match(operation, /^[a-f0-9]{64}$/u);
       requireCondition(native.pid, "REHEARSAL_NATIVE_PID_MISSING");
       if (process.platform === "win32") {
         execute("taskkill", ["/PID", String(native.pid), "/T", "/F"]);
@@ -344,6 +354,20 @@ test(
       await delay(1000);
       native = undefined;
       // The test deliberately killed its own process tree; explicitly recover its known lock.
+      // Only release the exact never-started reservation observed for this fixture.
+      if (
+        docker([
+          "ps",
+          "-aq",
+          "--no-trunc",
+          "--filter",
+          "id=" + operation,
+          "--filter",
+          "status=created",
+        ]) === operation
+      ) {
+        docker(["rm", operation]);
+      }
       const lock = join(directory, "operation.lock");
       if (existsSync(lock)) {
         rmdirSync(lock);

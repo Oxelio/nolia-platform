@@ -8,9 +8,11 @@ import {
   assertResources,
   capabilities,
   containers,
+  credentialError,
   verifyCredentials,
   verifyImages,
   verifyNetworkAvailability,
+  withDatabaseLock,
 } from "./installation-docker.ts";
 import type { Installation } from "./installation-state.ts";
 
@@ -115,14 +117,47 @@ test("preparation credential checks use stdin, reject trust authentication and p
       ([, name]) => name === user,
     )?.[0] as keyof typeof current.secrets.passwords;
     if (input !== current.secrets.passwords[login] + "\n") {
-      throw new Error("authentication rejected");
+      throw new Error("DATABASE_PASSWORD_REJECTED");
     }
     return "1";
   };
   const before = digest(current);
   verifyCredentials(run, current, "database");
-  assert.equal(calls.length, 7);
+  assert.equal(calls.length, 11);
   assert.equal(digest(current), before);
+  for (const login of Object.values(current.settings.users)) {
+    assert.throws(
+      () =>
+        verifyCredentials(
+          (args, input) =>
+            args.at(-3) === login && args.at(-1) === "select 1"
+              ? "1"
+              : run(args, input),
+          current,
+          "database",
+        ),
+      /DOES_NOT_VERIFY_PASSWORD/u,
+    );
+    assert.throws(
+      () =>
+        verifyCredentials(
+          (args, input) => {
+            if (
+              args.at(-3) === login &&
+              !Object.values(current.secrets.passwords).some(
+                (value) => value + "\n" === input,
+              )
+            ) {
+              throw new Error("DATABASE_AUTHENTICATION_INDETERMINATE");
+            }
+            return run(args, input);
+          },
+          current,
+          "database",
+        ),
+      /INDETERMINATE/u,
+    );
+  }
   assert.equal(
     calls.some((args) =>
       args.some((value) => /alter|migrate|create role/iu.test(value)),
@@ -175,6 +210,77 @@ test("wrong role credentials and missing persistent storage refuse before reconc
   current.identity.lifecycle = "pending";
   assert.deepEqual(assertResources(run, current), []);
 });
+test("only explicit psql password denial for the selected login proves rejection", () => {
+  const denial =
+    'psql: error: connection to server at "postgres" failed: FATAL:  password authentication failed for user "fixture"\n';
+  assert.equal(
+    credentialError(2, denial, "fixture"),
+    "DATABASE_PASSWORD_REJECTED",
+  );
+  for (const [status, message] of [
+    [null, denial],
+    [1, denial],
+    [2, "transport unavailable"],
+    [2, denial + "extra error"],
+    [2, "psql: error: secret-marker"],
+  ] as const) {
+    assert.equal(
+      credentialError(status, message, "fixture"),
+      "DATABASE_AUTHENTICATION_INDETERMINATE",
+    );
+  }
+  assert.equal(
+    credentialError(2, denial, "other"),
+    "DATABASE_AUTHENTICATION_INDETERMINATE",
+  );
+});
+
+test("engine reservation excludes a second directory and a surviving one-off migration", () => {
+  const { settings } = installation();
+  const id = "e".repeat(64);
+  const source = "a".repeat(40);
+  let name: string | undefined;
+  let migration = "";
+  const run: Run = (args) => {
+    if (args[0] === "create") {
+      const requested = args[args.indexOf("--name") + 1];
+      if (name === requested) {
+        throw new Error("unavailable");
+      }
+      assert.equal(name, undefined);
+      name = requested;
+      return id;
+    }
+    if (args[0] === "ps") {
+      assert.ok(args.includes("label=com.docker.compose.service=migrate"));
+      return migration;
+    }
+    assert.deepEqual(args, ["rm", id]);
+    name = undefined;
+    return id;
+  };
+  withDatabaseLock(run, settings, source, () => {
+    assert.throws(
+      () =>
+        withDatabaseLock(
+          run,
+          { ...settings, context: "alias" },
+          "b".repeat(40),
+          () => assert.fail(),
+        ),
+      /LOCK_UNAVAILABLE/u,
+    );
+    assert.ok(name);
+  });
+  assert.equal(name, undefined);
+  migration = "in-progress";
+  assert.throws(
+    () => withDatabaseLock(run, settings, source, () => assert.fail()),
+    /ACTIVE_MIGRATION/u,
+  );
+  assert.equal(name, undefined);
+});
+
 test("new initialization rejects labeled or unlabeled colliding volumes", () => {
   const current = installation();
   const run: Run = (args) =>

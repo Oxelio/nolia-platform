@@ -21,9 +21,20 @@ out of builds, source releases, coverage uploads and shared storage. The operato
 owns the whole directory; each container receives only its runtime projection
 or its own credential mount.
 
-Run the CLI from a trusted operator environment. Git, Docker and PowerShell are
-resolved from the operator's `PATH`. Use known tool installations and keep
-untrusted directories out of that search path.
+Run the CLI from a trusted operator environment. Git, Docker and PowerShell
+use fixed installation paths, not a search of the inherited `PATH`. On Windows,
+pass trusted non-standard executable locations explicitly on each invocation,
+for example:
+
+```powershell
+pnpm infra diagnose --dir .nolia/local --git-exe 'D:\Tools\Git\cmd\git.exe' --docker-exe 'D:\Tools\Docker\docker.exe' --powershell-exe 'D:\Tools\PowerShell\pwsh.exe'
+```
+
+Only specify the overrides you need. Use absolute local drive paths to the
+named executable (PowerShell also accepts `powershell.exe`), without links or
+parent components. The operator must verify provenance and restrict write
+access to these executables and their parent directories. The tool checks
+path shape and file type, not publisher signatures.
 
 `authority.json` selects one protected `authorities/<id>` bundle containing
 `settings.json`, `secrets.json` and `identity.json`. Settings and secrets are
@@ -80,7 +91,9 @@ an ES256 key. MCP requires issuer enablement and separately staged workload
 material under `workloads/gateway` and `workloads/protocol`, each containing only
 its own `ca.pem`, `cert.pem` and `key.pem`. Use the
 [existing signing procedure](backend-runtime-operations.md#workload-certificate-issuance-and-rotation).
-Keep the signing key elsewhere. The Web CA is separate.
+Keep the signing key elsewhere. The Web CA is separate. Each non-CA leaf must
+have only its own DNS SAN and must not share a public key with a trust anchor
+or the other workload.
 
 The tool rejects conflicting ambient managed variables, including Windows case
 variants and Compose controls. Root/application dotenv files have no authoring
@@ -102,7 +115,17 @@ them. A stopped verified database can be resumed first. Missing or conflicting
 secrets/identities block role reconciliation. The managed command quiesces the
 runtime set, waits for dependencies, checks preparation's exit status and only
 then starts runtimes. Native and managed preparation serialize through an
-installation lock. Do not run external preparation/migration commands concurrently.
+installation directory lock and an Engine reservation keyed by PostgreSQL
+volume. The latter is a never-started, network-isolated container using the
+local candidate API image. A running one-off migration also blocks admission.
+Do not run external preparation/migration commands concurrently.
+
+Each provisioned login must authenticate and independently reject a synthetic
+negative control. Expect one password denial per checked role per verification pass in database
+logs, including the post-migration check of all five logins.
+An ambiguous response or unavailable database blocks preparation. Native debug
+and administration also require the single running project database, matching
+volume, current configuration, active loopback binding and verified credentials.
 
 ```sh
 pnpm infra update --dir .nolia/local --build
@@ -209,6 +232,9 @@ ordinary operations without Node. Use a clean operator shell, the same local
 context, exact project/file set, unchanged bundle and existing containers/storage.
 Do not inherit `NOLIA_*`, `COMPOSE_*`, application/credential or Docker context
 overrides. For private/MCP installations include the same private file/profile.
+Require `applied.json` with state `prepared`, mode `compose` and the matching
+source and generation. Never restart from a failed, interrupted or uncertain
+preparation; `current.json` alone is not proof of success.
 
 ```sh
 docker --context <context> compose --env-file <bundle>/compose.env -p <project> \
@@ -248,13 +274,21 @@ must be recovered, not regenerated.
 `pending-initialization`, `pending-reconfiguration`, an unselected authority or
 an installation lock after interruption require explicit inspection. Establish
 that no managed/native/preparation process is active before removing a stale
-lock. Select only a complete verified authority matching the intended operation.
+lock. If a stale Engine reservation remains, identify the exact never-started
+`nolia-operation-…` container for the PostgreSQL volume (see `operationName`
+in [the Docker adapter](../../scripts/installation-docker.ts)), confirm its
+image and ownership, and remove only that verified container by ID without
+force or volume removal. Do not remove an unknown reservation.
+Select only a complete verified authority matching the intended operation.
 Keep staged keys during recovery. Once resource creation starts, a missing
 expected volume is refused even when initialization did not finish. An empty or
 missing expected Caddy CA is not an ordinary first run.
 
-After failed preparation, keep affected runtimes quiescent and diagnose the
-redacted failure before resuming the controlled operation. Roll back only to a
+Managed preparation replaces prior admission with `preparing` before changing
+services, even on the same source and settings. After failure keep affected
+runtimes quiescent. Resolve the cause and run a controlled `update` or
+`dependencies` to completion. Only a successful preparation restores admission
+to the corresponding mode; do not edit the journal to bypass recovery. Roll back only to a
 coherent configuration/image/schema combination. Do not automatically restore a
 snapshot after new writes. The existing
 [repair/rollback policy](backend-runtime-operations.md#progress-and-incident-recovery)

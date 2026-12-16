@@ -30,10 +30,12 @@ import {
   containers,
   dockerRunner,
   validateModel,
+  verifiedDatabase,
   verifyCredentials,
   verifyImages,
   verifyNetworkAvailability,
   verifyWorkloads,
+  withDatabaseLock,
 } from "./installation-docker.ts";
 import { verifyNativeBuild } from "./installation-native.ts";
 import {
@@ -61,7 +63,10 @@ import {
   verifyGeneration,
   withInstallationLock,
 } from "./installation-state.ts";
-import { installationTool } from "./installation-tools.ts";
+import {
+  configureInstallationTools,
+  installationTool,
+} from "./installation-tools.ts";
 
 const repository = fileURLToPath(new URL("../", import.meta.url));
 const runtimeServices = new Set([
@@ -261,11 +266,7 @@ export function prepareAndStart(
     "--no-deps",
     "postgres",
   ]);
-  const database = containers(run, installation.settings.project).find(
-    (c) => c.Config.Labels["com.docker.compose.service"] === "postgres",
-  );
-  requireCondition(database?.State.Running, "DATABASE_NOT_READY");
-  verifyCredentials(run, installation, database.Id);
+  verifiedDatabase(run, installation);
   stopAffected(run, current);
   composition([
     "up",
@@ -279,6 +280,12 @@ export function prepareAndStart(
   ]);
   // The explicit successful return is the admission gate. --no-deps prevents a second preparation.
   composition(["run", "--rm", "--no-deps", "migrate"]);
+  // A fresh database must now have all four runtime logins. Prove the
+  // persisted credentials again before either launch path is admitted.
+  verifiedDatabase(run, {
+    ...installation,
+    identity: { ...installation.identity, lifecycle: "established" },
+  });
   if (!native) {
     beforeRuntimeStart();
     // Replacing a network can reconnect an old container without its static address.
@@ -421,6 +428,9 @@ function parseInvocation(argv: string[]) {
     allowPositionals: true,
     options: {
       dir: { type: "string" },
+      "git-exe": { type: "string" },
+      "docker-exe": { type: "string" },
+      "powershell-exe": { type: "string" },
       settings: { type: "string" },
       secrets: { type: "string" },
       project: { type: "string" },
@@ -432,6 +442,7 @@ function parseInvocation(argv: string[]) {
       inspect: { type: "boolean", default: false },
     },
   });
+  configureInstallationTools(values);
   const [command, runtime] = positionals;
   requireCondition(
     command &&
@@ -647,13 +658,6 @@ function runAdmin(
     runtime === "email" || runtime === "id",
     "ADMIN_REQUIRES_EMAIL_OR_ID",
   );
-  const applied = readJson(join(directory, "applied.json")) as {
-    generation: string;
-  };
-  requireCondition(
-    applied.generation === generation.id,
-    "PREPARE_INSTALLATION_BEFORE_ADMINISTRATION",
-  );
   const env = readJson(
     join(generationDirectory(directory, generation.id), "api.native.json"),
   ) as Environment;
@@ -703,14 +707,6 @@ function runNative(
     ),
     "STOP_CONTAINER_RUNTIMES_BEFORE_NATIVE_DEBUG",
   );
-  const applied = readJson(join(directory, "applied.json")) as {
-    generation: string;
-    mode: string;
-  };
-  requireCondition(
-    applied.generation === generation.id && applied.mode === "native",
-    "PREPARE_DEPENDENCIES_BEFORE_NATIVE_DEBUG",
-  );
   const env = readJson(
     join(
       generationDirectory(directory, generation.id),
@@ -742,6 +738,27 @@ function runNative(
   requireCondition(child.status === 0, "NATIVE_RUNTIME_FAILED");
 }
 
+export function requirePrepared(
+  directory: string,
+  generation: Generation,
+  command: "up" | "native" | "admin",
+): void {
+  const applied = readJson(join(directory, "applied.json")) as {
+    generation?: string;
+    source?: string;
+    state?: string;
+    mode?: string;
+  };
+  requireCondition(
+    applied.state === "prepared" &&
+      applied.source === generation.source &&
+      applied.generation === generation.id &&
+      ((applied.mode === "compose" && command !== "native") ||
+        (applied.mode === "native" && command !== "up")),
+    "SUCCESSFUL_PREPARATION_REQUIRED_USE_UPDATE_OR_DEPENDENCIES",
+  );
+}
+
 function resumeInstallation(
   run: Run,
   composition: Run,
@@ -750,14 +767,7 @@ function resumeInstallation(
   generation: Generation,
   source: string,
 ): void {
-  const applied = readJson(join(directory, "applied.json")) as {
-    generation: string;
-    mode: string;
-  };
-  requireCondition(
-    applied.generation === generation.id && applied.mode === "compose",
-    "EXPLICIT_UPDATE_REQUIRED",
-  );
+  requirePrepared(directory, generation, "up");
   const current = containers(run, installation.settings.project);
   const dependencies = ["postgres", "redis", "mailpit"];
   const runtimes = ["api", "oauth", "worker", "web"];
@@ -792,7 +802,7 @@ function resumeInstallation(
   }
 }
 
-function applyPreparation(
+export function applyPreparation(
   run: Run,
   composition: Run,
   directory: string,
@@ -802,6 +812,17 @@ function applyPreparation(
   command: string,
 ): void {
   console.log("Checking persistent credentials and preparing the runtime set.");
+  // Revoke the previous admission even on a retry of the same generation.
+  // Leave the journal invalid on a crash, failed migration or partial start.
+  const admission = {
+    generation: generation.id,
+    source,
+    mode: command === "dependencies" ? "native" : "compose",
+  };
+  atomicJson(join(directory, "applied.json"), {
+    ...admission,
+    state: "preparing",
+  });
   prepareAndStart(
     run,
     composition,
@@ -832,9 +853,8 @@ function applyPreparation(
   installation.identity.lifecycle = "established";
   atomicJson(identityPath(directory), installation.identity);
   atomicJson(join(directory, "applied.json"), {
-    generation: generation.id,
-    source,
-    mode: command === "dependencies" ? "native" : "compose",
+    ...admission,
+    state: "prepared",
   });
 }
 
@@ -859,63 +879,67 @@ function runStack(
     ]);
   }
   verifyImages(run, source);
-  verifyCredentialMounts(run, directory, installation, source);
-  if (installation.identity.caddy || installation.identity.caddyExpected) {
-    const trust = caddyIdentity(run, installation, source);
-    installation.identity.caddy ??= trust.identity;
-    if (installation.settings.mcp) {
-      const workload = verifyWorkloads(directory);
-      requireCondition(
-        Object.values(workload).every(
-          (entry) =>
-            !JSON.parse(entry).caFingerprints.includes(
-              trust.identity.certificate,
-            ),
-        ),
-        "WEB_AND_WORKLOAD_CA_MUST_BE_DISTINCT",
+  withDatabaseLock(run, installation.settings, source, () => {
+    assertResources(run, installation);
+    assertCurrentConfiguration(run, directory, installation);
+    verifyCredentialMounts(run, directory, installation, source);
+    if (installation.identity.caddy || installation.identity.caddyExpected) {
+      const trust = caddyIdentity(run, installation, source);
+      installation.identity.caddy ??= trust.identity;
+      if (installation.settings.mcp) {
+        const workload = verifyWorkloads(directory);
+        requireCondition(
+          Object.values(workload).every(
+            (entry) =>
+              !JSON.parse(entry).caFingerprints.includes(
+                trust.identity.certificate,
+              ),
+          ),
+          "WEB_AND_WORKLOAD_CA_MUST_BE_DISTINCT",
+        );
+      }
+    }
+    const startedAt = new Date().toISOString();
+    if (command === "up" && existsSync(join(directory, "applied.json"))) {
+      resumeInstallation(
+        run,
+        composition,
+        directory,
+        installation,
+        generation,
+        source,
+      );
+    } else {
+      applyPreparation(
+        run,
+        composition,
+        directory,
+        installation,
+        generation,
+        source,
+        command,
       );
     }
-  }
-  const startedAt = new Date().toISOString();
-  if (command === "up" && existsSync(join(directory, "applied.json"))) {
-    resumeInstallation(
-      run,
-      composition,
-      directory,
-      installation,
-      generation,
-      source,
-    );
-  } else {
-    applyPreparation(
-      run,
-      composition,
-      directory,
-      installation,
-      generation,
-      source,
-      command,
-    );
-  }
-  verifyGeneration(directory, generation, installation, source);
-  if (command !== "dependencies") {
+    verifyGeneration(directory, generation, installation, source);
+    if (command !== "dependencies") {
+      console.log(
+        "Checking trusted HTTPS, runtime readiness and Worker progress.",
+      );
+      installation.identity.caddy = runtimeReadiness(
+        run,
+        installation,
+        source,
+        startedAt,
+      );
+      delete installation.identity.previousAuthority;
+      atomicJson(identityPath(directory), installation.identity);
+    }
     console.log(
-      "Checking trusted HTTPS, runtime readiness and Worker progress.",
+      command === "dependencies"
+        ? "Dependencies prepared; native projections are ready for isolated debugging."
+        : "Trusted HTTPS, runtime startup and Worker progress verified. Client CA enrollment and private connector activation remain explicit operator steps.",
     );
-    installation.identity.caddy = runtimeReadiness(
-      run,
-      installation,
-      source,
-      startedAt,
-    );
-    delete installation.identity.previousAuthority;
-    atomicJson(identityPath(directory), installation.identity);
-  }
-  console.log(
-    command === "dependencies"
-      ? "Dependencies prepared; native projections are ready for isolated debugging."
-      : "Trusted HTTPS, runtime startup and Worker progress verified. Client CA enrollment and private connector activation remain explicit operator steps.",
-  );
+  });
 }
 
 export function main(argv = process.argv.slice(2)): void {
@@ -988,19 +1012,26 @@ export function main(argv = process.argv.slice(2)): void {
     }
     cleanCandidate();
     if (command === "admin" || command === "native") {
-      verifyNativeBuild(repository, directory, source, values.build);
-      if (command === "admin") {
-        runAdmin(directory, generation, runtime, subject);
-      } else {
-        runNative(
-          run,
-          directory,
-          installation,
-          generation,
-          runtime,
-          values.inspect,
-        );
-      }
+      requirePrepared(directory, generation, command);
+      withDatabaseLock(run, installation.settings, source, () => {
+        verifiedDatabase(run, installation);
+        verifyNativeBuild(repository, directory, source, values.build);
+        if (values.build) {
+          verifiedDatabase(run, installation);
+        }
+        if (command === "admin") {
+          runAdmin(directory, generation, runtime, subject);
+        } else {
+          runNative(
+            run,
+            directory,
+            installation,
+            generation,
+            runtime,
+            values.inspect,
+          );
+        }
+      });
       return;
     }
     runStack(run, composition, directory, installation, generation, source, {
