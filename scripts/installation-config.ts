@@ -116,6 +116,15 @@ function identifier(value: unknown) {
     "INVALID_DATABASE_IDENTITY",
   );
 }
+// Use Docker CLI's context-name grammar. The built-in "default" is selectable.
+export function dockerContextName(value: unknown): string {
+  requireCondition(
+    typeof value === "string" && /^[a-zA-Z0-9][a-zA-Z0-9_.+-]+$/u.test(value),
+    "INVALID_DOCKER_CONTEXT",
+  );
+  return value;
+}
+
 export function newSettings(project: string, context: string): Settings {
   return validateSettings({
     version: 1,
@@ -179,7 +188,7 @@ export function validateSettings(value: unknown): Settings {
       /^[a-z0-9][a-z0-9_-]{0,62}$/u.test(s["project"]),
     "INVALID_PROJECT",
   );
-  textValue(s["context"]);
+  dockerContextName(s["context"]);
   requireCondition(
     s["mode"] === "local" || s["mode"] === "private",
     "INVALID_MODE",

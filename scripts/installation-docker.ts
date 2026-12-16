@@ -11,6 +11,7 @@ import type {
 import {
   cleanEnvironment,
   digest,
+  dockerContextName,
   equivalentJson,
   loginNames,
   origin,
@@ -26,21 +27,19 @@ import { workloadIdentity } from "./installation-workload.ts";
 
 export type Run = (args: string[], input?: string) => string;
 export function dockerRunner(settings: Settings): Run {
+  // Bind the selected context to this child only, never to its argument list.
   const env = cleanEnvironment(process.env);
+  env["DOCKER_CONTEXT"] = dockerContextName(settings.context);
   return (args, input) => {
-    const result = spawnSync(
-      installationTool("docker"),
-      ["--context", settings.context, ...args],
-      {
-        env,
-        input,
-        encoding: "utf8",
-        windowsHide: true,
-        timeout: args.includes("build") ? 1_200_000 : 120_000,
-        maxBuffer: 32 * 1024 * 1024,
-        stdio: ["pipe", "pipe", "pipe"],
-      },
-    );
+    const result = spawnSync(installationTool("docker"), args, {
+      env,
+      input,
+      encoding: "utf8",
+      windowsHide: true,
+      timeout: args.includes("build") ? 1_200_000 : 120_000,
+      maxBuffer: 32 * 1024 * 1024,
+      stdio: ["pipe", "pipe", "pipe"],
+    });
     // Docker output can contain entire environments, SQL literals and provider diagnostics.
     if (result.status !== 0) {
       if (args[0] === "exec" && args[6] === "credential-check") {
@@ -87,6 +86,19 @@ function json<T>(value: string): T {
   }
 }
 export function capabilities(run: Run, context: string): void {
+  // Inspect the effective context before contacting its Engine.
+  const details = json<
+    { Name: string; Endpoints: { docker: { Host: string } } }[]
+  >(run(["context", "inspect"]));
+  requireCondition(
+    details.length === 1 && details[0]?.Name === context,
+    "DOCKER_CONTEXT_MISMATCH",
+  );
+  const endpoint = details[0].Endpoints.docker.Host;
+  requireCondition(
+    endpoint && /^(?:npipe:|unix:)/u.test(endpoint),
+    "REMOTE_CONTEXT_REQUIRES_TARGET_HOST_VERIFICATION",
+  );
   const engine = json<{ Version: string; Os: string }>(
     run(["version", "--format", "{{json .Server}}"]),
   );
@@ -101,14 +113,6 @@ export function capabilities(run: Run, context: string): void {
   requireCondition(
     (version[0] ?? 0) > 2 || (version[0] === 2 && (version[1] ?? 0) >= 30),
     "REQUIRES_COMPOSE_2_30",
-  );
-  const details = json<{ Endpoints: { docker: { Host: string } } }[]>(
-    run(["context", "inspect", context]),
-  );
-  const endpoint = details[0]?.Endpoints.docker.Host;
-  requireCondition(
-    endpoint && /^(?:npipe:|unix:)/u.test(endpoint),
-    "REMOTE_CONTEXT_REQUIRES_TARGET_HOST_VERIFICATION",
   );
 }
 interface Container {

@@ -9,6 +9,7 @@ import {
   capabilities,
   containers,
   credentialError,
+  dockerRunner,
   verifyCredentials,
   verifyImages,
   verifyNetworkAvailability,
@@ -356,6 +357,61 @@ test("new initialization rejects labeled or unlabeled colliding volumes", () => 
     /EXISTING_VOLUME_CHOOSE_ISOLATED/u,
   );
 });
+test("Docker accepts named local contexts without passing names as arguments", () => {
+  for (const [name, host] of [
+    ["default", "unix:///var/run/docker.sock"],
+    ["desktop-linux", "npipe:////./pipe/dockerDesktopLinuxEngine"],
+    ["lab_1.dev+local", "unix:///var/run/docker.sock"],
+  ] as const) {
+    const settings = newSettings("fixture", name);
+    const calls: string[][] = [];
+    const run: Run = (args) => {
+      calls.push(args);
+      if (args[0] === "context") {
+        return JSON.stringify([
+          { Name: name, Endpoints: { docker: { Host: host } } },
+        ]);
+      }
+      return args[0] === "version"
+        ? JSON.stringify({ Version: "28.0.0", Os: "linux" })
+        : "2.30.0";
+    };
+    capabilities(run, settings.context);
+    assert.deepEqual(calls, [
+      ["context", "inspect"],
+      ["version", "--format", "{{json .Server}}"],
+      ["compose", "version", "--short"],
+    ]);
+  }
+});
+
+test("invalid or mismatched Docker contexts fail before Engine access", () => {
+  const settings = newSettings("fixture", "default");
+  for (const context of ["", "dev box", ".local", "lab/test"]) {
+    assert.throws(
+      () => newSettings("fixture", context),
+      /INVALID_DOCKER_CONTEXT/u,
+    );
+    assert.throws(
+      () => dockerRunner({ ...settings, context }),
+      /INVALID_DOCKER_CONTEXT/u,
+    );
+  }
+  const run: Run = (args) => {
+    assert.deepEqual(args, ["context", "inspect"]);
+    return JSON.stringify([
+      {
+        Name: "other",
+        Endpoints: { docker: { Host: "unix:///var/run/docker.sock" } },
+      },
+    ]);
+  };
+  assert.throws(
+    () => capabilities(run, settings.context),
+    /DOCKER_CONTEXT_MISMATCH/u,
+  );
+});
+
 test("capability and source checks fail closed", () => {
   const current = installation();
   for (const [engine, compose, endpoint, expected] of [
@@ -368,7 +424,12 @@ test("capability and source checks fail closed", () => {
         ? JSON.stringify({ Version: engine, Os: "linux" })
         : args[0] === "compose"
           ? String(compose)
-          : JSON.stringify([{ Endpoints: { docker: { Host: endpoint } } }]);
+          : JSON.stringify([
+              {
+                Name: current.settings.context,
+                Endpoints: { docker: { Host: endpoint } },
+              },
+            ]);
     assert.throws(
       () => capabilities(run, current.settings.context),
       new RegExp(String(expected), "u"),
