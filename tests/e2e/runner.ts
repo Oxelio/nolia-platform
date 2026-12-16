@@ -1,8 +1,10 @@
 import { spawn } from "node:child_process";
 import { mkdtempSync, readFileSync, rmSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { homedir, tmpdir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
+
+import type { Fixture } from "./fixture.ts";
 
 const cli = fileURLToPath(import.meta.resolve("@playwright/test/cli"));
 const directory = import.meta.dirname;
@@ -11,7 +13,7 @@ export type Mode = (typeof modes)[number];
 
 export function argumentsFor(mode: Mode, origin: string) {
   if (mode === "codegen") {
-    return ["codegen", origin];
+    return [join(directory, "browser.ts"), "codegen", origin];
   }
   const args = ["test", "--config=playwright.config.ts"];
   if (mode !== "matrix") {
@@ -21,9 +23,9 @@ export function argumentsFor(mode: Mode, origin: string) {
     args.push("--headed");
   }
   if (mode === "ui") {
-    args.push("--ui");
+    args.push("--ui", "--ui-host=127.0.0.1");
   }
-  return args;
+  return [cli, ...args];
 }
 
 const row =
@@ -40,7 +42,7 @@ export function readSummary(path: string) {
   return [...lines, last].join("\n") + "\n";
 }
 
-function browserEnvironment() {
+function browserEnvironment(fixture?: Fixture) {
   const env: NodeJS.ProcessEnv = {};
   for (const name of [
     "PATH",
@@ -63,14 +65,27 @@ function browserEnvironment() {
       env[name] = value;
     }
   }
+  if (fixture) {
+    const ca = join(fixture.home, "ca.crt");
+    Object.assign(env, {
+      HOME: fixture.home,
+      TMPDIR: fixture.home,
+      PLAYWRIGHT_BROWSERS_PATH:
+        process.env.PLAYWRIGHT_BROWSERS_PATH ??
+        join(homedir(), ".cache/ms-playwright"),
+      NODE_EXTRA_CA_CERTS: ca,
+      SSL_CERT_FILE: ca,
+      E2E_API_CONTAINER: fixture.api,
+    });
+  }
   return env;
 }
 
 export async function runSuite(
-  mode: Mode,
+  mode: Mode | "fixture",
   suite: string,
   origin: string,
-  signal?: AbortSignal,
+  fixture?: Fixture,
 ) {
   const url = new URL(origin);
   if (
@@ -81,34 +96,53 @@ export async function runSuite(
   ) {
     throw new Error("Expected an isolated HTTPS loopback origin");
   }
-  const dir = mkdtempSync(join(tmpdir(), "nolia-e2e-"));
+  const dir = mkdtempSync(join(fixture?.home ?? tmpdir(), "nolia-e2e-"));
   try {
-    const args = argumentsFor(mode, origin);
+    const args = mode === "fixture" ? [] : argumentsFor(mode, origin);
     const interactive = mode === "ui" || mode === "codegen";
-    const code = await new Promise<number | null>((resolve, reject) => {
-      const child = spawn(process.execPath, [cli, ...args], {
-        cwd: directory,
-        stdio: "ignore",
-        timeout: 16 * 60_000,
-        signal,
-        env: {
-          ...browserEnvironment(),
-          E2E_PRIVATE_DIR: dir,
-          E2E_SUITE: suite,
-          E2E_ORIGIN: origin,
-          E2E_MATRIX: mode === "matrix" ? "1" : "0",
-        },
+    const launch = (command: string[], timeout: number) =>
+      new Promise<number | null>((resolve, reject) => {
+        const child = spawn(process.execPath, command, {
+          cwd: directory,
+          stdio: "ignore",
+          timeout,
+          killSignal: "SIGKILL",
+          ...(fixture ? { signal: fixture.signal } : {}),
+          env: {
+            ...browserEnvironment(fixture),
+            E2E_PRIVATE_DIR: dir,
+            E2E_SUITE: suite,
+            E2E_ORIGIN: origin,
+            E2E_MATRIX: mode === "matrix" ? "1" : "0",
+          },
+        });
+        let failed = false;
+        child.once("error", () => {
+          failed = true;
+        });
+        child.once("close", (status) =>
+          failed
+            ? reject(new Error("E2E interrupted or failed to start"))
+            : resolve(status),
+        );
       });
-      let failed = false;
-      child.once("error", () => {
-        failed = true;
-      });
-      child.once("close", (status) =>
-        failed
-          ? reject(new Error("E2E interrupted or failed to start"))
-          : resolve(status),
-      );
-    });
+    if (
+      fixture &&
+      mode !== "codegen" &&
+      (await launch([join(directory, "browser.ts")], 45_000)) !== 0
+    ) {
+      throw new Error("Browser trust failed");
+    }
+    if (mode === "fixture") {
+      if (!fixture) {
+        throw new Error("No fixture");
+      }
+      return {
+        exitCode: 0,
+        summary: "E2E fixture smoke passed (not journey evidence)\n",
+      };
+    }
+    const code = await launch(args, 16 * 60_000);
     // Interactive tools are never acceptance evidence.
     if (interactive) {
       return {

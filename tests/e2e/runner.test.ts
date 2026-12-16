@@ -19,7 +19,10 @@ test("fixture-dependent commands refuse unowned origins", () => {
     assert.equal(child.status, 1);
     assert.ok(!(child.stdout + child.stderr).includes(canary));
   }
-  assert.deepEqual(argumentsFor("codegen", origin), ["codegen", origin]);
+  assert.deepEqual(argumentsFor("codegen", origin).slice(-2), [
+    "codegen",
+    origin,
+  ]);
   assert.ok(argumentsFor("headed", origin).includes("--headed"));
   assert.ok(argumentsFor("ui", origin).includes("--ui"));
   assert.ok(!argumentsFor("matrix", origin).includes("--project=chromium"));
