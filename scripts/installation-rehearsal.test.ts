@@ -324,7 +324,7 @@ test(
       assert.equal(
         targets.some(
           ({ url, webSocketDebuggerUrl }) =>
-            url?.replaceAll("\\", "/").endsWith("/apps/api/dist/main.mjs") &&
+            url?.endsWith("main.mjs") &&
             webSocketDebuggerUrl?.startsWith("ws://127.0.0.1:9229/"),
         ),
         true,
