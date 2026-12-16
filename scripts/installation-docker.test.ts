@@ -1,13 +1,17 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 
-import { digest, newSecrets, newSettings } from "./installation-config.ts";
+import {
+  digest,
+  newSecrets,
+  newSettings,
+  validateSettings,
+} from "./installation-config.ts";
 import type { Run } from "./installation-docker.ts";
 import {
   assertFresh,
   assertResources,
   capabilities,
-  containers,
   credentialError,
   dockerRunner,
   verifyCredentials,
@@ -35,20 +39,48 @@ function installation(): Installation {
     },
   };
 }
-test("project inventory excludes probes labelled by their Compose-built image", () => {
-  const run: Run = (args) => {
-    assert.deepEqual(args, [
-      "ps",
-      "-aq",
-      "--filter",
-      "label=com.docker.compose.project=fixture",
-      "--filter",
-      "label=com.docker.compose.container-number",
+test("fresh inventory uses one validated project across all three Docker filters", () => {
+  for (const project of ["0", "local_1-dev", "a".repeat(63)]) {
+    const settings = newSettings(project, "default");
+    const calls: string[][] = [];
+    assertFresh((args) => {
+      calls.push(args);
+      return "";
+    }, settings);
+    // Exclude probes carrying only the image project label.
+    const filter = "label=com.docker.compose.project=" + project;
+    assert.deepEqual(calls, [
+      [
+        "ps",
+        "-aq",
+        "--filter",
+        filter,
+        "--filter",
+        "label=com.docker.compose.container-number",
+      ],
+      ["network", "ls", "-q", "--filter", filter],
+      ["volume", "ls", "-q", "--filter", filter],
+      ["volume", "ls", "-q"],
     ]);
-    return "";
-  };
-  assert.deepEqual(containers(run, "fixture"), []);
+  }
 });
+
+test("invalid project names fail before any Docker inventory request", () => {
+  const settings = newSettings("fixture", "default");
+  const run: Run = () => assert.fail("unexpected Docker request");
+  for (const project of ["", "Fixture", "a".repeat(64)]) {
+    assert.throws(() => newSettings(project, "default"), /INVALID_PROJECT/u);
+    assert.throws(
+      () => validateSettings({ ...settings, project }),
+      /INVALID_PROJECT/u,
+    );
+    assert.throws(
+      () => assertFresh(run, { ...settings, project }),
+      /INVALID_PROJECT/u,
+    );
+  }
+});
+
 test("global subnet collisions and changed project networks fail before mutation", () => {
   const current = installation();
   const calls: string[][] = [];

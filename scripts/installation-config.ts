@@ -125,7 +125,17 @@ export function dockerContextName(value: unknown): string {
   return value;
 }
 
-export function newSettings(project: string, context: string): Settings {
+// The project is used both as a Docker label value and as a Compose operand.
+// Reject invalid names rather than normalizing them to a different project.
+export function composeProjectName(value: unknown): string {
+  if (typeof value !== "string" || !/^[a-z0-9][a-z0-9_-]{0,62}$/u.test(value)) {
+    throw new Error("INVALID_PROJECT");
+  }
+  return value;
+}
+
+export function newSettings(name: string, context: string): Settings {
+  const project = composeProjectName(name);
   return validateSettings({
     version: 1,
     project,
@@ -183,11 +193,7 @@ export function validateSettings(value: unknown): Settings {
     "INVALID_SETTINGS",
   );
   requireCondition(s["version"] === 1, "UNSUPPORTED_SETTINGS_VERSION");
-  requireCondition(
-    typeof s["project"] === "string" &&
-      /^[a-z0-9][a-z0-9_-]{0,62}$/u.test(s["project"]),
-    "INVALID_PROJECT",
-  );
+  composeProjectName(s["project"]);
   dockerContextName(s["context"]);
   requireCondition(
     s["mode"] === "local" || s["mode"] === "private",

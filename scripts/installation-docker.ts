@@ -10,6 +10,7 @@ import type {
 } from "./installation-config.ts";
 import {
   cleanEnvironment,
+  composeProjectName,
   digest,
   dockerContextName,
   equivalentJson,
@@ -132,13 +133,16 @@ interface Container {
     Networks?: Record<string, { IPAddress?: string }>;
   };
 }
+function projectFilter(project: string): string {
+  return "label=com.docker.compose.project=" + composeProjectName(project);
+}
 export function containers(run: Run, project: string): Container[] {
   // Compose build also stamps project/service labels on images and their diagnostic containers.
   const ids = run([
     "ps",
     "-aq",
     "--filter",
-    "label=com.docker.compose.project=" + project,
+    projectFilter(project),
     "--filter",
     "label=com.docker.compose.container-number",
   ])
@@ -153,13 +157,8 @@ export function assertFresh(run: Run, settings: Settings): void {
   );
   for (const kind of ["network", "volume"]) {
     requireCondition(
-      run([
-        kind,
-        "ls",
-        "-q",
-        "--filter",
-        "label=com.docker.compose.project=" + settings.project,
-      ]) === "",
+      run([kind, "ls", "-q", "--filter", projectFilter(settings.project)]) ===
+        "",
       "EXISTING_PROJECT_CHOOSE_ISOLATED_PROJECT_AND_VOLUMES",
     );
   }
@@ -540,7 +539,7 @@ export function withDatabaseLock(
         "ps",
         "-q",
         "--filter",
-        "label=com.docker.compose.project=" + settings.project,
+        projectFilter(settings.project),
         "--filter",
         "label=com.docker.compose.service=migrate",
       ]) === "",

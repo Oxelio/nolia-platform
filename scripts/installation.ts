@@ -8,6 +8,7 @@ import { parseArgs } from "node:util";
 import type { Environment, Settings } from "./installation-config.ts";
 import {
   cleanEnvironment,
+  composeProjectName,
   digest,
   equivalentJson,
   newOAuthSecrets,
@@ -119,7 +120,7 @@ export function composeArguments(
     "--env-file",
     join(directory, "compose.env"),
     "-p",
-    settings.project,
+    composeProjectName(settings.project),
     "-f",
     join(repository, "docker-compose.yml"),
     ...(settings.mode === "private"

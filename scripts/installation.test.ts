@@ -39,6 +39,17 @@ import {
   reconfigureInstallation,
 } from "./installation-state.ts";
 
+test("Compose accepts only validated project names as the project operand", () => {
+  const settings = newSettings("local_1-dev", "default");
+  const args = composeArguments("repo", "bundle", settings);
+  assert.equal(args[args.indexOf("-p") + 1], settings.project);
+  assert.throws(
+    () =>
+      composeArguments("repo", "bundle", { ...settings, project: "Fixture" }),
+    /INVALID_PROJECT/u,
+  );
+});
+
 test("automatic startup requires a pristine pending identity and empty Engine inventory", () => {
   const scratch = mkdtempSync(join(tmpdir(), "nolia-startup-"));
   try {
