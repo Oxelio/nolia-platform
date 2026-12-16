@@ -505,10 +505,11 @@ function mailEndpoint(
     ? { host: "127.0.0.1", port: settings.ports.smtp }
     : mail;
 }
-function databaseEndpoint(settings: Settings, native: boolean) {
-  return native
-    ? { host: "127.0.0.1", port: String(settings.ports.postgres) }
-    : { host: "postgres", port: "5432" };
+function nativeDatabaseEndpoint(settings: Settings) {
+  return { host: "127.0.0.1", port: String(settings.ports.postgres) };
+}
+function composeDatabaseEndpoint() {
+  return { host: "postgres", port: "5432" };
 }
 // Installation tooling has no runtime authority. Each process still validates its own contract.
 export function projectEnvironment(
@@ -519,7 +520,9 @@ export function projectEnvironment(
   validateSettings(settings);
   validateSecrets(secrets, settings);
   const webOrigin = origin(settings);
-  const { host, port } = databaseEndpoint(settings, native);
+  const { host, port } = native
+    ? nativeDatabaseEndpoint(settings)
+    : composeDatabaseEndpoint();
   const apiMail = mailEndpoint(settings, "api", native);
   const workerMail = mailEndpoint(settings, "worker", native);
   const db = (prefix: string, login: LoginName) =>
