@@ -1,3 +1,4 @@
+import { spawnSync } from "node:child_process";
 import { readdirSync, readFileSync } from "node:fs";
 import { runInNewContext } from "node:vm";
 
@@ -216,6 +217,69 @@ describe("CI trust and failure boundaries", () => {
         expect(JSON.stringify(job)).not.toContain("secrets.");
       }
     }
+  });
+
+  it("isolates browser evidence from Quality checks, Sonar and release", () => {
+    const id = "browser-e2e";
+    const pilot = ci.jobs[id];
+    expect(pilot?.needs).toBe("route");
+    expect(pilot?.if).toBe("needs.route.outputs.mode == 'full'");
+    expect(pilot?.permissions).toEqual({ contents: "read" });
+    expect(pilot?.secrets).toBeUndefined();
+    expect(pilot?.["continue-on-error"]).toBeUndefined();
+    expect(JSON.stringify(pilot)).not.toContain("secrets.");
+    expect(pilot?.steps?.[0]?.with).toEqual({
+      ref: "${{ github.sha }}",
+      "persist-credentials": false,
+    });
+    expect(pilot?.steps?.[1]?.run).toContain(
+      'test "$(git rev-parse HEAD)" = "$CANDIDATE_SHA"',
+    );
+    expect(
+      pilot?.steps?.some(
+        (step) => step.run === "pnpm install --frozen-lockfile",
+      ),
+    ).toBe(true);
+    const journeys = pilot?.steps?.find((step) => step.id === "journeys");
+    expect(journeys?.run).toContain("set -euo pipefail");
+    expect(journeys?.run).toContain("node tests/e2e/run.ts headless");
+    expect(journeys?.env).toEqual({ CI: "true" });
+    expect(journeys?.["continue-on-error"]).toBeUndefined();
+    expect(
+      pilot?.steps?.some((step) => step.uses?.includes("upload-artifact")),
+    ).toBe(false);
+    for (const [name, job] of Object.entries(ci.jobs)) {
+      if (name !== id) {
+        expect([job.needs].flat()).not.toContain(id);
+      }
+    }
+    expect(shared.jobs).not.toHaveProperty(id);
+    expect(release.jobs).not.toHaveProperty(id);
+  });
+
+  it("expands the browser preflight probe to the running Bash process", () => {
+    const preflight = ci.jobs["browser-e2e"]?.steps?.[1]?.run;
+    const probe = preflight
+      ?.split("\n")
+      .find((line) => line.includes("/proc/"));
+    expect(probe).toBe('test -r "/proc/${BASHPID}/task/${BASHPID}/children"');
+    if (process.platform !== "linux") {
+      return;
+    }
+    const result = spawnSync(
+      "bash",
+      [
+        "-c",
+        [
+          "set -eu",
+          'test() { [[ "$#" == 2 && "$1" == -r && "$2" == "/proc/${BASHPID}/task/${BASHPID}/children" ]]; }',
+          probe,
+        ].join("\n"),
+      ],
+      { encoding: "utf8" },
+    );
+    expect(result.error).toBeUndefined();
+    expect(result.status).toBe(0);
   });
 
   it("collects workspace and tooling coverage before exporting the merged artifact", () => {

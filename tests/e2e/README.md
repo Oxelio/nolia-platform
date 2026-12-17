@@ -6,7 +6,7 @@ system-wide Compose with `!override` / `!reset`, isolated bridge gateway mode,
 NSS `certutil`, and sandbox-capable Chromium. Fixture launches also require
 Python 3.9+ (standard library only), Linux child subreaper support and readable
 `/proc/self/task/<pid>/children`. These are checked before any Docker action.
-No application image or CI dependency changes. Do not mount Docker credentials,
+The fixture does not change application images or required CI checks. Do not mount Docker credentials,
 set a remote context, pass an origin, or reuse a development stack. No native
 Windows or Docker Desktop rehearsal is implied. Use a disposable Linux host
 without other users, credentials or sensitive files.
@@ -85,6 +85,10 @@ definitions. The following references identify test oracles, not new policy:
 
 Only a completed product run demonstrates the exercised behavior. Discovery,
 runner tests, the HTTPS probe and interruption checks are not journey evidence.
+The [informational CI pilot](../../docs/development/continuous-integration.md#informational-chromium-pilot)
+uses the same headless runner with `CI=true`, publishes only minimized output
+and does not persist the local report. Metadata-only runs do not execute the
+pilot. A failure remains visible without changing the existing required jobs.
 
 ## Interruption and recovery
 

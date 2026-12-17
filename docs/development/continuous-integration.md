@@ -194,6 +194,33 @@ Local V8 percentages describe the executed test suite; Sonar's new-code coverage
 is a separate server-side measure over the PR diff and its coverable conditions.
 A successful local report does not prove its remote import or Quality Gate.
 
+## Informational Chromium pilot
+
+The `Browser E2E Chromium (informational)` job runs only on the full
+validation route, including draft PRs, in the existing Repository CI
+workflow. It verifies the immutable checkout used by the workflow (the
+GitHub merge candidate for a PR), installs frozen dependencies and uses
+the Playwright-pinned Chromium headless shell. A disposable hosted Linux
+VM runs the existing isolated fixture as non-root, with local Docker,
+sandboxed Chromium and no CI secrets. The `ubuntu-22.04` pilot runner is
+selected for sandbox compatibility without changing host protections; any
+replacement must preserve the fixture and sandbox checks.
+
+The job reports execution failures without changing `Quality checks`,
+Sonar, required status checks, metadata evidence reuse, or the release
+workflow. The workflow run can show a failed pilot while its independent
+required checks succeed. An unavailable fixture or skipped job is not a
+pass, and metadata-only events do not run the pilot. Only allowlisted
+scenario summaries, fixed failure categories, timing and candidate/run
+identity are retained; do not upload browser traces or fixture output.
+
+Collect three independent clean runs for the same #225 candidate as
+specified by [TD-E2E-001 §6](../technical-designs/TD-E2E-001.md#6-ci-pilot-and-evidence-boundaries).
+A single successful pilot job is not sufficient. Record distinct run and
+attempt identifiers; separate Firefox/WebKit results are optional and
+must not be inferred from Chromium. See the [fixture guide](../../tests/e2e/README.md)
+for local prerequisites and evidence limits.
+
 ## SonarQube Cloud: informational job and required external check
 
 `SonarQube Cloud analysis` is a separate read-only Actions job with
