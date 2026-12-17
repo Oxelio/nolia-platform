@@ -1,4 +1,5 @@
 packages:
+  - "tests/e2e"
   - "apps/*"
   - "packages/contexts/*"
   - "packages/adapters/*/*"

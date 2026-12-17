@@ -1,0 +1,85 @@
+# Merge ONLY with the repository docker-compose.yml through the E2E runner.
+# No published ports, including SMTP. The runner tunnels TLS bytes to Caddy.
+x-owned: &owned
+  restart: "no"
+  logging: { driver: none }
+  labels:
+    nolia.e2e: "${COMPOSE_PROJECT_NAME}"
+x-built: &built
+  <<: *owned
+  build:
+    labels:
+      nolia.e2e: "${COMPOSE_PROJECT_NAME}"
+
+services:
+  postgres:
+    <<: *owned
+    ports: !reset []
+    volumes: !reset []
+    tmpfs: ["/var/lib/postgresql"]
+    networks: !override [default]
+
+  redis:
+    <<: *owned
+    ports: !reset []
+    volumes: !reset []
+    tmpfs: ["/data"]
+    command: ["redis-server", "--save", "", "--appendonly", "no"]
+
+  mailpit:
+    <<: *owned
+    ports: !reset []
+    read_only: true
+    tmpfs: ["/tmp"]
+    environment:
+      MP_DATABASE: /tmp/mailpit.db
+      MP_DISABLE_VERSION_CHECK: "true"
+      MP_SMTP_AUTH_ACCEPT_ANY: "true"
+      MP_SMTP_AUTH_ALLOW_INSECURE: "true"
+      MP_SMTP_ALLOWED_RECIPIENTS: '@example\.test\z'
+
+  migrate:
+    <<: *built
+    read_only: true
+    tmpfs: ["/tmp"]
+
+  api:
+    <<: *built
+    read_only: true
+    tmpfs: ["/tmp"]
+
+  oauth:
+    <<: *built
+    read_only: true
+    tmpfs: ["/tmp"]
+
+  worker:
+    <<: *built
+    read_only: true
+    tmpfs: ["/tmp"]
+
+  web:
+    <<: *built
+    ports: !reset []
+    volumes: !reset []
+    tmpfs:
+      - /data:size=16m,uid=10001,gid=10001,mode=0700,noexec,nosuid,nodev
+    networks: !override
+      web-ingress:
+        ipv4_address: "${NOLIA_WEB_ADDRESS:?}"
+
+volumes: !reset {}
+
+networks:
+  default:
+    internal: true
+    driver_opts:
+      com.docker.network.bridge.gateway_mode_ipv4: isolated
+    labels:
+      nolia.e2e: "${COMPOSE_PROJECT_NAME}"
+  web-ingress:
+    internal: true
+    driver_opts:
+      com.docker.network.bridge.gateway_mode_ipv4: isolated
+    labels:
+      nolia.e2e: "${COMPOSE_PROJECT_NAME}"

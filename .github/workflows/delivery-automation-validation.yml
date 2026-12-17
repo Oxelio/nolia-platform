@@ -63,6 +63,77 @@ jobs:
           license-check: false
           show-patched-versions: true
 
+  browser-e2e:
+    name: Browser E2E Chromium (informational)
+    needs: route
+    if: needs.route.outputs.mode == 'full'
+    # The pinned browser needs a working user-namespace sandbox; do not
+    # change the host sandbox policy or launch Chromium without its sandbox.
+    runs-on: ubuntu-22.04
+    timeout-minutes: 45
+    # Keep a failed browser job visible without invalidating the full run
+    # used by metadata-only Quality checks. Never suppress the journey step.
+    continue-on-error: true
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ github.sha }}
+          persist-credentials: false
+      - name: Verify candidate and local runner prerequisites
+        shell: bash
+        env:
+          CANDIDATE_SHA: ${{ github.sha }}
+          COMPARISON_BASE: ${{ github.event.pull_request.base.sha || github.event.before || '' }}
+        run: |
+          set -euo pipefail
+          [[ "$CANDIDATE_SHA" =~ ^[0-9a-f]{40}$ ]]
+          test "$(git rev-parse HEAD)" = "$CANDIDATE_SHA"
+          [[ -z "$COMPARISON_BASE" || "$COMPARISON_BASE" =~ ^[0-9a-f]{40}$ ]]
+          {
+            echo '## Browser E2E Chromium (informational)'
+            printf 'Candidate: %s; comparison base: %s; run: %s (attempt %s); job: %s.\n' \
+              "$CANDIDATE_SHA" "${COMPARISON_BASE:-none}" "$GITHUB_RUN_ID" "$GITHUB_RUN_ATTEMPT" "$GITHUB_JOB"
+          } >> "$GITHUB_STEP_SUMMARY"
+          test "$(id -u)" -ne 0
+          test -S /var/run/docker.sock
+          test -r "/proc/${BASHPID}/task/${BASHPID}/children"
+          test -z "${DOCKER_CONTEXT:-}${DOCKER_HOST:-}${DOCKER_CONFIG:-}"
+          docker --host unix:///var/run/docker.sock version --format '{{.Server.Version}}'
+          docker compose version
+      - uses: actions/setup-node@820762786026740c76f36085b0efc47a31fe5020 # v7.0.0
+        with:
+          node-version-file: .nvmrc
+          package-manager-cache: false
+      - uses: pnpm/setup@703c52620218391530e48b9e8870d5c0082e1b9b # v2.1.0
+        with:
+          install: false
+      - name: Install pinned dependencies
+        run: pnpm install --frozen-lockfile
+      - name: Install sandboxed Chromium prerequisites
+        shell: bash
+        run: |
+          set -euo pipefail
+          sudo apt-get update -qq
+          sudo apt-get install -y --no-install-recommends libnss3-tools
+          pnpm --filter @architecture/browser-e2e exec playwright install --with-deps chromium
+      - name: Run isolated Chromium journeys
+        id: journeys
+        shell: bash
+        env:
+          CI: "true"
+        run: |
+          set -euo pipefail
+          node tests/e2e/run.ts headless 2>&1 | tee -a "$GITHUB_STEP_SUMMARY"
+      - name: Record browser pilot outcome
+        if: always()
+        env:
+          JOURNEYS_OUTCOME: ${{ steps.journeys.outcome }}
+        run: |
+          printf '\nChromium step: %s. Only a completed passing suite is journey evidence.\n' \
+            "${JOURNEYS_OUTCOME:-skipped}" >> "$GITHUB_STEP_SUMMARY"
+
   quality:
     name: Quality checks
     needs: [route, validate, dependency-review]
