@@ -62,67 +62,131 @@ test("the parent independently rejects unlisted or contaminated checkpoints", (t
   }
 });
 
-test("first backup sign-out reports bounded phases without changing failures", async () => {
+test("post-sign-out probe keeps the actor context without using the page document", async (t) => {
   const cases = [
     ["success", ["navigation", "sessionRead"]],
     ["response", ["unexpectedResponse"]],
     ["navigation", ["navigation"]],
     ["read", ["navigation", "sessionRead"]],
-    ["document", ["navigation", "sessionRead", "documentReplaced"]],
     ["accepted", ["navigation", "sessionRead", "sessionSuccess"]],
-    ["contract", ["navigation", "sessionRead", "sessionMismatch"]],
+    ["redirect", ["navigation", "sessionRead", "sessionMismatch"]],
+    ["wrong-code", ["navigation", "sessionRead", "sessionMismatch"]],
+    ["protected-data", ["navigation", "sessionRead", "sessionMismatch"]],
+    ["malformed", ["navigation", "sessionRead", "sessionMismatch"]],
   ] as const;
   for (const [outcome, expected] of cases) {
-    const phases: SignOutPhase[] = [];
-    const interrupted = new Error(
-      outcome === "document"
-        ? "page.evaluate: Execution context was destroyed"
-        : canary,
-    );
-    const reply = {
-      url: () => origin + "/v1/iam/signout",
-      request: () => ({ method: () => "POST" }),
-      status: () => (outcome === "response" ? 400 : 204),
-    } as Response;
-    const page = {
-      url: () => origin + "/profile",
-      waitForResponse: async (match: (response: Response) => boolean) => {
-        assert.ok(match(reply));
-        return reply;
-      },
-      getByRole: (role: string, options: { name: string; exact: boolean }) => {
-        assert.equal(role, "button");
-        assert.deepEqual(options, { name: "Sign out", exact: true });
-        return { click: () => Promise.resolve() };
-      },
-      waitForURL: async (target: string) => {
-        assert.equal(target, "**/signin");
-        if (outcome === "navigation") {
-          throw interrupted;
-        }
-      },
-      evaluate: async () => {
-        if (outcome === "read" || outcome === "document") {
-          throw interrupted;
-        }
-        return {
-          matches: outcome === "success",
-          status: outcome === "accepted" ? 200 : 401,
-        };
-      },
-    } as unknown as Page;
-    const operation = signOut(page, (phase) => phases.push(phase));
-    if (outcome === "success") {
-      await operation;
-    } else if (["navigation", "read", "document"].includes(outcome)) {
-      await assert.rejects(operation, (error) => error === interrupted);
-    } else {
-      await assert.rejects(operation);
-    }
-    assert.deepEqual(phases, expected);
-    for (const phase of phases) {
-      assert.ok(isCheckpoint(backupSignOutCheckpoints[phase]));
-    }
+    await t.test(outcome, async () => {
+      const phases: SignOutPhase[] = [];
+      const interrupted = new Error("Synthetic failure");
+      const reply = {
+        url: () => origin + "/v1/iam/signout",
+        request: () => ({ method: () => "POST" }),
+        status: () => (outcome === "response" ? 400 : 204),
+      } as Response;
+      let click = false;
+      let signedOut = false;
+      let requests = 0;
+      let reads = 0;
+      let disposals = 0;
+      const request = {
+        get: async (target: string, options: unknown) => {
+          assert.equal(target, "/v1/iam/me");
+          assert.deepEqual(options, {
+            headers: { "cache-control": "no-store" },
+            maxRedirects: 0,
+          });
+          requests++;
+          if (outcome === "read") {
+            throw interrupted;
+          }
+          return {
+            status: () => {
+              if (outcome === "accepted") {
+                return 200;
+              }
+              return outcome === "redirect" ? 302 : 401;
+            },
+            json: () => {
+              reads++;
+              if (outcome === "malformed") {
+                return Promise.reject(new SyntaxError(canary));
+              }
+              const code =
+                outcome === "wrong-code"
+                  ? "authentication.other"
+                  : "authentication.unauthorized";
+              return Promise.resolve({
+                error: { code },
+                ...(outcome === "protected-data" ? { data: canary } : {}),
+              });
+            },
+            dispose: () => {
+              disposals++;
+              return Promise.resolve();
+            },
+          };
+        },
+      };
+      const page = {
+        url: () => origin + "/profile",
+        waitForResponse: async (match: (response: Response) => boolean) => {
+          assert.ok(match(reply));
+          return reply;
+        },
+        getByRole: (
+          role: string,
+          options: { name: string; exact: boolean },
+        ) => {
+          assert.equal(role, "button");
+          assert.deepEqual(options, { name: "Sign out", exact: true });
+          return {
+            click: () => {
+              click = true;
+              return Promise.resolve();
+            },
+          };
+        },
+        waitForURL: async (target: string) => {
+          assert.ok(click);
+          assert.equal(target, "**/signin");
+          if (outcome === "navigation") {
+            throw interrupted;
+          }
+          signedOut = true;
+        },
+        context: () => {
+          assert.ok(signedOut);
+          return { request };
+        },
+        evaluate: () => assert.fail("The outgoing document is unavailable"),
+      } as unknown as Page;
+      const operation = signOut(page, (phase) => phases.push(phase));
+      if (outcome === "success") {
+        await operation;
+      } else if (outcome === "navigation" || outcome === "read") {
+        await assert.rejects(operation, (error) => error === interrupted);
+      } else {
+        await assert.rejects(
+          operation,
+          (error: unknown) =>
+            error instanceof Error &&
+            error.message.includes("toBe(") &&
+            !error.message.includes(canary),
+        );
+      }
+      assert.equal(requests, signedOut ? 1 : 0);
+      assert.equal(disposals, signedOut && outcome !== "read" ? 1 : 0);
+      assert.equal(
+        reads,
+        signedOut && !["read", "accepted", "redirect"].includes(outcome)
+          ? 1
+          : 0,
+      );
+      assert.deepEqual(phases, expected);
+      for (const phase of phases) {
+        assert.ok(isCheckpoint(backupSignOutCheckpoints[phase]));
+      }
+    });
   }
 });
 

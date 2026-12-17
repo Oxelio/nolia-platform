@@ -79,31 +79,22 @@ export async function submit(
 }
 
 // Never return profile details, secrets or cookies in an assertion failure.
-export async function protectedAccess(
-  page: Page,
-  account?: Account,
-  onMismatch?: (status: number) => void,
-) {
+export async function protectedAccess(page: Page, account?: Account) {
   const expected = account?.email ?? null;
-  const { matches, status } = await page.evaluate(async (email) => {
+  const matches = await page.evaluate(async (email) => {
     const response = await fetch("/v1/iam/me", {
       cache: "no-store",
       redirect: "error",
     });
     const body = await response.json();
-    const valid =
-      email === null
-        ? response.status === 401 &&
+    return email === null
+      ? response.status === 401 &&
           body.error?.code === "authentication.unauthorized" &&
           !("data" in body)
-        : response.status === 200 &&
+      : response.status === 200 &&
           body.data?.email === email &&
           body.data?.isEmailVerified === true;
-    return { matches: valid, status: response.status };
   }, expected);
-  if (!matches) {
-    onMismatch?.(status);
-  }
   expect(matches).toBe(true);
 }
 
@@ -214,22 +205,29 @@ export async function signOut(
   observe?.("navigation");
   await page.waitForURL("**/signin");
   observe?.("sessionRead");
+  // React can reach /signin before the full document is replaced. Probe with the
+  // same actor's cookies and fixture base URL, independent of either document.
+  const response = await page.context().request.get("/v1/iam/me", {
+    headers: { "cache-control": "no-store" },
+    maxRedirects: 0,
+  });
   try {
-    await protectedAccess(page, undefined, (status) =>
+    const status = response.status();
+    const body: { error?: { code?: unknown } } | null =
+      status === 401 ? await response.json().catch(() => null) : null;
+    const denied =
+      status === 401 &&
+      body !== null &&
+      typeof body === "object" &&
+      body.error?.code === "authentication.unauthorized" &&
+      !("data" in body);
+    if (!denied) {
       observe?.(
         status >= 200 && status < 300 ? "sessionSuccess" : "sessionMismatch",
-      ),
-    );
-  } catch (error) {
-    // The pinned browser driver reports document replacement on page.evaluate.
-    // Never publish the exception, URL or the response. Preserve the failure.
-    if (
-      observe &&
-      error instanceof Error &&
-      error.message.startsWith("page.evaluate: Execution context was destroyed")
-    ) {
-      observe("documentReplaced");
+      );
     }
-    throw error;
+    expect(denied).toBe(true);
+  } finally {
+    await response.dispose();
   }
 }

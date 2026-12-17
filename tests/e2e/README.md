@@ -104,12 +104,12 @@ limited, server error or unexpected), never its body or request data.
 Inside that first sign-out, `mfa-backup` precedes the click and response;
 `mfa-signout-http-unexpected` means the POST did not return 204.
 `mfa-signout-navigation` waits for sign-in after the 204;
-`mfa-signout-session-read` starts the independent protected read after that URL.
-`mfa-signout-document-replaced` identifies an execution context destroyed during
-that read. `mfa-signout-session-accepted` means it returned a 2xx response;
-`mfa-signout-session-mismatch` denotes another parsed response that failed
-the signed-out contract. These markers do not retry an operation or alter its
-assertion.
+`mfa-signout-session-read` starts a fresh protected GET after that URL through
+the same browser context's request client. This keeps the actor's cookie state
+without depending on the outgoing page document. A 2xx response reports
+`mfa-signout-session-accepted`; any other HTTP response that does not match the
+signed-out contract (401, expected error code, no data) reports
+`mfa-signout-session-mismatch`. The probe does not follow redirects or retry.
 
 ## Interruption and recovery
 

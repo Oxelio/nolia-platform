@@ -4,7 +4,6 @@ export const backupSignOutCheckpoints = {
   unexpectedResponse: "mfa-signout-http-unexpected",
   navigation: "mfa-signout-navigation",
   sessionRead: "mfa-signout-session-read",
-  documentReplaced: "mfa-signout-document-replaced",
   sessionSuccess: "mfa-signout-session-accepted",
   sessionMismatch: "mfa-signout-session-mismatch",
 } as const;
