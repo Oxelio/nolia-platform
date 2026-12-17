@@ -2,6 +2,9 @@ name: Reusable repository validation
 
 on:
   workflow_call:
+    secrets:
+      DOCKERHUB_TOKEN:
+        required: false
     inputs:
       candidate_sha:
         description: Exact source commit to validate.
@@ -87,16 +90,36 @@ jobs:
       - name: Build
         run: pnpm build
 
+      - name: Build production images
+        shell: bash
+        env:
+          HUB_USER: ${{ vars.DOCKERHUB_USERNAME }}
+          HUB_TOKEN: ${{ github.event_name == 'push' && github.ref == 'refs/heads/main' && inputs.candidate_sha == github.sha && secrets.DOCKERHUB_TOKEN || '' }}
+        run: |
+          set -euo pipefail
+          if [[ -n "$HUB_TOKEN" ]]; then
+            : "${HUB_USER:?Set DOCKERHUB_USERNAME}"
+            export DOCKER_CONFIG
+            DOCKER_CONFIG="$(mktemp -d)"
+            trap 'rm -rf -- "$DOCKER_CONFIG"' EXIT
+            printf '%s' "$HUB_TOKEN" | /usr/bin/docker login --username "$HUB_USER" --password-stdin
+          fi
+          unset HUB_TOKEN
+          docker build --file apps/web/Dockerfile --tag architecture-web-web:log-canary .
+          docker build --file apps/worker/Dockerfile --tag architecture-web-worker:validation .
+          docker build --file apps/api/Dockerfile --tag architecture-web-api:validation .
+          docker build --file apps/oauth/Dockerfile --tag architecture-web-oauth:validation .
+          docker build --file apps/mcp-gateway/Dockerfile --tag architecture-web-mcp-gateway:validation .
+          docker build --file apps/mcp/Dockerfile --tag architecture-web-mcp:validation .
+
       - name: Verify pinned Caddy ingress and HTTP log confidentiality
         shell: bash
         run: |
-          docker build --file apps/web/Dockerfile --tag architecture-web-web:log-canary .
           node apps/web/test/caddy-ingress.test.mjs architecture-web-web:log-canary /usr/bin/docker
 
       - name: Verify the Worker production image
         shell: bash
         run: |
-          docker build --file apps/worker/Dockerfile --tag architecture-web-worker:validation .
           docker run --rm --network none architecture-web-worker:validation --eval '
             const assert = require("node:assert/strict");
             const fs = require("node:fs");
@@ -111,8 +134,6 @@ jobs:
       - name: Verify API and OAuth production image isolation
         shell: bash
         run: |
-          docker build --file apps/api/Dockerfile --tag architecture-web-api:validation .
-          docker build --file apps/oauth/Dockerfile --tag architecture-web-oauth:validation .
           docker run --rm --network none architecture-web-api:validation --eval '
             const assert = require("node:assert/strict");
             const fs = require("node:fs");
@@ -142,8 +163,6 @@ jobs:
       - name: Verify trusted Gateway and isolated protocol production images
         shell: bash
         run: |
-          docker build --file apps/mcp-gateway/Dockerfile --tag architecture-web-mcp-gateway:validation .
-          docker build --file apps/mcp/Dockerfile --tag architecture-web-mcp:validation .
           docker run --rm --network none architecture-web-mcp-gateway:validation --eval '
             const assert = require("node:assert/strict");
             const fs = require("node:fs");
