@@ -2,7 +2,7 @@
 const allForms =
   ":matches(ImportDeclaration, ExportNamedDeclaration, ExportAllDeclaration, ImportExpression, TSImportType)";
 const expressionForms = ":matches(ImportExpression, TSImportType)";
-const slash = "\\u002F"; // esquery's regexp parser does not accept a slash in its delimiter.
+const slash = String.raw`\u002F`; // esquery's regexp parser does not accept a slash in its delimiter.
 const contexts = "(?:iam|messaging|audit|notifications)";
 const product =
   "^@architecture/" +
@@ -71,7 +71,7 @@ export const iamDomainAdvisory = [
   warnings(
     ["src/domain/*.ts"],
     expressionForms,
-    applicationAlias + "|^\\.\\./application/",
+    applicationAlias + String.raw`|^\.\./application/`,
     inwardMessage,
   ),
 ];

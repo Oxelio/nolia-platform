@@ -10,14 +10,15 @@ import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { test } from "node:test";
 import { fileURLToPath } from "node:url";
+import { summarize } from "./diagnostics.mjs";
 import { inspectExports } from "./exports.mjs";
 import { scan } from "./graph.mjs";
-import { isTestFixture } from "./inventory.mjs";
+import { compareText, git, isTest, isTestFixture } from "./inventory.mjs";
 import { localTools } from "./isolated.mjs";
 
 const tool = fileURLToPath(new URL(".", import.meta.url));
 const comparablePaths = (files) =>
-  files.map((file) => file.replaceAll("\\", "/")).sort();
+  files.map((file) => file.replaceAll("\\", "/")).sort(compareText);
 const write = (root, file, text) => {
   const path = join(root, file);
   mkdirSync(dirname(path), { recursive: true });
@@ -112,7 +113,7 @@ test("isolated resolved graph observes aliases, reexports, literal and computed 
         (s) => s.from.startsWith(bridge) || s.from === web + "/src/start.ts",
       ),
     );
-    assert.deepEqual(source.missing.map((s) => s.specifier).sort(), [
+    assert.deepEqual(source.missing.map((s) => s.specifier).sort(compareText), [
       "./missing.js",
       "./test-missing.js",
       "@architecture/iam/not-exported",
@@ -287,7 +288,14 @@ test("source and real TypeScript emit distinguish an imported spec from fixture 
       assert.deepEqual(result.testSupportFixtures, [fixture]);
       // Both production imports are visible; the fixture-to-spec edge is not a production signal.
       assert.deepEqual(
-        result.direct.map(({ signal, from, to }) => [signal, from, to]).sort(),
+        result.direct
+          .toSorted(
+            (a, b) =>
+              compareText(a.signal, b.signal) ||
+              compareText(a.from, b.from) ||
+              compareText(a.to, b.to),
+          )
+          .map(({ signal, from, to }) => [signal, from, to]),
         [
           ["production-to-test", main, fixture],
           ["production-to-test", main, spec],
@@ -296,5 +304,75 @@ test("source and real TypeScript emit distinguish an imported spec from fixture 
     }
   } finally {
     rmSync(root, { recursive: true, force: true });
+  }
+});
+
+test("system Git can read the checkout with no inherited command search path", (t) => {
+  const original = process.env.PATH;
+  t.after(() => {
+    if (original === undefined) delete process.env.PATH;
+    else process.env.PATH = original;
+  });
+  process.env.PATH = "";
+  assert.equal(git(tool, "rev-parse", "--is-inside-work-tree").trim(), "true");
+});
+
+test("paths use UTF-16 order, including case, equal entries and non-ASCII names", () => {
+  assert.deepEqual(
+    ["a", "\uE000", "Z", "a", "😀", "a,1", "a-1"].toSorted(compareText),
+    ["Z", "a", "a", "a,1", "a-1", "😀", "\uE000"],
+  );
+});
+
+test("test directories and exact test/spec filenames are separate conventions", () => {
+  for (const file of [
+    "test/a.js",
+    "src/tests/a.ts",
+    "src/__tests__/a.mjs",
+    "a.spec.tsx",
+    "a.test.cjs",
+    "a.fixture.d.ts",
+  ])
+    assert.equal(isTest(file), true, file);
+  for (const file of [
+    "contest/a.js",
+    "src/tests-old/a.ts",
+    "a.spec.ts.snap",
+    "a.test-helper.ts",
+  ])
+    assert.equal(isTest(file), false, file);
+});
+
+test("cycles rotate to the smallest name and preserve value, type and mixed parallel edges", () => {
+  const upper = "apps/web/src/Z.ts",
+    lower = "apps/web/src/a.ts";
+  const edge = (from, to, typeOnly) => ({
+    module: to,
+    resolved: to,
+    typeOnly,
+    dependencyTypes: [],
+    circular: true,
+    cycle: [from, to].map((name) => ({ name })),
+  });
+  for (const [upperKinds, lowerKind, expected, classification] of [
+    [[false], false, ["value", "value"], "value"],
+    [[true], true, ["type-only", "type-only"], "type-only"],
+    [
+      [false, true],
+      false,
+      ["mixed-or-unknown", "value"],
+      "mixed-or-declaration",
+    ],
+  ]) {
+    const modules = [
+      { source: lower, dependencies: [edge(lower, upper, lowerKind)] },
+      {
+        source: upper,
+        dependencies: upperKinds.map((kind) => edge(upper, lower, kind)),
+      },
+    ];
+    assert.deepEqual(summarize({ modules }, [lower, upper], []).cycles, [
+      { path: [upper, lower, upper], kinds: expected, classification },
+    ]);
   }
 });

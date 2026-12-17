@@ -1,7 +1,7 @@
 module.exports = {
   options: {
     skipAnalysisNotInRules: false,
-    exclude: "\\.d\\.[cm]?ts$",
+    exclude: String.raw`\.d\.[cm]?ts$`,
     doNotFollow: { path: "(^|/)node_modules/" },
     enhancedResolveOptions: {
       conditionNames: ["import", "node", "default"],

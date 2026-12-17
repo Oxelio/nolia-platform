@@ -1,4 +1,4 @@
-import { isTest, isTestFixture } from "./inventory.mjs";
+import { compareText, isTest, isTestFixture } from "./inventory.mjs";
 
 const owner = (path) =>
   path.match(
@@ -55,152 +55,201 @@ function boundary(from, to, specifier) {
 
 // One concrete path per scope pair, preferring a third workspace to an internal
 // forwarding hop. No inference from package.json, no automatic indirect ban.
+function pathTo(to, parents) {
+  const path = [to],
+    kinds = [];
+  let previous = parents.get(to);
+  while (previous) {
+    kinds.push(previous.kind);
+    path.push(previous.from);
+    previous = parents.get(previous.from);
+  }
+  path.reverse();
+  kinds.reverse();
+  return { path, kinds };
+}
+
+function preferPath(candidate, previous) {
+  if (!previous) return true;
+  if (candidate.viaAnother !== previous.viaAnother) return candidate.viaAnother;
+  return candidate.path.length < previous.path.length;
+}
+
+function recordIndirect(best, from, to, parents) {
+  const first = owner(from),
+    last = owner(to);
+  if (first === last && !(domain(from) && application(to))) return;
+  const scope = first + " -> " + last;
+  const { path, kinds } = pathTo(to, parents);
+  const viaAnother = path.some((p) => owner(p) !== first && owner(p) !== last);
+  const candidate = { scope, viaAnother, path, kinds };
+  if (preferPath(candidate, best.get(scope))) best.set(scope, candidate);
+}
+
+function walkFrom(from, adjacency, best) {
+  const queue = [from],
+    parents = new Map([[from, null]]);
+  // The array iterator visits appended nodes in breadth-first order.
+  for (const current of queue) {
+    for (const { to, kind } of adjacency.get(current)) {
+      if (isTest(to) || parents.has(to) || !adjacency.has(to)) continue;
+      parents.set(to, { from: current, kind });
+      queue.push(to);
+      if (current !== from) recordIndirect(best, from, to, parents);
+    }
+  }
+}
+
 function indirectPaths(adjacency) {
   const best = new Map();
   for (const from of adjacency.keys()) {
-    if (!owner(from) || isTest(from)) continue;
-    const queue = [from],
-      parent = new Map([[from, null]]);
-    for (let i = 0; i < queue.length; i++) {
-      const current = queue[i];
-      for (const edge of adjacency.get(current) ?? []) {
-        const to = edge.to;
-        if (isTest(to) || parent.has(to) || !adjacency.has(to)) continue;
-        parent.set(to, { from: current, kind: edge.kind });
-        queue.push(to);
-        const first = owner(from),
-          last = owner(to);
-        if (
-          current === from ||
-          (first === last && !(domain(from) && application(to)))
-        )
-          continue;
-        const key = first + " -> " + last;
-        const path = [to],
-          kinds = [];
-        for (let p = to; parent.get(p);) {
-          const prev = parent.get(p);
-          kinds.push(prev.kind);
-          p = prev.from;
-          path.push(p);
-        }
-        path.reverse();
-        kinds.reverse();
-        const viaAnother = path.some(
-          (p) => owner(p) !== first && owner(p) !== last,
-        );
-        const previous = best.get(key);
-        if (
-          !previous ||
-          (viaAnother && !previous.viaAnother) ||
-          (viaAnother === previous.viaAnother &&
-            path.length < previous.path.length)
-        )
-          best.set(key, { scope: key, viaAnother, path, kinds });
-      }
-    }
+    if (owner(from) && !isTest(from)) walkFrom(from, adjacency, best);
   }
   return [...best.values()].sort((a, b) => a.scope.localeCompare(b.scope));
+}
+
+function canonicalCycle(source, edge) {
+  if (!edge.circular || !edge.cycle?.length) return;
+  const names = edge.cycle.map((hop) => hop.name);
+  if (!names.includes(source) || names.some((name) => !owner(name))) return;
+  const start = names.indexOf(names.toSorted(compareText)[0]);
+  return names.slice(start).concat(names.slice(0, start));
+}
+
+function kindBetween(index, from, to) {
+  const parallel = index.get(from)?.filter((edge) => edge.to === to);
+  if (
+    parallel?.length &&
+    parallel.every((edge) => edge.kind === parallel[0].kind)
+  )
+    return parallel[0].kind;
+  return "mixed-or-unknown";
+}
+
+function classifyCycle(kinds) {
+  if (kinds.every((k) => k === "type-only")) return "type-only";
+  if (kinds.every((k) => k === "value")) return "value";
+  return "mixed-or-declaration";
 }
 
 function cycleWitnesses(modules, index) {
   const unique = new Map();
   for (const { source, dependencies } of modules) {
     for (const edge of dependencies) {
-      if (!edge.circular || !edge.cycle?.length) continue;
-      const names = edge.cycle.map((hop) => hop.name);
-      if (!names.includes(source) || names.some((name) => !owner(name)))
-        continue;
-      const start = names.indexOf([...names].sort()[0]);
-      const path = names.slice(start).concat(names.slice(0, start));
+      const path = canonicalCycle(source, edge);
+      if (!path) continue;
       const key = path.join("\0");
       if (unique.has(key)) continue;
-      const kinds = path.map((item, i) => {
-        const parallel =
-          index
-            .get(item)
-            ?.filter((edge) => edge.to === path[(i + 1) % path.length])
-            .map((edge) => edge.kind) ?? [];
-        return parallel.length && parallel.every((k) => k === parallel[0])
-          ? parallel[0]
-          : "mixed-or-unknown";
+      const kinds = path.map((from, i) =>
+        kindBetween(index, from, path[(i + 1) % path.length]),
+      );
+      unique.set(key, {
+        path: [...path, path[0]],
+        kinds,
+        classification: classifyCycle(kinds),
       });
-      const classification = kinds.every((k) => k === "type-only")
-        ? "type-only"
-        : kinds.every((k) => k === "value")
-          ? "value"
-          : "mixed-or-declaration";
-      unique.set(key, { path: [...path, path[0]], kinds, classification });
     }
   }
   return [...unique.values()];
 }
 
-export function summarize(graph, expected, references) {
-  const modules = graph.modules;
-  const bySource = new Map(modules.map((m) => [m.source, m]));
+function indexInputs(modules, expected) {
   if (
     !modules.length ||
     !expected.length ||
     !modules.some((m) => m.dependencies.length)
   )
     throw new Error("Empty graph or input: no positive dependency evidence");
+  const bySource = new Map(modules.map((m) => [m.source, m]));
   const notScanned = expected.filter((path) => !bySource.has(path));
   if (notScanned.length)
     throw new Error(
       "Expected inputs absent from graph: " + notScanned.join(", "),
     );
-  const erasedByFile = new Map();
+  return bySource;
+}
+
+function erasedSpecifiers(references) {
+  const erased = new Map();
   for (const ref of references) {
     if (ref.unsupported) continue;
     const key = ref.file + "\0" + ref.specifier;
-    erasedByFile.set(key, (erasedByFile.get(key) ?? true) && ref.erased);
+    erased.set(key, (erased.get(key) ?? true) && ref.erased);
   }
+  return erased;
+}
+
+function moduleEdges(source, dependencies, erased, missing, direct) {
+  const local = [];
+  for (const edge of dependencies) {
+    const item = {
+      from: source,
+      specifier: edge.module,
+      to: edge.resolved,
+      kind: kind(source, edge, erased.get(source + "\0" + edge.module)),
+    };
+    if (edge.couldNotResolve) {
+      missing.push({ ...item, fromTest: isTest(source) });
+      continue;
+    }
+    if (!owner(edge.resolved)) continue;
+    local.push(item);
+    const signal = boundary(source, edge.resolved, edge.module);
+    if (signal) direct.push({ signal, ...item });
+  }
+  return local;
+}
+
+function collectEdges(modules, erased) {
   const missing = [],
     direct = [],
-    adjacent = new Map(),
-    unsupported = [],
-    unrepresented = [];
-  let edges = 0,
-    matchedLiterals = 0;
+    adjacent = new Map();
+  let edges = 0;
   for (const { source, dependencies } of modules) {
     edges += dependencies.length;
-    if (!owner(source)) continue;
-    const local = [];
-    adjacent.set(source, local);
-    for (const edge of dependencies) {
-      const item = {
-        from: source,
-        specifier: edge.module,
-        to: edge.resolved,
-        kind: kind(source, edge, erasedByFile.get(source + "\0" + edge.module)),
-      };
-      if (edge.couldNotResolve) {
-        missing.push({ ...item, fromTest: isTest(source) });
-        continue;
-      }
-      if (!owner(edge.resolved)) continue;
-      local.push(item);
-      const signal = boundary(source, edge.resolved, edge.module);
-      if (signal) direct.push({ signal, ...item });
-    }
+    if (owner(source))
+      adjacent.set(
+        source,
+        moduleEdges(source, dependencies, erased, missing, direct),
+      );
   }
+  return { edges, missing, direct, adjacent };
+}
+
+const normalizeSpecifier = (s) => s.replace(/^node:/, "");
+function compareReferences(references, bySource) {
+  const unsupported = [],
+    unrepresented = [];
+  let matchedLiterals = 0;
   for (const ref of references) {
     if (ref.unsupported) {
       unsupported.push(ref);
       continue;
     }
-    const normalize = (s) => s.replace(/^node:/, "");
+    const specifier = normalizeSpecifier(ref.specifier);
     if (
       bySource
         .get(ref.file)
         ?.dependencies.some(
-          (dep) => normalize(dep.module) === normalize(ref.specifier),
+          (dep) => normalizeSpecifier(dep.module) === specifier,
         )
     )
       matchedLiterals++;
     else unrepresented.push(ref);
   }
+  return { matchedLiterals, unsupported, unrepresented };
+}
+
+export function summarize({ modules }, expected, references) {
+  const bySource = indexInputs(modules, expected);
+  const { edges, missing, direct, adjacent } = collectEdges(
+    modules,
+    erasedSpecifiers(references),
+  );
+  const { matchedLiterals, unsupported, unrepresented } = compareReferences(
+    references,
+    bySource,
+  );
   const testFiles = expected.filter(isTest);
   return {
     expectedFiles: expected.length,

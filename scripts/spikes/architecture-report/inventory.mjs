@@ -1,10 +1,15 @@
 import { execFileSync } from "node:child_process";
 import { createHash } from "node:crypto";
-import { globSync, readFileSync } from "node:fs";
-import { dirname, join, relative, sep } from "node:path";
+import { globSync, readFileSync, statSync } from "node:fs";
+import { delimiter, dirname, join, relative, sep } from "node:path";
 
 export const json = (file) => JSON.parse(readFileSync(file, "utf8"));
 export const digest = (data) => createHash("sha256").update(data).digest("hex");
+// Match the UTF-16 code-unit ordering of the original path and hash inventories.
+export function compareText(a, b) {
+  if (a === b) return 0;
+  return a < b ? -1 : 1;
+}
 export const normalized = (file) => file.split(sep).join("/");
 export const within = (base, file) => {
   const part = relative(base, file);
@@ -15,19 +20,43 @@ export const within = (base, file) => {
     !/^(?:[A-Za-z]:|[/\\])/.test(part)
   );
 };
-export const git = (root, ...args) =>
-  execFileSync("git", args, {
+// Invoke only a fixed system Git, not a command selected by the checkout or PATH.
+const windows = process.platform === "win32";
+const gitExecutables = windows
+  ? ["C:/Program Files/Git/cmd/git.exe", "C:/Program Files/Git/bin/git.exe"]
+  : ["/usr/bin/git", "/bin/git"];
+const gitSearchPath = windows
+  ? [
+      "C:/Program Files/Git/cmd",
+      "C:/Program Files/Git/bin",
+      "C:/Windows/System32",
+    ]
+  : ["/usr/bin", "/bin"];
+
+export function git(root, ...args) {
+  const executable = gitExecutables.find((path) =>
+    statSync(path, { throwIfNoEntry: false })?.isFile(),
+  );
+  if (!executable)
+    throw new Error("System Git not found: " + gitExecutables.join(" or "));
+  // Windows treats differently cased PATH keys as the same environment variable.
+  const env = Object.fromEntries(
+    Object.entries(process.env).filter(([key]) => key.toUpperCase() !== "PATH"),
+  );
+  env.PATH = gitSearchPath.join(delimiter);
+  return execFileSync(executable, args, {
     cwd: root,
     encoding: "utf8",
+    env,
     maxBuffer: 8 * 1024 * 1024,
   });
+}
 export const isTestFixture = (file) =>
   /[.]fixture[.](?:[cm]?[jt]sx?|d[.][cm]?ts)$/.test(file);
 export const isTest = (file) =>
   isTestFixture(file) ||
-  /(?:^|\/)(?:__tests__|test|tests)\/|[.](?:test|spec)[.][cm]?[jt]sx?$/.test(
-    file,
-  );
+  /(?:^|\/)(?:__tests__|test|tests)\//.test(file) ||
+  /[.](?:test|spec)[.][cm]?[jt]sx?$/.test(file);
 
 export function workspaces(root) {
   // Read the candidate, not node_modules or a possibly stale generated index.
@@ -70,7 +99,7 @@ export function builtInventory(root, libraries) {
     const matches = (pattern) =>
       globSync(dir + "/dist/**/" + pattern, { cwd: root })
         .map(normalized)
-        .sort();
+        .sort(compareText);
     const js = matches("*.js"),
       declarations = matches("*.d.ts");
     if (!js.length || !declarations.length)
@@ -80,7 +109,7 @@ export function builtInventory(root, libraries) {
       );
     files.push(...js);
     const hash = createHash("sha256");
-    for (const file of [...js, ...declarations].sort())
+    for (const file of [...js, ...declarations].sort(compareText))
       hash.update(file + "\0" + digest(readFileSync(join(root, file))) + "\0");
     return {
       dir,

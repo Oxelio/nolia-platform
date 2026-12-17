@@ -6,6 +6,8 @@ Use this report to review a specific change against the [dependency matrix](../.
 
 Use a fresh checkout of the candidate with its **normal root dependencies and library outputs**. Install and build with the repository's [ordinary commands](../../../docs/development/testing.md#root-commands) first. Do not copy `dist` between revisions. The report does not run the root installer or build, and the repository does not run or install the report.
 
+The report uses system Git at `/usr/bin/git` or `/bin/git` on Unix, or Git for Windows under `C:/Program Files/Git/{cmd,bin}/git.exe`. It does not search the caller's `PATH` for Git.
+
 With the **preinstalled native pnpm 12.21.0 executable** on PATH and Node `^24.15.0 || ^26.8.1`, run this one command from the repository root:
 
 ```sh
