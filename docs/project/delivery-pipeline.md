@@ -556,12 +556,17 @@ Projects. The maintainer selects the eligible Work and its executor through the
 the write scope and target ref. Inside an eligible `Implementing` Work, Task
 selection follows the authorized Task plan and Task dependencies.
 
-Works may run in parallel only if none needs another's unmerged output, pending
-approval or unavailable evidence, and their writes cannot interfere. Check all
+Before a Work starts or resumes implementation, check its scope against every
+other active Work. Defer the affected implementation if it needs another
+Work's unmerged output, pending approval or unavailable evidence, or if either
+Work's writes would interfere with the other's reads or writes. Check all
 shared mutable resources, including branches, files, configuration, contracts,
 schemas, migrations, data, environments and release evidence. Separate branches
 do not prove independence; a shared read-only baseline or normal integration
 target is not itself a conflict.
+Independent preparation, review and validation may proceed. A consumer may
+inventory existing API calls while the producer's design is in review, but must
+wait for the new contract to land before implementing against it.
 
 Stage starts to fit actual execution, independent review, CI and
 candidate-specific validation capacity. This is a scheduling decision, not a
