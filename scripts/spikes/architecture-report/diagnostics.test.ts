@@ -1,14 +1,26 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { summarize } from "../diagnostics.mjs";
 
-const edge = (resolved, module = resolved, options = {}) => ({
+import { type GraphDependency, summarize } from "./lib/diagnostics.ts";
+import type { SyntaxReference } from "./lib/references.ts";
+
+type GraphRows = Record<string, GraphDependency[]>;
+
+const edge = (
+  resolved: string,
+  module = resolved,
+  options: Partial<GraphDependency> = {},
+): GraphDependency => ({
   resolved,
   module,
   dependencyTypes: [],
   ...options,
 });
-const graph = (rows, refs = [], expected = Object.keys(rows)) =>
+const graph = (
+  rows: GraphRows,
+  refs: readonly SyntaxReference[] = [],
+  expected = Object.keys(rows),
+) =>
   summarize(
     {
       modules: Object.entries(rows).map(([source, dependencies]) => ({
@@ -29,15 +41,17 @@ const spec = "apps/web/src/app.spec.ts";
 const fixture = "apps/web/src/account.fixture.ts";
 
 test("empty or incomplete inputs cannot look like a clean graph", () => {
-  for (const [rows, expected] of [
+  const missingInputs: [GraphRows, string[]][] = [
     [{}, []],
     [{ [web]: [] }, [web]],
     [{ [web]: [edge(core)] }, []],
-  ])
+  ];
+  for (const [rows, expected] of missingInputs) {
     assert.throws(
       () => graph(rows, [], expected),
       /no positive dependency evidence/,
     );
+  }
   assert.throws(() => graph({ [web]: [edge(core)] }, [], [core]), {
     message: "Expected inputs absent from graph: " + core,
   });
@@ -102,8 +116,20 @@ test("signals report actual boundary crossings, not tests, external modules or p
 });
 
 test("parallel syntax observations only erase an edge when all uses are type-only", () => {
-  const ref = (specifier, erased) => ({ file: domain, specifier, erased });
-  const computed = { file: domain, line: 12, unsupported: "computed" };
+  const ref = (specifier: string, erased: boolean): SyntaxReference => ({
+    file: domain,
+    line: 1,
+    form: "import/export",
+    specifier,
+    erased,
+  });
+  const computed: SyntaxReference = {
+    file: domain,
+    line: 12,
+    form: "import()/require()",
+    erased: false,
+    unsupported: "computed",
+  };
   const absent = ref("./not-in-graph", false);
   const rows = {
     [domain]: [
@@ -139,8 +165,9 @@ test("parallel syntax observations only erase an edge when all uses are type-onl
 });
 
 test("representative paths prefer another workspace, then the shorter concrete witness", () => {
-  const page = (name) => "apps/web/src/" + name + ".ts";
-  const bridge = (name) => "packages/adapters/iam/store/src/" + name + ".ts";
+  const page = (name: string) => "apps/web/src/" + name + ".ts";
+  const bridge = (name: string) =>
+    "packages/adapters/iam/store/src/" + name + ".ts";
   const longer = bridge("longer"),
     middle = bridge("middle"),
     shorter = bridge("shorter");
@@ -177,7 +204,7 @@ test("representative paths prefer another workspace, then the shorter concrete w
 
 test("incomplete or external cycles are not proof of a product value cycle", () => {
   const declaration = "packages/contexts/iam/dist/port.d.ts";
-  const circular = (...names) => ({
+  const circular = (...names: string[]) => ({
     circular: true,
     cycle: names.map((name) => ({ name })),
   });
@@ -198,4 +225,38 @@ test("incomplete or external cycles are not proof of a product value cycle", () 
       classification: "mixed-or-declaration",
     },
   ]);
+});
+
+test("cycle evidence distinguishes value, type-only and ambiguous parallel edges without inferring an absent hop", () => {
+  const cycle = { circular: true, cycle: [{ name: core }, { name: web }] };
+  const kinds = (forward: GraphDependency[], back: GraphDependency[]) =>
+    graph({ [web]: forward, [core]: back }).cycles;
+  const witness = (kind: "value" | "type-only") => ({
+    path: [web, core, web],
+    kinds: [kind, kind],
+    classification: kind,
+  });
+  assert.deepEqual(kinds([edge(core, "#out", cycle)], [edge(web)]), [
+    witness("value"),
+  ]);
+  assert.deepEqual(
+    kinds(
+      [edge(core, "#out", { ...cycle, typeOnly: true })],
+      [edge(web, "#back", { typeOnly: true })],
+    ),
+    [witness("type-only")],
+  );
+  assert.deepEqual(
+    kinds(
+      [edge(core, "#value", cycle), edge(core, "#type", { typeOnly: true })],
+      [],
+    ),
+    [
+      {
+        path: [web, core, web],
+        kinds: ["mixed-or-unknown", "mixed-or-unknown"],
+        classification: "mixed-or-declaration",
+      },
+    ],
+  );
 });

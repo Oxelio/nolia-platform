@@ -8,9 +8,8 @@ import {
   realpathSync,
   statSync,
 } from "node:fs";
-import { createRequire } from "node:module";
 import { delimiter, join, resolve } from "node:path";
-import { digest, json, within } from "./inventory.mjs";
+import { digest, json } from "./lib/inventory.ts";
 
 function nativePnpm() {
   const name = process.platform === "win32" ? "pnpm.exe" : "pnpm";
@@ -76,28 +75,4 @@ export function install(tool, offline) {
   if (sha !== digest(readFileSync(lock)))
     throw new Error("Frozen tool lock changed");
   return { version, sha };
-}
-
-export function localTools(tool) {
-  const base = realpathSync(join(tool, "node_modules"));
-  if (!within(realpathSync(tool), base))
-    throw new Error("Tool install is outside the pilot");
-  const pins = json(join(tool, "package.json")).dependencies;
-  for (const [name, version] of Object.entries(pins)) {
-    const manifest = realpathSync(join(base, name, "package.json"));
-    if (!within(base, manifest) || json(manifest).version !== version)
-      throw new Error("Unexpected tool installation: " + name);
-  }
-  const dc = join(base, "dependency-cruiser");
-  const cli = realpathSync(
-    join(dc, json(join(dc, "package.json")).bin["depcruise"]),
-  );
-  const req = createRequire(cli),
-    tsFile = realpathSync(req.resolve("typescript"));
-  const ownTs = realpathSync(
-    createRequire(join(tool, "package.json")).resolve("typescript"),
-  );
-  if (!within(base, cli) || !within(base, tsFile) || ownTs !== tsFile)
-    throw new Error("dependency-cruiser did not resolve isolated TypeScript");
-  return { cli, ts: req(tsFile), pins };
 }

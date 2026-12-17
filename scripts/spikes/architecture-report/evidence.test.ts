@@ -10,25 +10,39 @@ import {
 import { createRequire } from "node:module";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
-import { test } from "node:test";
-import { inspectExports } from "../exports.mjs";
-import { references } from "../graph.mjs";
-import { builtInventory, git, workspaces } from "../inventory.mjs";
-import { install, localTools } from "../isolated.mjs";
+import { test, type TestContext } from "node:test";
+
+import { inspectExports } from "./lib/exports.ts";
+import { builtInventory, git, workspaces } from "./lib/inventory.ts";
+import { references } from "./lib/references.ts";
+import { localTools } from "./lib/tool-resolution.ts";
 
 const require = createRequire(import.meta.url);
+const {
+  install,
+}: {
+  install: (tool: string, offline: boolean) => unknown;
+} = require("./isolated.mjs");
+interface ResolutionConfig {
+  options: {
+    enhancedResolveOptions: { conditionNames: string[] };
+    tsPreCompilationDeps?: string;
+    exclude?: string;
+    doNotFollow: { path: string };
+  };
+}
 const rootRequire = createRequire(
-  new URL("../../../../package.json", import.meta.url),
+  new URL("../../../package.json", import.meta.url),
 );
-function fixture(t) {
+function fixture(t: TestContext) {
   const root = mkdtempSync(join(tmpdir(), "nolia-report-unit-"));
   t.after(() => rmSync(root, { recursive: true, force: true }));
-  const write = (file, value = "") => {
+  const write = (file: string, value = "") => {
     const path = join(root, file);
     mkdirSync(dirname(path), { recursive: true });
     writeFileSync(path, value);
   };
-  const manifest = (dir, data) =>
+  const manifest = (dir: string, data: unknown) =>
     write(dir + "/package.json", JSON.stringify(data));
   return { root, write, manifest };
 }
@@ -43,7 +57,7 @@ test("tracked product sources and observed JS/declaration bytes define distinct 
     [app, "web"],
     [lib, "@n/example"],
     [tooling, "tool"],
-  ]) {
+  ] as const) {
     manifest(dir, { name });
     write(dir + "/src/entry.ts");
   }
@@ -84,10 +98,11 @@ test("tracked product sources and observed JS/declaration bytes define distinct 
   );
   assert.deepEqual(builtInventory(root, libs), before);
   write(lib + "/dist/entry.d.ts", "export type T=string;");
-  assert.notEqual(
-    builtInventory(root, libs).roots[0].sha256,
-    before.roots[0].sha256,
-  );
+  const after = builtInventory(root, libs);
+  const [beforeRoot] = before.roots,
+    [afterRoot] = after.roots;
+  assert.ok(beforeRoot && afterRoot);
+  assert.notEqual(afterRoot.sha256, beforeRoot.sha256);
 
   manifest("apps/empty", { name: "empty" });
   git(root, "add", "apps/empty");
@@ -125,10 +140,8 @@ test("export evidence distinguishes missing, unsupported and non-file targets wi
   });
   mkdirSync(join(root, "lib", "sub"));
   manifest("no-exports", {});
-  const libs = [
-    { dir: "lib", name: "library" },
-    { dir: "no-exports", name: "none" },
-  ];
+  const absent = { dir: "no-exports", name: "none" };
+  const libs = [{ dir: "lib", name: "library" }, absent];
   const result = inspectExports(root, libs);
   assert.deepEqual(
     result.map(({ route, status }) => [route.join(":"), status]),
@@ -151,14 +164,14 @@ test("export evidence distinguishes missing, unsupported and non-file targets wi
     ],
   );
   assert.throws(
-    () => inspectExports(root, [libs[1]]),
+    () => inspectExports(root, [absent]),
     /No positive literal export target evidence/,
   );
 });
 
 test("actual TypeScript syntax records literal, erased and computed references with their source lines", (t) => {
   const { root, write } = fixture(t);
-  const ts = rootRequire("typescript");
+  const ts: typeof import("typescript") = rootRequire("typescript");
   write(
     "entry.ts",
     [
@@ -199,13 +212,15 @@ test("actual TypeScript syntax records literal, erased and computed references w
 });
 
 test("source resolution can see declarations; emitted roots exclude them and neither view follows node_modules", () => {
-  const { options: source } = require("../source.cjs"),
-    { options: emitted } = require("../emitted.cjs");
+  const { options: source }: ResolutionConfig = require("./source.cjs"),
+    { options: emitted }: ResolutionConfig = require("./emitted.cjs");
+  assert.ok(emitted.exclude);
   assert.ok(source.enhancedResolveOptions.conditionNames.includes("types"));
   assert.equal(source.tsPreCompilationDeps, "specify");
   assert.ok(!emitted.enhancedResolveOptions.conditionNames.includes("types"));
-  for (const name of ["index.d.ts", "index.d.cts", "index.d.mts"])
+  for (const name of ["index.d.ts", "index.d.cts", "index.d.mts"]) {
     assert.match(name, new RegExp(emitted.exclude));
+  }
   assert.doesNotMatch("index.js", new RegExp(emitted.exclude));
   for (const options of [source, emitted]) {
     const pattern = new RegExp(options.doNotFollow.path);
@@ -225,9 +240,9 @@ test("local tool selection rejects version drift and a second TypeScript without
   manifest(dc, { version: "1.0.0", bin: { depcruise: "bin/cli.cjs" } });
   write(dc + "/bin/cli.cjs", 'throw new Error("must not execute the CLI");');
   manifest(ts, { version: "2.0.0", main: "index.cjs" });
-  write(ts + "/index.cjs", 'module.exports = {marker:"fixture TypeScript"};');
+  write(ts + "/index.cjs", 'module.exports = {version:"2.0.0"};');
   const actual = localTools(root);
-  assert.equal(actual.ts.marker, "fixture TypeScript");
+  assert.equal(actual.ts.version, "2.0.0");
   assert.equal(actual.cli, realpathSync(join(root, dc, "bin", "cli.cjs")));
   manifest(ts, { version: "3.0.0", main: "index.cjs" });
   assert.throws(
@@ -261,7 +276,10 @@ test("a missing lock or non-native manager stops before an install can be attemp
     process.env.PATH = join(root, "shims");
     assert.throws(() => install(root, true), /Preprovision the native pnpm/);
   } finally {
-    if (old === undefined) delete process.env.PATH;
-    else process.env.PATH = old;
+    if (old === undefined) {
+      delete process.env.PATH;
+    } else {
+      process.env.PATH = old;
+    }
   }
 });

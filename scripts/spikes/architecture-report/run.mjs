@@ -1,10 +1,11 @@
 import { readFileSync } from "node:fs";
 import { join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
-import { inspectExports } from "./exports.mjs";
+import { inspectExports } from "./lib/exports.ts";
 import { scan } from "./graph.mjs";
-import { builtInventory, digest, git, workspaces } from "./inventory.mjs";
-import { install, localTools } from "./isolated.mjs";
+import { builtInventory, digest, git, workspaces } from "./lib/inventory.ts";
+import { install } from "./isolated.mjs";
+import { localTools } from "./lib/tool-resolution.ts";
 
 const tool = fileURLToPath(new URL(".", import.meta.url));
 const root = resolve(tool, "../../..");

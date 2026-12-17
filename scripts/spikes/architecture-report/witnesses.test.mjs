@@ -10,11 +10,11 @@ import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { test } from "node:test";
 import { fileURLToPath } from "node:url";
-import { summarize } from "./diagnostics.mjs";
-import { inspectExports } from "./exports.mjs";
+import { summarize } from "./lib/diagnostics.ts";
+import { inspectExports } from "./lib/exports.ts";
 import { scan } from "./graph.mjs";
-import { compareText, git, isTest, isTestFixture } from "./inventory.mjs";
-import { localTools } from "./isolated.mjs";
+import { compareText, git, isTest, isTestFixture } from "./lib/inventory.ts";
+import { localTools } from "./lib/tool-resolution.ts";
 
 const tool = fileURLToPath(new URL(".", import.meta.url));
 const comparablePaths = (files) =>
