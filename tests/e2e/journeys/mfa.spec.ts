@@ -1,6 +1,7 @@
 import { expect, type Page } from "@playwright/test";
 
 import { authenticator } from "#fixture/authenticator";
+import { backupSignOutCheckpoints } from "#fixture/checkpoints";
 
 import {
   button,
@@ -106,7 +107,9 @@ test(
     await protectedAccess(owner, account);
     await expect(button(owner, "Disable MFA")).toBeVisible();
     checkpoint("mfa-backup");
-    await signOut(owner);
+    await signOut(owner, (phase) =>
+      checkpoint(backupSignOutCheckpoints[phase]),
+    );
     checkpoint("mfa-backup-challenge");
     await signIn(owner, account, 202);
     await answer(owner, backup, "backup");

@@ -1,5 +1,16 @@
 // Public, fixed phase names only. Do not retain step titles, errors or arguments.
 export const checkpointType = "nolia-e2e-checkpoint";
+export const backupSignOutCheckpoints = {
+  unexpectedResponse: "mfa-signout-http-unexpected",
+  navigation: "mfa-signout-navigation",
+  sessionRead: "mfa-signout-session-read",
+  documentReplaced: "mfa-signout-document-replaced",
+  sessionSuccess: "mfa-signout-session-accepted",
+  sessionMismatch: "mfa-signout-session-mismatch",
+} as const;
+
+export type SignOutPhase = keyof typeof backupSignOutCheckpoints;
+
 const checkpoints = [
   "isolation-accounts",
   "isolation-sessions",
@@ -18,6 +29,7 @@ const checkpoints = [
   "mfa-next-window",
   "mfa-totp",
   "mfa-backup",
+  ...Object.values(backupSignOutCheckpoints),
   "mfa-backup-challenge",
   "mfa-backup-fill",
   "mfa-backup-submit",

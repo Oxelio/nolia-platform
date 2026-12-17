@@ -10,7 +10,11 @@ import {
   test as base,
 } from "@playwright/test";
 
-import { type Checkpoint, checkpointType } from "#fixture/checkpoints";
+import {
+  type Checkpoint,
+  checkpointType,
+  type SignOutPhase,
+} from "#fixture/checkpoints";
 import { check } from "#fixture/isolation";
 import { newMailbox, waitForMail } from "#fixture/mailbox";
 
@@ -75,22 +79,31 @@ export async function submit(
 }
 
 // Never return profile details, secrets or cookies in an assertion failure.
-export async function protectedAccess(page: Page, account?: Account) {
+export async function protectedAccess(
+  page: Page,
+  account?: Account,
+  onMismatch?: (status: number) => void,
+) {
   const expected = account?.email ?? null;
-  const matches = await page.evaluate(async (email) => {
+  const { matches, status } = await page.evaluate(async (email) => {
     const response = await fetch("/v1/iam/me", {
       cache: "no-store",
       redirect: "error",
     });
     const body = await response.json();
-    return email === null
-      ? response.status === 401 &&
+    const valid =
+      email === null
+        ? response.status === 401 &&
           body.error?.code === "authentication.unauthorized" &&
           !("data" in body)
-      : response.status === 200 &&
+        : response.status === 200 &&
           body.data?.email === email &&
           body.data?.isEmailVerified === true;
+    return { matches: valid, status: response.status };
   }, expected);
+  if (!matches) {
+    onMismatch?.(status);
+  }
   expect(matches).toBe(true);
 }
 
@@ -191,8 +204,32 @@ export async function signIn(
   await protectedAccess(page);
 }
 
-export async function signOut(page: Page) {
-  await submit(page, "Sign out", "signout", 204);
+export async function signOut(
+  page: Page,
+  observe?: (phase: SignOutPhase) => void,
+) {
+  await submit(page, "Sign out", "signout", 204, () =>
+    observe?.("unexpectedResponse"),
+  );
+  observe?.("navigation");
   await page.waitForURL("**/signin");
-  await protectedAccess(page);
+  observe?.("sessionRead");
+  try {
+    await protectedAccess(page, undefined, (status) =>
+      observe?.(
+        status >= 200 && status < 300 ? "sessionSuccess" : "sessionMismatch",
+      ),
+    );
+  } catch (error) {
+    // The pinned browser driver reports document replacement on page.evaluate.
+    // Never publish the exception, URL or the response. Preserve the failure.
+    if (
+      observe &&
+      error instanceof Error &&
+      error.message.startsWith("page.evaluate: Execution context was destroyed")
+    ) {
+      observe("documentReplaced");
+    }
+    throw error;
+  }
 }

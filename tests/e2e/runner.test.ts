@@ -5,6 +5,14 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { test } from "node:test";
 
+import type { Page, Response } from "@playwright/test";
+
+import {
+  backupSignOutCheckpoints,
+  isCheckpoint,
+  type SignOutPhase,
+} from "./checkpoints.ts";
+import { signOut } from "./journeys/actors.ts";
 import { argumentsFor, modes, readSummary, runSuite } from "./runner.ts";
 
 const canary = "SECRET-email-token-cookie-password-otp";
@@ -51,6 +59,70 @@ test("the parent independently rejects unlisted or contaminated checkpoints", (t
   for (const phase of [canary, "preferences-open " + canary, "other"]) {
     writeFileSync(file, `chromium checkpoint ${phase}\n${totals}\n`);
     assert.throws(() => readSummary(file), { message: "Invalid E2E summary" });
+  }
+});
+
+test("first backup sign-out reports bounded phases without changing failures", async () => {
+  const cases = [
+    ["success", ["navigation", "sessionRead"]],
+    ["response", ["unexpectedResponse"]],
+    ["navigation", ["navigation"]],
+    ["read", ["navigation", "sessionRead"]],
+    ["document", ["navigation", "sessionRead", "documentReplaced"]],
+    ["accepted", ["navigation", "sessionRead", "sessionSuccess"]],
+    ["contract", ["navigation", "sessionRead", "sessionMismatch"]],
+  ] as const;
+  for (const [outcome, expected] of cases) {
+    const phases: SignOutPhase[] = [];
+    const interrupted = new Error(
+      outcome === "document"
+        ? "page.evaluate: Execution context was destroyed"
+        : canary,
+    );
+    const reply = {
+      url: () => origin + "/v1/iam/signout",
+      request: () => ({ method: () => "POST" }),
+      status: () => (outcome === "response" ? 400 : 204),
+    } as Response;
+    const page = {
+      url: () => origin + "/profile",
+      waitForResponse: async (match: (response: Response) => boolean) => {
+        assert.ok(match(reply));
+        return reply;
+      },
+      getByRole: (role: string, options: { name: string; exact: boolean }) => {
+        assert.equal(role, "button");
+        assert.deepEqual(options, { name: "Sign out", exact: true });
+        return { click: () => Promise.resolve() };
+      },
+      waitForURL: async (target: string) => {
+        assert.equal(target, "**/signin");
+        if (outcome === "navigation") {
+          throw interrupted;
+        }
+      },
+      evaluate: async () => {
+        if (outcome === "read" || outcome === "document") {
+          throw interrupted;
+        }
+        return {
+          matches: outcome === "success",
+          status: outcome === "accepted" ? 200 : 401,
+        };
+      },
+    } as unknown as Page;
+    const operation = signOut(page, (phase) => phases.push(phase));
+    if (outcome === "success") {
+      await operation;
+    } else if (["navigation", "read", "document"].includes(outcome)) {
+      await assert.rejects(operation, (error) => error === interrupted);
+    } else {
+      await assert.rejects(operation);
+    }
+    assert.deepEqual(phases, expected);
+    for (const phase of phases) {
+      assert.ok(isCheckpoint(backupSignOutCheckpoints[phase]));
+    }
   }
 });
 
