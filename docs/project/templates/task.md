@@ -1,59 +1,28 @@
 # Template — GitHub Task Sub-issue
 
-A Task is a small, verifiable execution unit represented as a GitHub Sub-issue
-when Task Planning is triggered and the Task/Sub-issue mapping is effectively
-activated under the Architecture Web delivery policy. It references authoritative
-sources instead of becoming a competing specification or hidden Technical Design.
+Keep a bounded Work directly executable at any depth unless Task Planning
+is triggered. When it is, use the activated
+[Task Sub-issue mapping](../delivery-pipeline.md#task-sub-issue). If unavailable,
+report the limitation instead of creating a parallel Task file.
 
-If that mapping is not activated or is unavailable, this template does not create
-a substitute operational owner. Surface the limitation rather than maintaining a
-parallel Task representation merely to emulate the GitHub shape.
-
-Use the following structure as **Sub-issue body guidance** rather than creating a
-separate Markdown Task artifact in the repository:
+Use this outline in the Sub-issue body. Link to the exact section of the parent
+Work, specification, design or test plan when it already answers a question.
+Write only what distinguishes this unit; omit inapplicable lines.
 
 ```markdown
-## Objective
+## Objective and limits
 
-...
+<verifiable outcome, affected boundary and exclusions>
 
-## Sources of truth
+## Owners and dependencies
 
-- Functional Specification: <link when applicable>
-- Technical Design: <link when applicable>
-- ADRs: <links when applicable>
-- Architecture constraints: <links when relevant>
+<links to applicable constraints, prerequisites and sequencing>
 
-## Local context
+## Acceptance and evidence
 
-...
-
-## Acceptance criteria
-
-- [ ] ...
-
-## Expected tests / validation
-
-...
-
-## Dependencies / sequencing
-
-...
-
-## Non-goals
-
-...
-
-## Implementation authority
-
-Inspect the repository before choosing local implementation details. If this
-Task requires a new functional, structural architecture, governance, or other
-upstream decision, surface the blocker instead of deciding it silently in code.
+<criteria or references, expected checks and result to deliver>
 ```
 
-For `Quick` Work, do not create a Sub-issue solely to satisfy this template. An
-activated owning Work Issue may be the sufficient execution unit.
-
-Historical Markdown Task files remain available through Git history. New Tasks
-SHOULD use GitHub Sub-issues once the Task/Sub-issue mapping is effectively
-activated under the GitHub delivery policy.
+Record ordering through the native dependency mechanism. The Task describes
+what must hold, not how to implement it. Assign execution through the
+[authorized handoff](../delivery-pipeline.md#authorized-execution-handoff).

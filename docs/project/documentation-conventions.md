@@ -58,6 +58,15 @@ Exploration, Context Manifests, Working Decision Logs, handoffs, and Readiness
 records are working context unless another document type explicitly owns the
 accepted durable conclusion.
 
+Use an existing Work, PR or handoff when it can carry the required context and
+evidence. For example, a compact Context Manifest can link the owner sections,
+say what each governs and identify conditional context, exclusions and gaps.
+Keep Readiness results, material decisions and distinct review findings
+attributable to the responsible roles. Link to the record rather than copying
+it into every handoff. A shorter record does not waive a required decision,
+approval, review perspective or durable owner.
+
+Promote accepted conclusions to the appropriate owner when they take effect.
 Do not simply rename an Exploration into a Functional Specification and leave
 hypotheses/rejected options looking normative.
 

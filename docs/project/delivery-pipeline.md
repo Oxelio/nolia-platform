@@ -219,8 +219,8 @@ A GitHub Sub-issue represents a Method **Task** when Task Planning is triggered
 and that operational mapping is available. It is not a second Work and does not
 own a separate Work State, Work Type, Workflow Depth, or Priority.
 
-A Work Issue MAY be a sufficient execution unit at any Workflow Depth. A
-short Markdown checklist MAY track local execution steps without establishing
+Prefer the Work Issue itself at any Workflow Depth when one bounded assignment
+suffices. A short Markdown checklist MAY track local steps without establishing
 independent Method Tasks or replacing Task Planning when triggered.
 
 Create Sub-issues only when authorized Task Planning requires delegation,
@@ -266,29 +266,51 @@ Closing the parent MUST NOT automatically close any Task.
 
 ### Authorized execution handoff
 
-An authorized maintainer-directed handoff selects a human, coding agent, or
-permitted delegate for an authorized Work or Task. The selection belongs to the
-working handoff context. Record the Work/Task identity, active Role, scope and
-applicable constraints. Existing authority and coordination rules govern Task
-selection and executor changes.
+The maintainer selects the eligible Work or Task and directs the choice of
+executor. Before handing off, the human or assigned Workflow Coordinator
+resolves the scope, Readiness, current operational state, dependencies and
+[selection constraints](#6-planning-model) against their owners. Confirm the
+target ref and permitted operations. Changing executor or delegating requires
+the same authority and never expands the assignment or the active Role.
 
-Method Role remains independent from the physical executor. The active Role is
-resolved from Activity and Context. A material Activity or Role change SHOULD
-trigger focused context re-resolution. Execution remains subject to the applicable
-authorization, Work State, scope, dependencies, WIP, target ref, and operational
-permissions. Executors MUST stay within the authorized assignment, including
-when delegating or changing executor.
+Use the existing Work, PR or handoff to identify:
+
+- Work or Task, executor, active Role and bounded objective;
+- authorized target ref, permitted delivery actions and expected result;
+- focused owner references, exceptional constraints and relevant decisions.
+
+Link to rules rather than copying them. The Developer may rely on eligibility
+already verified in this handoff. Inspect the affected implementation and
+resolve newly relevant constraints. If required context is missing or conflicts
+with the assignment, surface the discrepancy before proceeding with affected
+work. Recheck mutable facts when they matter; never skip mutation preconditions
+or read-back.
 
 The `agent:*` mapping is inactive. Any residual labels are historical metadata.
 Zero, one or multiple such labels have no effect on normal Work or Task
 execution, selection, authority, exclusivity, or lifecycle. A handoff requires
 no persistent executor label, field, assignment, inheritance, or claim.
 
-A lightweight Work without implementation Tasks MAY itself be executable. When
-implementation Tasks exist, those Tasks are the executable units. Semantic Task
-order MUST use the activated dependency mechanism. Implementation-defined
+When implementation Tasks exist, they are the executable units. Semantic
+Task order MUST use the activated dependency mechanism. Implementation-defined
 tie-breaks MUST be deterministic. Task closure alone does not prove successful
 completion when its disposition does not satisfy the authorized Task plan.
+
+#### Developer delivery
+
+Implement only the assigned scope, add or update relevant tests and run
+[proportional checks](../development/testing.md#proportional-verification).
+Respect material Technical Design decisions; choose local details within them.
+Return the reviewable candidate (commit, push and draft PR as authorized),
+its identity, check results, evidence gaps and material risks. If a decision
+exceeds Developer authority, return the blocker to its owner instead.
+
+Stop at delivery or an upstream blocker. Do not poll CI, continue automatically,
+perform independent review, accept validation, merge or close Work as part of
+this assignment.
+A further assignment requires an explicit Role and refreshed context. The human
+or separately assigned Workflow Coordinator records established lifecycle
+results under the [permission policy](#10-ai-operational-permission-policy).
 
 #### Human-directed Task execution
 
@@ -580,6 +602,20 @@ Use a non-closing Work reference such as `Refs #205` in the PR. Keep closing
 keywords out of the PR and squash commit so that the Work Issue can be closed
 after completion evidence is established.
 
+### Remote results
+
+The maintainer notifies the Workflow Coordinator when PR checks (including
+SonarCloud) or post-integration processing finish. A notification prompts a
+focused check of the authoritative results, not acceptance or an automatic
+session restart. Do not repeatedly poll or rewrite unchanged records. If
+evidence is incomplete, report what is missing and wait for the next update.
+
+Before recommending integration, the coordinator verifies every
+[integration prerequisite](#native-work-integration), including both
+[required checks](#required-checks-on-main) for the exact current candidate.
+After merge, verify [completion evidence](#completed-work) against the integrated
+SHA, not the PR head.
+
 ### Native Work integration
 
 Use GitHub's native squash merge for an ordinary Work Integration Pull Request.
@@ -591,8 +627,8 @@ Authority, Readiness, Quality and Evidence Gates still govern their respective
 transitions. Record their results in the existing attributable Work, PR and
 validation records.
 
-A maintainer with merge authority may perform the squash merge directly or
-explicitly authorize an agent to perform it once. An attributable instruction
+A maintainer with merge authority normally performs the squash merge. As an
+exception, that maintainer may authorize an agent once. An attributable instruction
 must identify the Work, PR, exact reviewed and validated head SHA and current
 `main` base SHA. Standing delegation and autonomous auto-merge arming are
 outside this authorization.
@@ -969,6 +1005,16 @@ For meaningful Architecture Web work:
   describe becomes effective;
 - do not treat an external operational owner as effective before its activation
   requirements have been verified.
+
+### Workflow retrospective
+
+For the first few representative Works after adopting this workflow, use
+existing handoffs, PRs and runs for a short retrospective. Compare handoff
+length, avoidable tool calls and polling, repeated checks, correction rounds,
+elapsed time and token usage where exposed. Note unavailable comparisons;
+do not add telemetry, mandatory reports or a completion gate. Revisit the
+generic Method separately only if the pilot exposes a generic constraint
+or a clarification useful beyond this project.
 
 ## 16. Architecture Web architecture criteria
 
