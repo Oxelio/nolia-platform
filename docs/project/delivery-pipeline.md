@@ -544,23 +544,33 @@ Delivery selection policy:
 1. Only an open top-level Work Issue whose Method Work State is `Ready`,
    represented operationally as `Status = Ready`, is eligible for the Ready
    Queue. Task Sub-issues and other Project items are not eligible.
-2. Dependencies and WIP policy remove Work that cannot currently execute.
+2. Exclude Works with unmet dependencies or unsafe concurrent execution.
 3. Among the remaining Work, lower Priority number wins (`P0` before `P1`, etc.).
 4. At equivalent dependency and Priority conditions, explicit manual ordering,
    age, or another implementation-defined deterministic tie-break MAY decide.
-5. Initial **implementation WIP limit**: at most **1 open top-level Work in
-   `Implementing` across Core and AI Workspace combined**, not one per Project,
-   unless a human explicitly accepts a temporary exception.
 
 The human or Workflow Coordinator uses authorized native GitHub Project and
-Issue reads to apply these criteria. An authorized maintainer-directed handoff
-selects the executor and must respect Readiness and the selection constraints.
-Inside an eligible `Implementing` Work, Task selection follows the authorized
-Task plan and Task dependencies.
+Issue reads to apply these criteria across all effectively activated Work
+Projects. The maintainer selects the eligible Work and its executor through the
+[authorized execution handoff](#authorized-execution-handoff), which identifies
+the write scope and target ref. Inside an eligible `Implementing` Work, Task
+selection follows the authorized Task plan and Task dependencies.
 
-The implementation WIP limit is an Architecture Web policy, not a generic Method
-invariant. Work in `Reviewing` or `Validating` is not counted by this initial
-limit unless a future project policy explicitly broadens it.
+Works may run in parallel only if none needs another's unmerged output, pending
+approval or unavailable evidence, and their writes cannot interfere. Check all
+shared mutable resources, including branches, files, configuration, contracts,
+schemas, migrations, data, environments and release evidence. Separate branches
+do not prove independence; a shared read-only baseline or normal integration
+target is not itself a conflict.
+
+Stage starts to fit actual execution, independent review, CI and
+candidate-specific validation capacity. This is a scheduling decision, not a
+new gate; it neither grants permissions nor waives existing gates. Recheck
+dependencies, write scopes and capacity before a material scope or resource
+change, when an unexpected change occurs, and before a Work returns to
+implementation from review or validation. If independence is uncertain or lost,
+hold affected writes while the maintainer resolves the conflict or sequences
+the Works in the existing Work, PR or handoff.
 
 ## 7. Recommended Project views
 
