@@ -64,6 +64,8 @@ jobs:
     needs: plan
     if: needs.plan.outputs.version != ''
     uses: ./.github/workflows/repository-validation.yml
+    secrets:
+      DOCKERHUB_TOKEN: ${{ github.event_name == 'push' && github.ref == 'refs/heads/main' && secrets.DOCKERHUB_TOKEN || '' }}
     with:
       candidate_sha: ${{ needs.plan.outputs.source_sha }}
       comparison_base: ""
