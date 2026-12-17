@@ -12,9 +12,12 @@ import { test } from "node:test";
 import { fileURLToPath } from "node:url";
 import { inspectExports } from "./exports.mjs";
 import { scan } from "./graph.mjs";
+import { isTestFixture } from "./inventory.mjs";
 import { localTools } from "./isolated.mjs";
 
 const tool = fileURLToPath(new URL(".", import.meta.url));
+const comparablePaths = (files) =>
+  files.map((file) => file.replaceAll("\\", "/")).sort();
 const write = (root, file, text) => {
   const path = join(root, file);
   mkdirSync(dirname(path), { recursive: true });
@@ -154,6 +157,7 @@ test("isolated resolved graph observes aliases, reexports, literal and computed 
     assert.deepEqual(emitted.missing, []);
     assert.deepEqual(emitted.cycles, []);
     assert.deepEqual(emitted.emittedOrSourceTestFiles, []);
+    assert.deepEqual(emitted.testSupportFixtures, []);
   } finally {
     rmSync(root, { recursive: true, force: true });
   }
@@ -194,7 +198,30 @@ test("export inventory distinguishes literal, missing, disabled and unsupported 
   }
 });
 
-test("TypeScript really emits an excluded spec when imported by a production library", () => {
+test("fixture support is an exact filename convention, not a path substring", () => {
+  for (const file of [
+    "src/user.fixture.ts",
+    "dist/user.fixture.js",
+    "dist/user.fixture.d.ts",
+  ])
+    assert.equal(isTestFixture(file), true);
+  for (const file of [
+    "src/fixture.ts",
+    "src/user.fixture-loader.ts",
+    "src/fixtures/user.ts",
+    "src/user.spec.ts",
+  ])
+    assert.equal(isTestFixture(file), false);
+});
+
+test("the emission witness compares TypeScript and Windows path spellings", () => {
+  assert.deepEqual(
+    comparablePaths(["C:/repo/src/main.ts"]),
+    comparablePaths([String.raw`C:\repo\src\main.ts`]),
+  );
+});
+
+test("source and real TypeScript emit distinguish an imported spec from fixture support", () => {
   const root = mkdtempSync(join(tmpdir(), "nolia-emission-witness-"));
   const dir = "packages/shared/fixture",
     source = dir + "/src/",
@@ -206,8 +233,17 @@ test("TypeScript really emits an excluded spec when imported by a production lib
       dir + "/package.json",
       JSON.stringify({ name: "fixture", type: "module" }),
     );
-    write(root, source + "main.ts", 'import "./colocated.spec.js"; export {};');
+    write(
+      root,
+      source + "main.ts",
+      'import "./colocated.spec.js"; import "./administrator.fixture.js";',
+    );
     write(root, source + "colocated.spec.ts", "export const sentinel=1;");
+    write(
+      root,
+      source + "administrator.fixture.ts",
+      'import "./colocated.spec.js";',
+    );
     const opts = {
       module: ts.ModuleKind.NodeNext,
       rootDir: join(root, source),
@@ -221,27 +257,43 @@ test("TypeScript really emits an excluded spec when imported by a production lib
       join(root, dir),
       opts,
     );
-    assert.deepEqual(config.fileNames, [join(root, source + "main.ts")]);
+    assert.deepEqual(
+      comparablePaths(config.fileNames),
+      comparablePaths([
+        join(root, source, "administrator.fixture.ts"),
+        join(root, source, "main.ts"),
+      ]),
+    );
     const program = ts.createProgram(config.fileNames, config.options);
     assert.deepEqual(ts.getPreEmitDiagnostics(program), []);
     assert.deepEqual(program.emit().diagnostics, []);
-    const expected = [dist + "main.js", dist + "colocated.spec.js"];
-    const result = scan({
-      tool,
-      root,
-      ts,
-      cli,
-      view: "emitted",
-      expected,
-      entries: [dist],
-    });
-    assert.deepEqual(result.emittedOrSourceTestFiles, [
-      dist + "colocated.spec.js",
-    ]);
-    assert.equal(
-      result.direct.filter((s) => s.signal === "production-to-test").length,
-      1,
-    );
+    for (const [view, prefix, extension] of [
+      ["source", source, ".ts"],
+      ["emitted", dist, ".js"],
+    ]) {
+      const main = prefix + "main" + extension,
+        spec = prefix + "colocated.spec" + extension,
+        fixture = prefix + "administrator.fixture" + extension;
+      const result = scan({
+        tool,
+        root,
+        ts,
+        cli,
+        view,
+        expected: [main, spec, fixture],
+        entries: [prefix],
+      });
+      assert.deepEqual(result.emittedOrSourceTestFiles, [spec, fixture]);
+      assert.deepEqual(result.testSupportFixtures, [fixture]);
+      // Both production imports are visible; the fixture-to-spec edge is not a production signal.
+      assert.deepEqual(
+        result.direct.map(({ signal, from, to }) => [signal, from, to]).sort(),
+        [
+          ["production-to-test", main, fixture],
+          ["production-to-test", main, spec],
+        ],
+      );
+    }
   } finally {
     rmSync(root, { recursive: true, force: true });
   }

@@ -21,7 +21,10 @@ export const git = (root, ...args) =>
     encoding: "utf8",
     maxBuffer: 8 * 1024 * 1024,
   });
+export const isTestFixture = (file) =>
+  /[.]fixture[.](?:[cm]?[jt]sx?|d[.][cm]?ts)$/.test(file);
 export const isTest = (file) =>
+  isTestFixture(file) ||
   /(?:^|\/)(?:__tests__|test|tests)\/|[.](?:test|spec)[.][cm]?[jt]sx?$/.test(
     file,
   );

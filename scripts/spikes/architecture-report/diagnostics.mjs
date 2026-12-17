@@ -1,4 +1,4 @@
-import { isTest } from "./inventory.mjs";
+import { isTest, isTestFixture } from "./inventory.mjs";
 
 const owner = (path) =>
   path.match(
@@ -201,6 +201,7 @@ export function summarize(graph, expected, references) {
       matchedLiterals++;
     else unrepresented.push(ref);
   }
+  const testFiles = expected.filter(isTest);
   return {
     expectedFiles: expected.length,
     modules: modules.length,
@@ -212,6 +213,7 @@ export function summarize(graph, expected, references) {
     direct,
     cycles: cycleWitnesses(modules, adjacent),
     indirect: indirectPaths(adjacent),
-    emittedOrSourceTestFiles: expected.filter(isTest),
+    emittedOrSourceTestFiles: testFiles,
+    testSupportFixtures: testFiles.filter(isTestFixture),
   };
 }
