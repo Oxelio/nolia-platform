@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
 import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { test } from "node:test";
 
@@ -42,6 +43,17 @@ test("reject malformed summaries before viewing", () => {
   assert.throws(() => readSummary(import.meta.filename), /Invalid E2E summary/);
 });
 
+test("the parent independently rejects unlisted or contaminated checkpoints", (t) => {
+  const dir = mkdtempSync(join(tmpdir(), "nolia-summary-"));
+  t.after(() => rmSync(dir, { recursive: true, force: true }));
+  const file = join(dir, "summary.txt");
+  const totals = "suite failed cases=1 missing=14 skipped=0 duration=1ms";
+  for (const phase of [canary, "preferences-open " + canary, "other"]) {
+    writeFileSync(file, `chromium checkpoint ${phase}\n${totals}\n`);
+    assert.throws(() => readSummary(file), { message: "Invalid E2E summary" });
+  }
+});
+
 // No page or browser fixture: these temporary Playwright cases exercise only
 // the runner and reporter; they are not discoverable as product evidence.
 const groups = Array.from(
@@ -51,6 +63,7 @@ const groups = Array.from(
 for (const scenario of [
   "pass",
   "fail",
+  "timeout-checkpoint",
   "skip",
   "missing",
   "zero",
@@ -63,7 +76,16 @@ for (const scenario of [
     const tags = scenario === "missing" ? groups.slice(1) : groups;
     const source = `
    import {test, expect} from "@playwright/test";
-   test("${canary}",{tag:${JSON.stringify(tags)}},async()=>{
+   test("${canary}",{tag:${JSON.stringify(tags)}},async({}, info)=>{
+    info.annotations.push({type:"nolia-e2e-checkpoint",description:"${canary}"});
+    if (${scenario === "fail" || scenario === "pass"}) {
+      info.annotations.push({type:"nolia-e2e-checkpoint",description:"preferences-open"});
+    }
+    if (${scenario === "timeout-checkpoint"}) {
+      info.annotations.push({type:"nolia-e2e-checkpoint",description:"mfa-enrollment"});
+      info.setTimeout(300);
+      await new Promise(() => {});
+    }
     console.log("${canary}");
     console.error("${canary}");
     test.skip(${scenario === "skip"},"${canary}");
@@ -109,6 +131,26 @@ for (const scenario of [
     }
     if (scenario === "matrix") {
       assert.match(result.stdout, /cases=3 missing=0/);
+    }
+    if (scenario === "timeout-checkpoint") {
+      assert.match(result.stdout, /E2E-01 timedOut/);
+      assert.equal(
+        result.stdout
+          .split("\n")
+          .filter((line) => line === "chromium checkpoint mfa-enrollment")
+          .length,
+        1,
+      );
+    } else if (scenario === "fail") {
+      assert.equal(
+        result.stdout
+          .split("\n")
+          .filter((line) => line === "chromium checkpoint preferences-open")
+          .length,
+        1,
+      );
+    } else {
+      assert.ok(!result.stdout.includes(" checkpoint "));
     }
     if (scenario === "fail") {
       assert.match(result.stdout, /E2E-01 failed/);

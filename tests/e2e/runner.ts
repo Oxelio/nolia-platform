@@ -4,6 +4,7 @@ import { homedir, tmpdir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 
+import { isCheckpoint } from "./checkpoints.ts";
 import type { Fixture } from "./fixture.ts";
 import { supervised } from "./supervisor.ts";
 
@@ -34,10 +35,20 @@ const row =
 const totals =
   /^suite (?:passed|failed|timedout|interrupted) cases=\d+ missing=\d+ skipped=\d+ duration=\d+ms$/u;
 
+function validLine(line: string) {
+  if (row.test(line)) {
+    return true;
+  }
+  const match = /^(?:chromium|firefox|webkit) checkpoint ([a-z-]+)$/u.exec(
+    line,
+  );
+  return isCheckpoint(match?.[1]);
+}
+
 export function readSummary(path: string) {
   const lines = readFileSync(path, "utf8").trimEnd().split("\n");
   const last = lines.pop();
-  if (!last || !totals.test(last) || !lines.every((line) => row.test(line))) {
+  if (!last || !totals.test(last) || !lines.every(validLine)) {
     throw new Error("Invalid E2E summary");
   }
   return [...lines, last].join("\n") + "\n";

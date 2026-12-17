@@ -8,6 +8,8 @@ import type {
   TestCase,
 } from "@playwright/test/reporter";
 
+import { checkpointType, isCheckpoint } from "./checkpoints.ts";
+
 // Use tags, not titles: a single journey can cover multiple design groups.
 const group = /^@E2E-(?:0[1-9]|1[0-5])$/u;
 const browsers = ["chromium", "firefox", "webkit"];
@@ -68,6 +70,15 @@ export default class SummaryReporter implements Reporter {
         const id = browser + " " + tag.slice(1);
         covered.add(id);
         lines.push(`${id} ${status} ${duration}ms retries=${retries}`);
+      }
+      if (status === "failed" || status === "timedOut") {
+        const last = test.results
+          .at(-1)
+          ?.annotations.filter((a) => a.type === checkpointType)
+          .at(-1)?.description;
+        if (isCheckpoint(last)) {
+          lines.push(`${browser} checkpoint ${last}`);
+        }
       }
     }
     // An absent project or evidence group must not turn a partial run green.

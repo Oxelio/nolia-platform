@@ -1,9 +1,10 @@
-import { expect, type Page, type Request } from "@playwright/test";
+import { expect, type Frame, type Page, type Request } from "@playwright/test";
 
 import { check } from "#fixture/isolation";
 
 import {
   button,
+  checkpoint,
   mailLink,
   password,
   protectedAccess,
@@ -145,7 +146,15 @@ async function ownSession(page: Page) {
 // NotificationsPage defaults an unconfigured channel to enabled. Check a
 // fresh server read as well as the UI: an optimistic checkbox is not evidence.
 async function emailPreference(page: Page, enabled: boolean) {
+  checkpoint("preferences-open");
   const endpoint = new URL("/v1/notifications/preferences", page.url());
+  const signInURL = new URL("/signin", endpoint).href;
+  const observeRedirect = (frame: Frame) => {
+    if (frame === page.mainFrame() && frame.url() === signInURL) {
+      checkpoint("preferences-redirect-signin");
+    }
+  };
+  page.on("framenavigated", observeRedirect);
   const [reply] = await Promise.all([
     page.waitForResponse(
       (response) =>
@@ -153,7 +162,8 @@ async function emailPreference(page: Page, enabled: boolean) {
         response.url() === endpoint.href,
     ),
     page.goto("/notifications"),
-  ]);
+  ]).finally(() => page.off("framenavigated", observeRedirect));
+  checkpoint("preferences-data");
   expect(reply.status()).toBe(200);
   const body = await reply.json().catch(() => null);
   check(Array.isArray(body?.data));
@@ -165,6 +175,7 @@ async function emailPreference(page: Page, enabled: boolean) {
       ? enabled
       : rows.length === 1 && rows[0].enabled === enabled,
   ).toBe(true);
+  checkpoint("preferences-control");
   const email = page.getByRole("checkbox", { name: "Email", exact: true });
   await expect(email).toBeChecked({ checked: enabled });
   return email;
@@ -175,16 +186,19 @@ test(
   "keep two account session lists and preferences independent",
   { tag: "@E2E-15" },
   async ({ actor }) => {
+    checkpoint("isolation-accounts");
     const a = await actor();
     const b = await actor();
     const first = await verifiedAccount(a);
     const second = await verifiedAccount(b);
     await signIn(a, first);
     await signIn(b, second);
+    checkpoint("isolation-sessions");
     const session = await ownSession(a);
     expect(session !== (await ownSession(b))).toBe(true);
     const email = await emailPreference(a, true);
     await emailPreference(b, true);
+    checkpoint("preferences-update");
     const endpoint = new URL("/v1/notifications/preferences/email", a.url());
     const [update] = await Promise.all([
       a.waitForResponse(
@@ -197,6 +211,7 @@ test(
     await expect(email).not.toBeChecked();
     await emailPreference(a, false);
     await emailPreference(b, true);
+    checkpoint("isolation-signout");
     await b.goto("/profile");
     await signOut(b);
     await protectedAccess(a, first);

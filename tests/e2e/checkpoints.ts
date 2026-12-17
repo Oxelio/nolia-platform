@@ -1,0 +1,28 @@
+// Public, fixed phase names only. Do not retain step titles, errors or arguments.
+export const checkpointType = "nolia-e2e-checkpoint";
+const checkpoints = [
+  "isolation-accounts",
+  "isolation-sessions",
+  "preferences-open",
+  "preferences-redirect-signin",
+  "preferences-data",
+  "preferences-control",
+  "preferences-update",
+  "isolation-signout",
+  "mfa-accounts",
+  "mfa-enrollment",
+  "mfa-confirmation",
+  "mfa-activation",
+  "mfa-revocation",
+  "mfa-challenge",
+  "mfa-next-window",
+  "mfa-totp",
+  "mfa-backup",
+  "mfa-backup-reuse",
+] as const;
+
+export type Checkpoint = (typeof checkpoints)[number];
+
+export function isCheckpoint(value: unknown): value is Checkpoint {
+  return checkpoints.some((checkpoint) => checkpoint === value);
+}

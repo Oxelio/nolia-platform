@@ -10,6 +10,7 @@ import {
   test as base,
 } from "@playwright/test";
 
+import { type Checkpoint, checkpointType } from "#fixture/checkpoints";
 import { check } from "#fixture/isolation";
 import { newMailbox, waitForMail } from "#fixture/mailbox";
 
@@ -36,6 +37,10 @@ export const test = base.extend<{ actor: Actor }>({
     }
   },
 });
+
+export function checkpoint(phase: Checkpoint) {
+  test.info().annotations.push({ type: checkpointType, description: phase });
+}
 
 export const password = () => "A!b9" + randomUUID();
 export interface Account {

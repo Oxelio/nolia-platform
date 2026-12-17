@@ -4,6 +4,7 @@ import { authenticator } from "#fixture/authenticator";
 
 import {
   button,
+  checkpoint,
   protectedAccess,
   signIn,
   signOut,
@@ -14,10 +15,12 @@ import {
 
 const currentWindow = () => Math.floor(Date.now() / 30_000);
 async function enroll(page: Page, password: string) {
+  checkpoint("mfa-enrollment");
   await page
     .getByPlaceholder("Current password", { exact: true })
     .fill(password);
   await submit(page, "Set up MFA", "me/mfa/enrollment", 201);
+  checkpoint("mfa-confirmation");
   await expect(page.getByAltText("TOTP setup QR code")).toBeVisible();
   const secret = await page.getByText(/^[A-Z2-7]{32}$/u).innerText();
   const step = currentWindow();
@@ -25,6 +28,7 @@ async function enroll(page: Page, password: string) {
     .getByPlaceholder("TOTP or backup code")
     .fill(authenticator(secret, step));
   await submit(page, "Confirm enrollment", "me/mfa/enrollment/confirm", 200);
+  checkpoint("mfa-activation");
   const codes = page.getByText(/^(?:[A-F0-9]{4}-){3}[A-F0-9]{4}$/u);
   await expect(codes).toHaveCount(10);
   const backup = await codes.first().innerText();
@@ -51,23 +55,30 @@ test(
   "require a second factor and consume a backup code once",
   { tag: ["@E2E-09", "@E2E-10", "@E2E-11"] },
   async ({ actor }) => {
+    checkpoint("mfa-accounts");
     const owner = await actor();
     const other = await actor();
     const account = await verifiedAccount(owner);
     await signIn(owner, account);
     await signIn(other, account);
     const { secret, step, backup } = await enroll(owner, account.password);
+    checkpoint("mfa-revocation");
     await protectedAccess(other);
+    checkpoint("mfa-challenge");
     await signIn(owner, account, 202);
     // Never reuse the activation window, and never adjust the application clock.
+    checkpoint("mfa-next-window");
     await expect.poll(currentWindow, { timeout: 32_000 }).toBeGreaterThan(step);
+    checkpoint("mfa-totp");
     await answer(owner, authenticator(secret, currentWindow()), 204);
     await protectedAccess(owner, account);
     await expect(button(owner, "Disable MFA")).toBeVisible();
+    checkpoint("mfa-backup");
     await signOut(owner);
     await signIn(owner, account, 202);
     await answer(owner, backup, 204);
     await protectedAccess(owner, account);
+    checkpoint("mfa-backup-reuse");
     await signOut(owner);
     await signIn(owner, account, 202);
     await answer(owner, backup, 401);

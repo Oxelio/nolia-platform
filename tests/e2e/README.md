@@ -89,6 +89,13 @@ The [informational CI pilot](../../docs/development/continuous-integration.md#in
 uses the same headless runner with `CI=true`, publishes only minimized output
 and does not persist the local report. Metadata-only runs do not execute the
 pilot. A failure remains visible without changing the existing required jobs.
+On an MFA or account-isolation failure, a `checkpoint` line identifies the
+last phase entered, not the failed assertion or a passed evidence group. It
+appears once per failed or timed-out case that reached a marked phase, not
+once per group. Only fixed
+phase names are published; test errors, step arguments and user data are not.
+`preferences-redirect-signin` means the main frame navigated to the exact local
+sign-in path while waiting for the preferences response. No URL is emitted.
 
 ## Interruption and recovery
 
