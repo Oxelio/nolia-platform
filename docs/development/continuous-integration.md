@@ -206,19 +206,23 @@ sandboxed Chromium and no CI secrets. The `ubuntu-22.04` pilot runner is
 selected for sandbox compatibility without changing host protections; any
 replacement must preserve the fixture and sandbox checks.
 
-The job reports execution failures without changing `Quality checks`,
-Sonar, required status checks, metadata evidence reuse, or the release
-workflow. The workflow run can show a failed pilot while its independent
-required checks succeed. An unavailable fixture or skipped job is not a
-pass, and metadata-only events do not run the pilot. Only allowlisted
-scenario summaries, fixed failure categories, timing and candidate/run
-identity are retained; do not upload browser traces or fixture output.
+Tolerance is applied to the browser job, not its steps; its journey
+step still returns the real result and the job still shows a failure. A pilot
+failure alone does not invalidate a full workflow for metadata evidence
+reuse. The strict evidence resolver, `Quality checks`, Sonar and release
+validation are unchanged. A green workflow, an unavailable fixture or a
+skipped job is not browser pass evidence. Metadata-only events do not run
+the pilot. The pilot retains only minimized scenario summaries, fixed
+failure categories, timing and candidate/run identity, not browser traces
+or raw fixture output.
 
 Collect three independent clean runs for the same #225 candidate as
 specified by [TD-E2E-001 §6](../technical-designs/TD-E2E-001.md#6-ci-pilot-and-evidence-boundaries).
-A single successful pilot job is not sufficient. Record distinct run and
-attempt identifiers; separate Firefox/WebKit results are optional and
-must not be inferred from Chromium. See the [fixture guide](../../tests/e2e/README.md)
+Record the run, attempt and job for each fresh execution. An isolated browser
+job rerun can provide journey evidence, but it does not refresh the original
+full PR run's metadata evidence; finish with a complete original PR run
+attempt on the same candidate. Firefox/WebKit results are optional and must
+not be inferred from Chromium. See the [fixture guide](../../tests/e2e/README.md)
 for local prerequisites and evidence limits.
 
 ## SonarQube Cloud: informational job and required external check

@@ -128,17 +128,24 @@ describe("CI trust and failure boundaries", () => {
     );
   });
 
-  it("excludes Sonar from mandatory acceptance and release publication", () => {
-    expect(ci.jobs["sonar"]?.["continue-on-error"]).toBe(true);
+  it("allows errors only at the two informational jobs, never at a step", () => {
     for (const definition of [ci, shared, release]) {
-      for (const [name, job] of Object.entries(definition.jobs)) {
-        if (name !== "sonar") {
-          expect(job["continue-on-error"]).not.toBe(true);
-          expect(job.steps?.some((step) => step["continue-on-error"])).not.toBe(
-            true,
-          );
-          expect([job.needs].flat()).not.toContain("sonar");
+      const allowed = definition === ci ? ["browser-e2e", "sonar"] : [];
+      expect(
+        Object.entries(definition.jobs)
+          .filter(([, job]) => job["continue-on-error"] !== undefined)
+          .map(([name]) => name)
+          .sort(),
+      ).toEqual(allowed);
+      for (const name of allowed) {
+        expect(definition.jobs[name]?.["continue-on-error"]).toBe(true);
+      }
+      for (const job of Object.values(definition.jobs)) {
+        for (const step of job.steps ?? []) {
+          expect(step["continue-on-error"]).toBeUndefined();
         }
+        expect([job.needs].flat()).not.toContain("sonar");
+        expect([job.needs].flat()).not.toContain("browser-e2e");
       }
     }
     expect(ci.jobs["quality"]?.needs).toEqual([
@@ -226,7 +233,6 @@ describe("CI trust and failure boundaries", () => {
     expect(pilot?.if).toBe("needs.route.outputs.mode == 'full'");
     expect(pilot?.permissions).toEqual({ contents: "read" });
     expect(pilot?.secrets).toBeUndefined();
-    expect(pilot?.["continue-on-error"]).toBeUndefined();
     expect(JSON.stringify(pilot)).not.toContain("secrets.");
     expect(pilot?.steps?.[0]?.with).toEqual({
       ref: "${{ github.sha }}",
@@ -242,17 +248,18 @@ describe("CI trust and failure boundaries", () => {
     ).toBe(true);
     const journeys = pilot?.steps?.find((step) => step.id === "journeys");
     expect(journeys?.run).toContain("set -euo pipefail");
-    expect(journeys?.run).toContain("node tests/e2e/run.ts headless");
+    expect(journeys?.run).toContain(
+      'node tests/e2e/run.ts headless 2>&1 | tee -a "$GITHUB_STEP_SUMMARY"',
+    );
     expect(journeys?.env).toEqual({ CI: "true" });
-    expect(journeys?.["continue-on-error"]).toBeUndefined();
+    const outcome = pilot?.steps?.at(-1);
+    expect(outcome?.if).toBe("always()");
+    expect(outcome?.env).toEqual({
+      JOURNEYS_OUTCOME: "${{ steps.journeys.outcome }}",
+    });
     expect(
       pilot?.steps?.some((step) => step.uses?.includes("upload-artifact")),
     ).toBe(false);
-    for (const [name, job] of Object.entries(ci.jobs)) {
-      if (name !== id) {
-        expect([job.needs].flat()).not.toContain(id);
-      }
-    }
     expect(shared.jobs).not.toHaveProperty(id);
     expect(release.jobs).not.toHaveProperty(id);
   });

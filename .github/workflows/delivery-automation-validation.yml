@@ -71,6 +71,9 @@ jobs:
     # change the host sandbox policy or launch Chromium without its sandbox.
     runs-on: ubuntu-22.04
     timeout-minutes: 45
+    # Keep a failed browser job visible without invalidating the full run
+    # used by metadata-only Quality checks. Never suppress the journey step.
+    continue-on-error: true
     permissions:
       contents: read
     steps:
