@@ -45,6 +45,8 @@ jobs:
     needs: route
     if: needs.route.outputs.mode == 'full'
     uses: ./.github/workflows/repository-validation.yml
+    secrets:
+      DOCKERHUB_TOKEN: ${{ github.event_name == 'push' && github.ref == 'refs/heads/main' && secrets.DOCKERHUB_TOKEN || '' }}
     with:
       candidate_sha: ${{ github.sha }}
       comparison_base: ${{ github.event.pull_request.base.sha || github.event.before || '' }}
