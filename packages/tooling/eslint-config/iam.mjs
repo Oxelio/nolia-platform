@@ -1,3 +1,4 @@
+import { iamDomainAdvisory } from "./advisory.mjs";
 import { foreignContextImports } from "./context.mjs";
 
 const technical = [
@@ -75,4 +76,5 @@ export default [
       ]),
     },
   },
+  ...iamDomainAdvisory,
 ];
