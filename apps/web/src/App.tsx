@@ -65,7 +65,7 @@ const ConnectedApplications = lazy(() =>
 
 function App() {
   const location = useLocation();
-  const { data: user, isLoading } = useCurrentUser();
+  const { data: user, isLoading, isPending } = useCurrentUser();
   const { t } = useTranslation();
   const unread = useQuery({
     queryKey: ["notification-unread"],
@@ -161,7 +161,12 @@ function App() {
             <Route
               path="/notifications"
               element={
-                user ? <NotificationsPage /> : <Navigate to="/signin" replace />
+                !isPending &&
+                (user ? (
+                  <NotificationsPage />
+                ) : (
+                  <Navigate to="/signin" replace />
+                ))
               }
             />
             <Route path="*" element={<Navigate to="/" replace />} />
