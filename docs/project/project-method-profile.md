@@ -30,10 +30,20 @@ changes remain owned by this profile.
 
 ## 2. Canonical project bindings
 
+Resolve product direction by product:
+
+| Product            | `project.vision`                              | `project.scope`                             |
+| ------------------ | --------------------------------------------- | ------------------------------------------- |
+| Nolia Core         | [Core vision](vision.md)                      | [Core scope](scope.md)                      |
+| Nolia AI Workspace | [AI Workspace vision](ai-workspace/vision.md) | [AI Workspace scope](ai-workspace/scope.md) |
+
+Both products use the same pinned Method and shared governance, development
+and validation policies. Existing Core architecture and capability contracts
+retain their owners; they do not prescribe AI Workspace's architecture. Core
+is a product, not an assumed backend for AI Workspace.
+
 | Method binding              | Architecture Web owner                                    |
 | --------------------------- | --------------------------------------------------------- |
-| `project.vision`            | [Project vision](vision.md)                               |
-| `project.scope`             | [Project scope](scope.md)                                 |
 | `governance.documentation`  | [Documentation conventions](documentation-conventions.md) |
 | `governance.delivery`       | [Architecture Web delivery profile](delivery-pipeline.md) |
 | `architecture.principles`   | [Architecture principles](architecture-principles.md)     |
@@ -50,15 +60,20 @@ The `governance.delivery` binding also resolves Architecture Web's concrete
 operational Work tracking and AI tool-mutation policy. Separate bindings are not
 used while the delivery profile intentionally owns these subjects together.
 
-Functional behavior owners are discovered through the
-[Functional Specification catalog](../specifications/README.md). Active
-non-normative Exploration artifacts are indexed in
+Find the single owner of each behavior through the
+[Functional Specification catalog](../specifications/README.md). A product
+that uses a shared capability references its contract rather than copying it;
+the same principle applies to shared policy. If product or capability
+ownership is unresolved, refer it to the maintainer instead of defaulting to
+Core. Active non-normative Exploration artifacts are indexed in
 [Active explorations](../explorations/README.md).
 
-GitHub Issues and the Architecture Web GitHub Project are external operational
-owners only for the subjects assigned and effectively activated by
-`governance.delivery`; they do not replace repository-owned product,
-architecture, governance, or validation truth.
+GitHub Issues and the applicable product Project are external operational
+owners only for subjects assigned and effectively activated by
+`governance.delivery`. Resolve the Project and its activation status under
+[Product Work tracking](delivery-pipeline.md#product-work-tracking); neither
+a board nor its availability replaces repository-owned product, architecture,
+governance or validation truth.
 
 ## 3. Project-specific method extensions
 
