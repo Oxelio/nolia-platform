@@ -148,6 +148,11 @@ describe("Notifications route", () => {
       );
     });
 
+    // The redirect and the lazy sign-in page are two separate transitions.
+    await vi.waitUntil(() => window.location.pathname === "/signin");
+    await act(async () => {
+      await vi.dynamicImportSettled();
+    });
     await expectPage(i18n.t("auth.signInTitle"), "/signin");
     expect(
       fetchRequest.mock.calls.some(([path]) =>

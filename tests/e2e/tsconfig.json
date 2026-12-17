@@ -1,0 +1,5 @@
+{
+  "extends": "../../tsconfig.scripts.json",
+  "compilerOptions": { "lib": ["ES2024", "DOM", "DOM.Iterable"] },
+  "include": ["*.ts", "journeys/**/*.ts"]
+}

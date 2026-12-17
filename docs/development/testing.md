@@ -10,7 +10,8 @@ script tests use native Node `node:test` and do not require a transpiler.
 - Each adapter tests behavior and conversions for its technology.
 - The API tests helpers and controllers with non-trivial access or mapping.
 - IAM security tests cover policy snapshots, recovery, MFA, configuration administration, export failures, HTTP ownership, and Node cryptographic/archive adapters.
-- The web has targeted unit tests; no E2E suite is declared.
+- The web has targeted unit tests. Critical Web/API journeys also have
+  [browser end-to-end coverage](#browser-end-to-end-tests).
 
 A use case **MUST** be tested without real infrastructure through port doubles.
 An adapter **SHOULD** test technology-specific behavior and invalid data. A
@@ -35,6 +36,15 @@ disposable services for its primary PR/post-merge suite and release validation.
 The Node 24 compatibility job runs unit tests without these services. Successful
 primary/release runs therefore provide the existing database-boundary evidence;
 skipped local/compatibility runs still do not.
+
+## Browser end-to-end tests
+
+`pnpm test:e2e` runs headless Chromium against a fresh, disposable HTTPS
+fixture with synthetic accounts. The [browser fixture guide](../../tests/e2e/README.md)
+owns Linux prerequisites, local headed/UI/codegen/report commands and the
+optional compatibility matrix. Browser results do not contribute to Vitest
+coverage or LCOV. The [CI pilot](continuous-integration.md#informational-chromium-pilot)
+runs on full validation candidates without adding a required check.
 
 ## Root commands
 
