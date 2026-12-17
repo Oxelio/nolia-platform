@@ -26,7 +26,8 @@ See also the [Project Method Profile](project-method-profile.md).
 ## 2. Delivery platform and ownership
 
 Architecture Web uses GitHub as its operational delivery platform. Operational
-ownership is assigned per subject:
+ownership is assigned per subject. Resolve the product's
+[Work Project](#product-work-tracking) before using a Project-backed field:
 
 ```text
 Work identity                    -> top-level GitHub Issue
@@ -177,6 +178,55 @@ Validation evidence            -> tests / CI / reports / other evidence
 
 GitHub is canonical only for operational subjects whose assignment is explicit
 here and effectively activated according to the rule above.
+
+### Product Work tracking
+
+| Product            | Work Project                                             | Operational scope                                                                                  |
+| ------------------ | -------------------------------------------------------- | -------------------------------------------------------------------------------------------------- |
+| Nolia Core         | [Project #3](https://github.com/users/Oxelio/projects/3) | Existing Core Work tracking and Task policy are unchanged.                                         |
+| Nolia AI Workspace | [Project #5](https://github.com/users/Oxelio/projects/5) | **Conditional, not active:** manual tracking of top-level AI Workspace Work Issues only. No Tasks. |
+
+Use one owning Project per Work. Link affected products or capabilities from
+the same Issue; do not duplicate a Work or assign it two lifecycle owners.
+If ownership is ambiguous, ask the maintainer; an unactivated or unreadable
+Project is not a reason to route its Works to Core.
+
+#### Project #5 activation evidence
+
+The [accepted design](https://github.com/Oxelio/nolia-platform/issues/327#issuecomment-7818765205)
+does not activate #5. For this initial scope no automation or Issue-status
+synchronization may change lifecycle, close Issues, add Project items or
+archive them. Before activation, a qualified operator must record **one
+dated verification** in [Work #327](https://github.com/Oxelio/nolia-platform/issues/327):
+
+1. Inspect the native fields and their defaults; verify that `Status` has none.
+   Record each built-in workflow's name, enabled state, trigger, filter and
+   effect. Cover auto-add and inheritance, item addition, Issue closure and
+   reopening, PR events, status-driven closure and automatic archiving. Verify
+   Issue-status synchronization separately; a disabled sync setting alone
+   does not verify the workflows.
+2. Read back the **saved** #5 Done view and its results. Its filter must be
+   `is:issue no:parent-issue is:closed reason:completed status:Done`.
+   An ad hoc query is not proof of the saved view. This excludes abandoned
+   and duplicate Issues without rewriting their history; neither closure
+   alone nor a displayed `Done` establishes Method completion.
+3. Verify that the [existing #235](https://github.com/Oxelio/nolia-platform/issues/235)
+   belongs to #5 exactly once as a top-level Issue. Read back its identity,
+   membership, Issue state and disposition, and the four fields: `Status`,
+   `Work Type`, `Workflow Depth` and `Priority`. Compare with the pre-pilot
+   values: the Issue must remain open and unchanged. Do not duplicate it,
+   manufacture a transition or add a test Task.
+
+Record any setting that cannot be read through the integration from the native
+administrator view. If evidence is missing or conflicts, report the gap: #5
+remains non-effective and #327 cannot be completed. A documentation merge is
+not activation. The maintainer separately authorizes any settings change and
+activation against the verified scope. Once active, the Workflow Coordinator
+may record only established transitions and authorized closures under the
+[permission policy](#10-ai-operational-permission-policy). The pilot leaves
+#235 open; any later completion is a separate decision. Task tracking or
+automation requires a separately accepted and verified change; do not extend
+the pilot in the absence of a real Task.
 
 ## 3. Work and Task representation
 
@@ -499,7 +549,8 @@ Delivery selection policy:
 4. At equivalent dependency and Priority conditions, explicit manual ordering,
    age, or another implementation-defined deterministic tie-break MAY decide.
 5. Initial **implementation WIP limit**: at most **1 open top-level Work in
-   `Implementing`** unless a human explicitly accepts a temporary exception.
+   `Implementing` across Core and AI Workspace combined**, not one per Project,
+   unless a human explicitly accepts a temporary exception.
 
 The human or Workflow Coordinator uses authorized native GitHub Project and
 Issue reads to apply these criteria. An authorized maintainer-directed handoff
@@ -571,15 +622,18 @@ Status = Awaiting Approval
 
 ### Done
 
-Table filtered to:
+Core Project #3 keeps its existing table filtered to:
 
 ```text
 Status = Done
 ```
 
+The [Project #5 activation criteria](#project-5-activation-evidence) specify
+its completed-only Done filter. They do not change the Core view.
+
 ### Hierarchy
 
-Use a table for Work and Task Issues in the same Project with native
+For Core Project #3, use a table for Work and Task Issues with native
 `Show hierarchy` enabled. Keep both open and closed Tasks visible and omit
 Work-only filters that would hide children. Expose the title, parent
 relationship, native Issue state, assignees, Sub-issues progress and linked PRs
@@ -784,7 +838,9 @@ explicit and SHOULD trigger focused context re-resolution.
 ## 11. GitHub automation constraints
 
 Automation MAY reduce mechanical coordination, but it MUST preserve semantic
-gates.
+gates. The manual-only [Project #5 scope](#product-work-tracking) does not
+permit the membership or lifecycle automations discussed here. The Task
+reconciliation below applies to Core Project #3, not to #5.
 
 Safe candidates include:
 
