@@ -57,6 +57,7 @@ export async function submit(
   action: string,
   operation: string,
   status: number,
+  onUnexpectedStatus?: (actual: number) => void,
 ) {
   const match = (reply: Response) =>
     reply.url() === new URL("/v1/iam/" + operation, page.url()).href &&
@@ -65,7 +66,11 @@ export async function submit(
     page.waitForResponse(match),
     button(page, action).click(),
   ]);
-  expect(response.status()).toBe(status);
+  const actual = response.status();
+  if (actual !== status) {
+    onUnexpectedStatus?.(actual);
+  }
+  expect(actual).toBe(status);
   return response;
 }
 

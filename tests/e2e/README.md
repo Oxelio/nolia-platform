@@ -96,6 +96,10 @@ once per group. Only fixed
 phase names are published; test errors, step arguments and user data are not.
 `preferences-redirect-signin` means the main frame navigated to the exact local
 sign-in path while waiting for the preferences response. No URL is emitted.
+For the first MFA backup-code attempt, separate checkpoints identify sign-out,
+challenge, form input, verification, profile navigation and the session read.
+An unexpected verification response reports only its fixed category (denied,
+limited, server error or unexpected), never its body or request data.
 
 ## Interruption and recovery
 

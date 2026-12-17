@@ -18,6 +18,15 @@ const checkpoints = [
   "mfa-next-window",
   "mfa-totp",
   "mfa-backup",
+  "mfa-backup-challenge",
+  "mfa-backup-fill",
+  "mfa-backup-submit",
+  "mfa-backup-http-denied",
+  "mfa-backup-http-limited",
+  "mfa-backup-http-error",
+  "mfa-backup-http-unexpected",
+  "mfa-backup-profile",
+  "mfa-backup-session",
   "mfa-backup-reuse",
 ] as const;
 

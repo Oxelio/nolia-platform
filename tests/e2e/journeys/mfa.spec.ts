@@ -42,10 +42,42 @@ async function enroll(page: Page, password: string) {
   return { secret, step, backup };
 }
 
-async function answer(page: Page, value: string, status: 204 | 401) {
+function checkpointBackupResponse(status: number) {
+  if (status === 401 || status === 403) {
+    checkpoint("mfa-backup-http-denied");
+  } else if (status === 429) {
+    checkpoint("mfa-backup-http-limited");
+  } else if (status >= 500) {
+    checkpoint("mfa-backup-http-error");
+  } else {
+    checkpoint("mfa-backup-http-unexpected");
+  }
+}
+
+async function answer(
+  page: Page,
+  value: string,
+  trial: "totp" | "backup" | "replay",
+) {
+  const status = trial === "replay" ? 401 : 204;
+  if (trial === "backup") {
+    checkpoint("mfa-backup-fill");
+  }
   await page.getByLabel("Authenticator app or backup code").fill(value);
-  await submit(page, "Verify second factor", "mfa/challenge/verify", status);
+  if (trial === "backup") {
+    checkpoint("mfa-backup-submit");
+  }
+  await submit(
+    page,
+    "Verify second factor",
+    "mfa/challenge/verify",
+    status,
+    trial === "backup" ? checkpointBackupResponse : undefined,
+  );
   if (status === 204) {
+    if (trial === "backup") {
+      checkpoint("mfa-backup-profile");
+    }
     await page.waitForURL("**/profile");
   }
 }
@@ -70,18 +102,20 @@ test(
     checkpoint("mfa-next-window");
     await expect.poll(currentWindow, { timeout: 32_000 }).toBeGreaterThan(step);
     checkpoint("mfa-totp");
-    await answer(owner, authenticator(secret, currentWindow()), 204);
+    await answer(owner, authenticator(secret, currentWindow()), "totp");
     await protectedAccess(owner, account);
     await expect(button(owner, "Disable MFA")).toBeVisible();
     checkpoint("mfa-backup");
     await signOut(owner);
+    checkpoint("mfa-backup-challenge");
     await signIn(owner, account, 202);
-    await answer(owner, backup, 204);
+    await answer(owner, backup, "backup");
+    checkpoint("mfa-backup-session");
     await protectedAccess(owner, account);
     checkpoint("mfa-backup-reuse");
     await signOut(owner);
     await signIn(owner, account, 202);
-    await answer(owner, backup, 401);
+    await answer(owner, backup, "replay");
     await expect(owner.getByRole("alert")).toHaveText(
       "Unable to verify the second factor. Check your code or sign in again.",
     );

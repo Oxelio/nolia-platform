@@ -81,6 +81,9 @@ for (const scenario of [
     if (${scenario === "fail" || scenario === "pass"}) {
       info.annotations.push({type:"nolia-e2e-checkpoint",description:"preferences-open"});
     }
+    if (${scenario === "fail"}) {
+      info.annotations.push({type:"nolia-e2e-checkpoint",description:"mfa-backup-http-error"});
+    }
     if (${scenario === "timeout-checkpoint"}) {
       info.annotations.push({type:"nolia-e2e-checkpoint",description:"mfa-enrollment"});
       info.setTimeout(300);
@@ -145,8 +148,9 @@ for (const scenario of [
       assert.equal(
         result.stdout
           .split("\n")
-          .filter((line) => line === "chromium checkpoint preferences-open")
-          .length,
+          .filter(
+            (line) => line === "chromium checkpoint mfa-backup-http-error",
+          ).length,
         1,
       );
     } else {
