@@ -32,6 +32,7 @@ validation evidence are reviewed together.
 | ------------------------------------------------------------------- | -------------- | ------------------------------------------------------------ |
 | [SF-ACCOUNT-DATA-001](SF-ACCOUNT-DATA-001.md)                       | Approved       | Account data export and deletion                             |
 | [SF-ACCOUNT-RECOVERY-001](SF-ACCOUNT-RECOVERY-001.md)               | Approved       | Account recovery and password reset                          |
+| [SF-AI-ROUTING-001](SF-AI-ROUTING-001.md) | Approved | Recommendation of a predefined agent profile |
 | [SF-ADMIN-USERS-001](SF-ADMIN-USERS-001.md)                         | Implementation | Search and pagination for user administration                |
 | [SF-DELEGATED-AUTHORIZATION-001](SF-DELEGATED-AUTHORIZATION-001.md) | Approved       | Third-party application authorization                        |
 | [SF-EMAIL-VERIFICATION-001](SF-EMAIL-VERIFICATION-001.md)           | Approved       | Explicit user confirmation for email verification            |
