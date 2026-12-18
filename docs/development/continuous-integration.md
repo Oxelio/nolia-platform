@@ -319,3 +319,5 @@ check publication must still be diagnosed when unavailable. Changes to
 protections, secrets, merge settings or analysis paths require their own applicable
 authorization. Activation of these checks does not approve other governance
 decisions or establish Work State.
+
+The [advisory architecture report](../../scripts/spikes/architecture-report/README.md) is opt-in. The validation and release workflows do not install it or consume its findings as required evidence.
