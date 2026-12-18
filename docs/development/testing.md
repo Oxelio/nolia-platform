@@ -107,6 +107,12 @@ eligibility unverified. The tenth failed or abandoned provider attempt reaches
 `dead_letter`. Finalization does not increment either counter. See the
 [delivery eligibility design](../architecture/delivery-eligibility-after-account-erasure.md).
 
+## Public HTTP contract pilot
+
+The [opt-in producer/consumer pilot](../../tests/public-contract/README.md) compares
+selected serialized HTTP responses with real Web readers across two pinned revisions.
+It does not replace browser journeys, workspace checks, coverage or a CI gate.
+
 ## Proportional verification
 
 The Developer runs the smallest set of local checks that makes the candidate
