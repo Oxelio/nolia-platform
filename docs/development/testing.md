@@ -369,3 +369,7 @@ missing-secret refusal, native operation, synthetic private configuration,
 issuer/MCP enrollment, collision refusal and restart. It creates a new database for
 snapshot recovery and retains its uniquely named stopped project/storage and
 protected evidence for inspection. It never starts a private connector.
+
+## On-demand architecture evidence
+
+The [advisory architecture report](../../scripts/spikes/architecture-report/README.md) compares product source and built library imports and checks literal package exports. Run it from a clean candidate after the ordinary library build. Its frozen install, analyzer-backed witnesses and full graph scan stay opt-in. The existing native tooling coverage command checks the report’s offline contracts against small fixtures without installing or starting the analyzer. These unit tests are not evidence of a repository graph scan.
