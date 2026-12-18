@@ -18,3 +18,9 @@ export default [
     },
   },
 ];
+
+export {
+  adapterAdvisory,
+  foundationAdvisory,
+  webAdvisory,
+} from "./advisory.mjs";

@@ -1,3 +1,4 @@
+import { adapterExpressionAdvisory } from "./advisory.mjs";
 export default [
   {
     files: ["src/**/*.ts"],
@@ -21,4 +22,5 @@ export default [
       ],
     },
   },
+  ...adapterExpressionAdvisory,
 ];
