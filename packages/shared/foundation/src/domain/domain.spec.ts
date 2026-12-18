@@ -24,12 +24,15 @@ class TestAggregateRoot extends AggregateRoot<{ identifier: Identifier }> {
     return new TestAggregateRoot({ identifier });
   }
 
-  change(): void {
+  change(
+    details?: Pick<DomainEvent, "eventId" | "occurredAt" | "payload">,
+  ): void {
     this.recordDomainEvent(
       new DomainEvent({
         type: "test.changed",
         aggregateId: this.identifier.value,
         payload: {},
+        ...details,
       }),
     );
   }
@@ -80,5 +83,28 @@ describe("foundation domain primitives", () => {
     expect(root.pendingDomainEvents).toHaveLength(1);
     expect(root.pullDomainEvents()).toHaveLength(1);
     expect(root.pendingDomainEvents).toHaveLength(0);
+  });
+
+  it("releases both events with the same tag on the first pull", () => {
+    const root = TestAggregateRoot.create(new TestIdentifier("aggregate-1"));
+    const occurredAt = new Date("2020-01-01T00:00:00.000Z");
+
+    for (const eventId of ["evt-b", "evt-a"]) {
+      root.change({ eventId, occurredAt, payload: { tag: "shared" } });
+    }
+
+    const eventPairs = (events: readonly DomainEvent[]) =>
+      events
+        .map(({ eventId, payload }) => ({ eventId, tag: payload["tag"] }))
+        .sort((left, right) => left.eventId.localeCompare(right.eventId));
+    const expected = [
+      { eventId: "evt-a", tag: "shared" },
+      { eventId: "evt-b", tag: "shared" },
+    ];
+
+    expect(eventPairs(root.pendingDomainEvents)).toEqual(expected);
+    expect(eventPairs(root.pullDomainEvents())).toEqual(expected);
+    expect(root.pendingDomainEvents).toEqual([]);
+    expect(root.pullDomainEvents()).toEqual([]);
   });
 });
