@@ -359,6 +359,12 @@ function scanExample(t, sources) {
   };
 }
 
+const cycle = (prefix, ext, a, b, kind) => ({
+  path: [a, b, a].map((name) => prefix + name + ext),
+  kinds: [kind, kind],
+  classification: kind,
+});
+
 test("a used default binding and named type preserve a value cycle; whole type imports erase", (t) => {
   const mixed = (peer) =>
     `import peer, { type Marker as Other } from "./${peer}.js";
@@ -375,11 +381,6 @@ test("a used default binding and named type preserve a value cycle; whole type i
     "first.ts": erased("second"),
     "second.ts": erased("first"),
   });
-  const cycle = (prefix, ext, a, b, kind) => ({
-    path: [a, b, a].map((name) => prefix + name + ext),
-    kinds: [kind, kind],
-    classification: kind,
-  });
   assert.deepEqual(
     source.cycles.toSorted((a, b) => compareText(a.path[0], b.path[0])),
     [
@@ -391,6 +392,36 @@ test("a used default binding and named type preserve a value cycle; whole type i
     cycle(dist, ".js", "left", "right", "value"),
   ]);
 });
+
+for (const form of ["import", "export"]) {
+  test(`verbatim ${form} preserves evaluation for inline named types but erases whole type clauses`, (t) => {
+    const peer = (name, erased) => {
+      const clause = erased
+        ? "type { Marker as Peer }"
+        : "{ type Marker as Peer }";
+      const field = form === "import" ? "next?: Peer" : "value: number";
+      return `${form} ${clause} from "./${name}.js";
+        export interface Marker { ${field} }`;
+    };
+    const { src, dist, source, emitted } = scanExample(t, {
+      "left.ts": peer("right", false),
+      "right.ts": peer("left", false),
+      "first.ts": peer("second", true),
+      "second.ts": peer("first", true),
+    });
+    assert.equal(emitted.matchedLiterals, 2);
+    assert.deepEqual(emitted.cycles, [
+      cycle(dist, ".js", "left", "right", "value"),
+    ]);
+    assert.deepEqual(
+      source.cycles.toSorted((a, b) => compareText(a.path[0], b.path[0])),
+      [
+        cycle(src, ".ts", "first", "second", "type-only"),
+        cycle(src, ".ts", "left", "right", "value"),
+      ],
+    );
+  });
+}
 
 test("source and actual NodeNext output report computed imports in both module formats", (t) => {
   const { src, dist, built, source, emitted } = scanExample(t, {

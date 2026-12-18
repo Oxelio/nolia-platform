@@ -141,6 +141,10 @@ test("parallel syntax observations only erase an edge when all uses are type-onl
         dependencyTypes: ["type-only"],
         preCompilationOnly: false,
       }),
+      edge(core, "#inline", {
+        dependencyTypes: ["type-only"],
+        preCompilationOnly: true,
+      }),
       edge("fs"),
     ],
     [core]: [],
@@ -151,11 +155,14 @@ test("parallel syntax observations only erase an edge when all uses are type-onl
     ref("#both", true),
     ref("#both", false),
     ref("#retained", false),
+    ref("#inline", true),
+    { ...ref("#inline", false), retainsEvaluation: true },
+    ref("#inline", true),
     ref("node:fs", false),
     computed,
     absent,
   ]);
-  assert.equal(result.matchedLiterals, 6);
+  assert.equal(result.matchedLiterals, 9);
   assert.deepEqual(result.unrepresented, [absent]);
   assert.deepEqual(result.unsupported, [computed]);
   assert.deepEqual(
@@ -166,6 +173,7 @@ test("parallel syntax observations only erase an edge when all uses are type-onl
       ["#pre", "declaration-or-precompilation"],
       ["#tag", "type-only"],
       ["#retained", "value"],
+      ["#inline", "value"],
     ],
   );
 });

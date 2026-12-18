@@ -18,6 +18,10 @@ interface GraphModule {
 }
 type EdgeKind = "type-only" | "value" | "declaration-or-precompilation";
 type CycleKind = EdgeKind | "mixed-or-unknown";
+interface SyntaxEvidence {
+  erased: boolean;
+  retainsEvaluation: boolean;
+}
 interface LocalEdge {
   from: string;
   specifier: string;
@@ -59,18 +63,23 @@ const declaration = (path: string) => /\.d\.[cm]?ts$/.test(path);
 function kind(
   from: string,
   edge: GraphDependency,
-  erased: boolean | undefined,
+  syntax: SyntaxEvidence | undefined,
 ): EdgeKind {
   const typeOnly =
-    erased || edge.typeOnly || edge.dependencyTypes.includes("type-only");
-  // A named type may tag the whole import even when a value survives compilation.
-  if (typeOnly && edge.preCompilationOnly !== false) {
+    syntax?.erased ||
+    edge.typeOnly ||
+    edge.dependencyTypes.includes("type-only");
+  // An analyzer tag can describe only the bindings, not the retained
+  // module evaluation (including an empty clause under verbatimModuleSyntax).
+  const retained =
+    syntax?.retainsEvaluation || edge.preCompilationOnly === false;
+  if (typeOnly && !retained) {
     return "type-only";
   }
   if (
     declaration(from) ||
     declaration(edge.resolved) ||
-    edge.preCompilationOnly
+    (edge.preCompilationOnly && !retained)
   ) {
     return "declaration-or-precompilation";
   }
@@ -276,22 +285,28 @@ function indexInputs(
   return bySource;
 }
 
-function erasedSpecifiers(references: readonly SyntaxReference[]) {
-  const erased = new Map<string, boolean>();
+function syntaxBySpecifier(references: readonly SyntaxReference[]) {
+  const syntax = new Map<string, SyntaxEvidence>();
   for (const ref of references) {
     if (ref.unsupported !== undefined) {
       continue;
     }
     const key = ref.file + "\0" + ref.specifier;
-    erased.set(key, (erased.get(key) ?? true) && ref.erased);
+    const previous = syntax.get(key);
+    syntax.set(key, {
+      erased: (previous?.erased ?? true) && ref.erased,
+      retainsEvaluation:
+        (previous?.retainsEvaluation ?? false) ||
+        ref.retainsEvaluation === true,
+    });
   }
-  return erased;
+  return syntax;
 }
 
 function moduleEdges(
   source: string,
   dependencies: readonly GraphDependency[],
-  erased: Map<string, boolean>,
+  syntax: ReadonlyMap<string, SyntaxEvidence>,
   missing: MissingEdge[],
   direct: DirectEdge[],
 ) {
@@ -301,7 +316,7 @@ function moduleEdges(
       from: source,
       specifier: edge.module,
       to: edge.resolved,
-      kind: kind(source, edge, erased.get(source + "\0" + edge.module)),
+      kind: kind(source, edge, syntax.get(source + "\0" + edge.module)),
     };
     if (edge.couldNotResolve) {
       missing.push({ ...item, fromTest: isTest(source) });
@@ -321,7 +336,7 @@ function moduleEdges(
 
 function collectEdges(
   modules: readonly GraphModule[],
-  erased: Map<string, boolean>,
+  syntax: ReadonlyMap<string, SyntaxEvidence>,
 ) {
   const missing: MissingEdge[] = [],
     direct: DirectEdge[] = [],
@@ -332,7 +347,7 @@ function collectEdges(
     if (owner(source)) {
       adjacent.set(
         source,
-        moduleEdges(source, dependencies, erased, missing, direct),
+        moduleEdges(source, dependencies, syntax, missing, direct),
       );
     }
   }
@@ -376,7 +391,7 @@ export function summarize(
   const bySource = indexInputs(modules, expected);
   const { edges, missing, direct, adjacent } = collectEdges(
     modules,
-    erasedSpecifiers(references),
+    syntaxBySpecifier(references),
   );
   const { matchedLiterals, unsupported, unrepresented } = compareReferences(
     references,

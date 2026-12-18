@@ -241,6 +241,32 @@ test("actual TypeScript syntax records literal, erased and computed references w
   );
 });
 
+test("only top-level executable forms retain evaluation after named type bindings are removed", (t) => {
+  const { root, write } = fixture(t);
+  const ts: typeof import("typescript") = rootRequire("typescript");
+  write(
+    "entry.ts",
+    [
+      'import { type Name } from "./inline-import.js";',
+      'export { type Name } from "./inline-export.js";',
+      'import type { Name } from "./erased-import.js";',
+      'export type { Name } from "./erased-export.js";',
+      'export { Name, type Shape } from "./mixed.js";',
+      'declare module "ambient" { export { type Name } from "types"; }',
+    ].join("\n"),
+  );
+  write("entry.d.ts", 'export { type Name } from "./declaration.js";');
+  const actual = references(ts, root, ["entry.ts", "entry.d.ts"]);
+  assert.deepEqual(
+    actual.filter((ref) => ref.retainsEvaluation).map((ref) => ref.specifier),
+    ["./inline-import.js", "./inline-export.js"],
+  );
+  assert.deepEqual(
+    actual.filter((ref) => ref.erased).map((ref) => ref.specifier),
+    ["./erased-import.js", "./erased-export.js"],
+  );
+});
+
 test("source resolution can see declarations; emitted roots exclude them and neither view follows node_modules", () => {
   const { options: source }: ResolutionConfig = require("./source.cjs"),
     { options: emitted }: ResolutionConfig = require("./emitted.cjs");
