@@ -2,7 +2,7 @@
 
 > **Artifact status:** Approved
 >
-> **Content status:** Approved
+> **Content status:** Canonical
 >
 > **Document type:** Functional Specification
 >
@@ -40,17 +40,17 @@ No prompt rewriting, dispatch, automatic Analyst → Project Manager sequence, a
 
 1. **Eligibility before ranking.** Identify hard needs: required capability and harness support, effective account/local availability, access to the actual resource, authority for the intended operation, and whether the execution destination may receive the material. These are separate checks. Documentation or an enabled catalogue entry does not prove access; access does not confer authority.
 2. Exclude a known unsupported, denied or unavailable profile. Missing, stale, conflicting or wrong-scope evidence for a hard need is **unknown**, never verified. A good fit cannot override either result.
-3. Rank only eligible profiles by fit to the requested activity and relevant preferences. Explain which preference counted. A verified profile may miss a *preference*, never a *requirement*. If preferences compete, follow the requester’s stated priority. If no priority is stated, ask one focused question only when the answer would change the recommendation. Catalogue order, a shared model label or surplus capabilities do not prove one profile is better. Disclose genuine ties; do not manufacture a winner or invent weights. See the [maintainer’s preference decision](https://github.com/Oxelio/nolia-platform/issues/234#issuecomment-7842257282).
+3. Rank only eligible profiles by fit to the requested activity and relevant preferences. Explain which preference counted. A verified profile may miss a _preference_, never a _requirement_. If preferences compete, follow the requester’s stated priority. If no priority is stated, ask one focused question only when the answer would change the recommendation. Catalogue order, a shared model label or surplus capabilities do not prove one profile is better. Disclose genuine ties; do not manufacture a winner or invent weights. See the [maintainer’s preference decision](https://github.com/Oxelio/nolia-platform/issues/234#issuecomment-7842257282).
 
 ## 6. States and significant transitions
 
-| Result | What the user can do next |
-|---|---|
-| **Clarify the request** | The input is blank or the intended action is materially ambiguous. Ask one focused question whose answer can change the result, then reassess. |
-| **Recommended** | Current evidence supports every hard requirement. Show the best-supported choice or the genuinely equal choices; the user may select one and transfer manually. |
-| **Needs confirmation** | No profile is verified, but a plausible candidate has an actionable unknown. Name the exact fact and who can check it. Reassess on a new answer; do not offer a handoff yet. |
-| **No match** | No eligible profile can be recommended. Say whether a capability is absent, a destination is forbidden or a profile is known unavailable. If evidence cannot be verified and there is no actionable check, say “no verified match,” not “incompatible.” |
-| **Assessment unavailable** | The app cannot reliably assess the request. An analyzer outage does not mean there are no suitable agents. Offer the private path where usable; do not disguise an error as a selection result. |
+| Result                     | What the user can do next                                                                                                                                                                                                                               |
+| -------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| **Clarify the request**    | The input is blank, the intended action is materially ambiguous, or the choice between competing preferences without a stated priority would change the recommendation. Ask one focused question whose answer can change the result, then reassess.     |
+| **Recommended**            | Current evidence supports every hard requirement. Show the best-supported choice or the genuinely equal choices; the user may select one and transfer manually.                                                                                         |
+| **Needs confirmation**     | No profile is verified, but a plausible candidate has an actionable unknown. Name the exact fact and who can check it. Reassess on a new answer; do not offer a handoff yet.                                                                            |
+| **No match**               | No eligible profile can be recommended. Say whether a capability is absent, a destination is forbidden or a profile is known unavailable. If evidence cannot be verified and there is no actionable check, say “no verified match,” not “incompatible.” |
+| **Assessment unavailable** | The app cannot reliably assess the request. An analyzer outage does not mean there are no suitable agents. Offer the private path where usable; do not disguise an error as a selection result.                                                         |
 
 ## 7. Functional dependencies and interactions
 
