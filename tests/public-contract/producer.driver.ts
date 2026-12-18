@@ -5,15 +5,19 @@ import { SESSION_COOKIE_NAME } from "@architecture/iam-session-redis";
 import { it } from "vitest";
 
 import type {
+  Capture,
   RequestPacket as Packet,
   Seed,
 } from "./nolia-public-contract-wire.mjs";
 import {
   check,
+  expectedStatus,
+  preferenceFor,
   raw,
   serveDriver,
   shape,
   wireBody,
+  Witness,
 } from "./nolia-public-contract-wire.mjs";
 import { buildServer } from "./server.js";
 interface Job {
@@ -23,7 +27,11 @@ interface Job {
 }
 const ok = <T>(value: T) => ({ success: true, value });
 
-async function capture(request: Packet, fixture: Seed, fault: boolean) {
+async function capture(
+  request: Packet,
+  fixture: Seed,
+  fault: boolean,
+): Promise<Capture> {
   const { op } = request;
   const protectedOp = op === "get" || op === "put";
   if (op === "get") {
@@ -48,6 +56,13 @@ async function capture(request: Packet, fixture: Seed, fault: boolean) {
     sessions = 0,
     enabled = op === "put",
     disposed = false;
+  let portIssue: Witness | undefined;
+  function expectPort(condition: boolean, field: string) {
+    if (!condition) {
+      portIssue = new Witness(field);
+      throw portIssue;
+    }
+  }
   const capabilities = {
     iam: {
       accounts: {
@@ -56,7 +71,7 @@ async function capture(request: Packet, fixture: Seed, fault: boolean) {
             calls++;
             const login = command["login"] as
               { kind?: string; value?: string } | undefined;
-            check(
+            expectPort(
               !protectedOp &&
                 login?.kind === "email" &&
                 login.value === fixture.email &&
@@ -74,7 +89,10 @@ async function capture(request: Packet, fixture: Seed, fault: boolean) {
         resolveSession: {
           execute: async ({ sessionId }: { sessionId: string }) => {
             sessions++;
-            check(protectedOp && sessionId === localSession, "port.session");
+            expectPort(
+              protectedOp && sessionId === localSession,
+              "port.session",
+            );
             return ok({ userId: actor, role: "user", sessionId });
           },
         },
@@ -87,17 +105,21 @@ async function capture(request: Packet, fixture: Seed, fault: boolean) {
       getPreferences: {
         execute: async (command: unknown) => {
           calls++;
-          check(
+          expectPort(
             op === "get" && isDeepStrictEqual(command, { actorUserId: actor }),
             "port.preferences-get",
           );
-          return ok([{ channel: fixture.channel, enabled }]);
+          return ok([
+            { channel: "slack", enabled: false },
+            { channel: fixture.channel, enabled },
+            { channel: "sms", enabled: true },
+          ]);
         },
       },
       updatePreference: {
         execute: async (command: unknown) => {
           calls++;
-          check(
+          expectPort(
             op === "put" &&
               enabled &&
               isDeepStrictEqual(command, {
@@ -135,17 +157,14 @@ async function capture(request: Packet, fixture: Seed, fault: boolean) {
         : {}),
     });
     const status = reply.statusCode;
-    check(
-      status ===
-        (
-          { signup: 201, disabled: 403, get: 200, put: 204 } as Record<
-            string,
-            number
-          >
-        )[op],
-      "producer.status",
-      status,
-    );
+    if (portIssue) {
+      throw portIssue;
+    } // Fastify may turn a failed fixture assertion into HTTP 500.
+    if (status !== expectedStatus[op] && status >= 400 && status < 500) {
+      // Report a real refusal, not an accepted capture. No refusal body is replayed.
+      return { kind: "rejected", request, status };
+    }
+    check(status === expectedStatus[op], "producer.status", status);
     check(calls === 1 && sessions === Number(protectedOp), "port.calls");
     const contentType = reply.headers["content-type"];
     check(
@@ -173,9 +192,7 @@ async function capture(request: Packet, fixture: Seed, fault: boolean) {
         );
       }
       if (op === "get") {
-        const flag = envelope.data?.find(
-          (row: { channel: string }) => row.channel === fixture.channel,
-        )?.enabled;
+        const flag = preferenceFor(envelope.data, fixture.channel)["enabled"];
         check(
           flag === (fault ? "false" : false),
           "producer.enabled",
@@ -183,7 +200,11 @@ async function capture(request: Packet, fixture: Seed, fault: boolean) {
         );
       }
     }
-    return { request, wire: { status, media, body: wireBody(bytes) } };
+    return {
+      kind: "captured",
+      request,
+      wire: { status, media, body: wireBody(bytes) },
+    };
   } finally {
     await app.close();
     check(disposed, "cleanup.fastify");

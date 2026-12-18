@@ -1,17 +1,26 @@
 // Synthetic exchange only. Never print or persist a packet or a thrown application error.
-import { isDeepStrictEqual } from "node:util";
 import { createReadStream, writeFileSync } from "node:fs";
+import { isDeepStrictEqual } from "node:util";
 
-export const operations = ["signup", "get", "put", "disabled"];
+export const expectedStatus = {
+  signup: 201,
+  get: 200,
+  put: 204,
+  disabled: 403,
+};
+export const operations = Object.keys(expectedStatus);
 export const controls = [
-  ["signup", "original", "pass"],
-  ["get", "original", "pass"],
-  ["put", "original", "pass"],
-  ["disabled", "original", "pass"],
-  ["signup", "add-field", "pass"],
-  ["signup", "rename-field", "signup.userId"],
-  ["get", "string-flag", "preferences.enabled"],
-  ["get", "empty-get", "preferences.list"],
+  ["signup", "original", "pass", "match"],
+  ["get", "original", "pass", "match"],
+  ["put", "original", "pass", "match"],
+  ["disabled", "original", "pass", "match"],
+  ["signup", "add-field", "pass", "match"],
+  ["signup", "rename-field", "signup.userId", "undefined"],
+  ["get", "shuffled", "pass", "match"],
+  ["get", "string-flag", "preferences.enabled", "string"],
+  ["get", "empty-get", "preferences.list", "null"],
+  ["get", "missing-target", "preferences.channel-count", "missing"],
+  ["get", "duplicate-target", "preferences.channel-count", "duplicate"],
 ];
 
 export class Witness extends Error {
@@ -28,6 +37,37 @@ export function shape(value) {
   if (value === null) return "null";
   if (Array.isArray(value)) return "array";
   return typeof value;
+}
+const observations = new Set([
+  "unknown",
+  "undefined",
+  "null",
+  "array",
+  "object",
+  "boolean",
+  "number",
+  "string",
+  "mismatch",
+  "match",
+  "missing",
+  "duplicate",
+]);
+export function safeObserved(value) {
+  return observations.has(value) ||
+    (Number.isInteger(value) && value >= 100 && value <= 599)
+    ? value
+    : "unknown";
+}
+const replayFields = new Set(
+  (
+    "pass preferences.channel-count preferences.enabled preferences.list preferences.put-result preferences.put-parse " +
+    "signup.userId signup.error-code signup.feedback form.field form.submit form.service-calls " +
+    "request.target request.credentials request.match request.discovery request.count request.consumption " +
+    "wire.204-bytes service.rejected control.unknown control.fixture-channel"
+  ).split(" "),
+);
+export function safeReplayField(field) {
+  return replayFields.has(field) ? field : "driver.execution";
 }
 export function wireBody(bytes) {
   return Buffer.from(bytes).toString("base64");
@@ -54,7 +94,42 @@ export function matches(left, right) {
     isDeepStrictEqual(comparable(left), comparable(right))
   );
 }
-export function changed(wire, change) {
+export function preferenceFor(rows, channel) {
+  check(Array.isArray(rows), "preferences.list", shape(rows));
+  const targets = rows.filter(
+    (row) => row !== null && typeof row === "object" && row.channel === channel,
+  );
+  check(
+    targets.length === 1,
+    "preferences.channel-count",
+    targets.length ? "duplicate" : "missing",
+  );
+  return targets[0];
+}
+function mutatePreferences(rows, change, channel) {
+  check(
+    typeof channel === "string" && channel.length > 0,
+    "control.fixture-channel",
+  );
+  const target = preferenceFor(rows, channel);
+  switch (change) {
+    case "shuffled":
+      rows.reverse();
+      break;
+    case "string-flag":
+      target.enabled = "false";
+      break;
+    case "missing-target":
+      rows.splice(rows.indexOf(target), 1);
+      break;
+    case "duplicate-target":
+      rows.push({ ...target });
+      break;
+    default:
+      throw new Witness("control.unknown");
+  }
+}
+export function changed(wire, change, channel) {
   // Ordinary replay never parses or reserializes the producer's response.
   if (change === "original") return wire;
   if (change === "empty-get") return { status: 204, media: null, body: "" };
@@ -67,11 +142,8 @@ export function changed(wire, change) {
       doc.data.replacement = doc.data.userId;
       delete doc.data.userId;
       break;
-    case "string-flag":
-      doc.data.find((item) => item.enabled === false).enabled = "false";
-      break;
     default:
-      throw new Witness("control.unknown");
+      mutatePreferences(doc.data, change, channel);
   }
   return { ...wire, body: wireBody(JSON.stringify(doc)) };
 }
@@ -97,7 +169,8 @@ export async function serveDriver(execute) {
     response = {
       ok: false,
       field: error instanceof Witness ? error.field : "driver.execution",
-      observed: error instanceof Witness ? error.observed : "unknown",
+      observed:
+        error instanceof Witness ? safeObserved(error.observed) : "unknown",
     };
   }
   const bytes = Buffer.from(JSON.stringify(response));

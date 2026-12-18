@@ -20,6 +20,7 @@ import {
   controls,
   matches,
   operations,
+  preferenceFor,
   raw,
   serveDriver,
   shape,
@@ -157,7 +158,7 @@ async function once(job: Job, op: Op, change: string) {
       );
       const [candidate] = candidates;
       check(candidates.length === 1 && candidate, "request.match");
-      const wire = changed(candidate.wire, change);
+      const wire = changed(candidate.wire, change, job.fixture.channel);
       const bytes = raw(wire.body);
       if (wire.status === 204) {
         check(bytes.length === 0, "wire.204-bytes");
@@ -227,10 +228,7 @@ async function once(job: Job, op: Op, change: string) {
         );
       }
       if (op === "get") {
-        check(Array.isArray(result), "preferences.list", shape(result));
-        const flag = (result as { channel: string; enabled: unknown }[]).find(
-          (row) => row.channel === job.fixture.channel,
-        )?.enabled;
+        const flag = preferenceFor(result, job.fixture.channel)["enabled"];
         check(flag === false, "preferences.enabled", shape(flag));
       }
     }
@@ -250,14 +248,16 @@ it("discovers or consumes real Web calls", async () => {
       return requests;
     }
     const cases = job.fault
-      ? [["get", "original", "preferences.enabled"]]
-      : controls;
+      ? ([["get", "original", "preferences.enabled"]] as const)
+      : controls.filter(([op]) =>
+          job.captures?.some((entry) => entry.request.op === op),
+        );
     const rows = [];
     for (const [op, control] of cases) {
       let witness = "pass";
       let observed: string | number = "match";
       try {
-        await once(job, op as Op, control);
+        await once(job, op, control);
       } catch (error) {
         if (!(error instanceof Witness)) {
           throw error;

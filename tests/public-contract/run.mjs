@@ -2,7 +2,7 @@ import { mkdtempSync, rmSync, existsSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { createHash, randomUUID } from "node:crypto";
-import { check, Witness } from "./wire.mjs";
+import { check, safeObserved, Witness } from "./wire.mjs";
 import {
   focus,
   frozen,
@@ -22,28 +22,10 @@ const fields = new Set(
     "cleanup.fastify cleanup.ipc cleanup.checkouts cleanup.process-group cleanup.fault ipc.size ipc.packet port.signup port.session port.preferences-get port.preferences-put port.calls " +
     "producer.status producer.media producer.empty-put producer.userId producer.enabled producer.error-code form.field form.submit form.service-calls " +
     "request.target request.media request.payload request.credentials request.match request.discovery request.count request.consumption wire.204-bytes service.rejected " +
-    "signup.userId signup.error-code signup.feedback preferences.enabled preferences.list preferences.put-result preferences.put-parse " +
-    "control.count control.observation control.undetected control.unknown capture.count comparison.anchor comparison.observed comparison.triage"
+    "signup.userId signup.error-code signup.feedback preferences.enabled preferences.list preferences.channel-count preferences.put-result preferences.put-parse " +
+    "control.count control.observation control.undetected control.unknown control.fixture-channel capture.count capture.outcome matrix.incompatible comparison.anchor comparison.observed comparison.triage"
   ).split(" "),
 );
-const types = new Set([
-  "unknown",
-  "undefined",
-  "null",
-  "array",
-  "object",
-  "boolean",
-  "number",
-  "string",
-  "mismatch",
-  "match",
-]);
-function safeObserved(value) {
-  return types.has(value) ||
-    (Number.isInteger(value) && value >= 100 && value <= 599)
-    ? value
-    : "unknown";
-}
 const report = (data) => console.log(JSON.stringify(data));
 async function run() {
   check(process.platform !== "win32", "execution.platform");
@@ -93,17 +75,22 @@ async function run() {
       );
     }
     let requests;
+    let valid = true;
     for (round of ["cold", "warm"]) {
       const start = performance.now();
-      requests = await matrix(checkouts, fixture, (row) =>
+      const result = await matrix(checkouts, fixture, (row) =>
         report({ round, ...row }),
       );
+      requests = result.requests;
+      valid = valid && result.valid;
       report({
         stage: "matrix",
         round,
+        valid: result.valid,
         ms: Math.round(performance.now() - start),
       });
     }
+    check(valid, "matrix.incompatible");
     const comparison = await sameFault(checkouts.C, fixture, requests);
     report(comparison);
     // An existing failure needs attribution, not automatic deferral.
