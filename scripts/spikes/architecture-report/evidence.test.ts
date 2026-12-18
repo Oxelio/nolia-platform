@@ -116,6 +116,28 @@ test("tracked product sources and observed JS/declaration bytes define distinct 
   assert.throws(() => workspaces(root), /Unclassified product manifest/);
 });
 
+test("NodeNext JavaScript and declaration bytes each contribute to the inventory digest", (t) => {
+  const { root, write } = fixture(t);
+  const dir = "packages/shared/example";
+  const path = (ext: string) => dir + "/dist/entry." + ext;
+  const extensions = ["cjs", "mjs", "d.cts", "d.mts"];
+  for (const ext of extensions) {
+    write(path(ext), ext);
+  }
+
+  const inspect = () => builtInventory(root, [{ dir }]);
+  const before = inspect();
+  assert.deepEqual(before.files, [path("cjs"), path("mjs")]);
+  assert.equal(before.roots[0]?.js, 2);
+  assert.equal(before.roots[0]?.declarations, 2);
+  for (const ext of extensions) {
+    write(path(ext), ext + " changed");
+    assert.notEqual(inspect().roots[0]?.sha256, before.roots[0]?.sha256, ext);
+    write(path(ext), ext);
+  }
+  assert.deepEqual(inspect(), before);
+});
+
 test("export evidence distinguishes missing, unsupported and non-file targets without executing package code", (t) => {
   const { root, write, manifest } = fixture(t);
   write("lib/entry.js", 'throw new Error("not to be executed");');
@@ -182,6 +204,10 @@ test("actual TypeScript syntax records literal, erased and computed references w
       "const read = () => import(`literal`);",
       'const value = require("fs");',
       "const unknown = (key: string) => import(key);",
+      'export type { Port } from "./types";',
+      'import value, { type Tag } from "./mixed";',
+      'import defer * as deferred from "./deferred";',
+      'import "./side-effect";',
       "export const noop = () => 1;",
     ].join("\n"),
   );
@@ -202,6 +228,10 @@ test("actual TypeScript syntax records literal, erased and computed references w
       [5, "import()/require()", false, "literal"],
       [6, "import()/require()", false, "fs"],
       [7, "import()/require()", false, "computed or nonliteral specifier"],
+      [8, "import/export", true, "./types"],
+      [9, "import/export", false, "./mixed"],
+      [10, "import/export", false, "./deferred"],
+      [11, "import/export", false, "./side-effect"],
     ],
   );
   write("broken.ts", "import {");

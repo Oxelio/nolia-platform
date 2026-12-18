@@ -42,10 +42,9 @@ interface Cycle {
   classification: ReturnType<typeof classifyCycle>;
 }
 
-const owner = (path: string) =>
-  path.match(
-    /^(apps\/[^/]+|packages\/(?:contexts|shared)\/[^/]+|packages\/adapters\/[^/]+\/[^/]+)\//,
-  )?.[1];
+const workspacePrefix =
+  /^(apps\/[^/]+|packages\/(?:contexts|shared)\/[^/]+|packages\/adapters\/[^/]+\/[^/]+)\//;
+const owner = (path: string) => workspacePrefix.exec(path)?.[1];
 const context = (path: string) => path.startsWith("packages/contexts/");
 const adapter = (path: string) => path.startsWith("packages/adapters/");
 const app = (path: string) => path.startsWith("apps/");
@@ -62,7 +61,10 @@ function kind(
   edge: GraphDependency,
   erased: boolean | undefined,
 ): EdgeKind {
-  if (erased || edge.typeOnly || edge.dependencyTypes.includes("type-only")) {
+  const typeOnly =
+    erased || edge.typeOnly || edge.dependencyTypes.includes("type-only");
+  // A named type may tag the whole import even when a value survives compilation.
+  if (typeOnly && edge.preCompilationOnly !== false) {
     return "type-only";
   }
   if (

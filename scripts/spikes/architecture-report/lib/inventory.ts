@@ -117,8 +117,8 @@ export function builtInventory(
       globSync(dir + "/dist/**/" + pattern, { cwd: root })
         .map(normalized)
         .sort(compareText);
-    const js = matches("*.js"),
-      declarations = matches("*.d.ts");
+    const js = matches("*.{js,mjs,cjs}"),
+      declarations = matches("*.d.{ts,mts,cts}");
     if (!js.length || !declarations.length) {
       throw new Error(
         "Missing built JS/declarations; build the candidate libraries first: " +

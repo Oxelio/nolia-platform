@@ -13,7 +13,13 @@ import { fileURLToPath } from "node:url";
 import { summarize } from "./lib/diagnostics.ts";
 import { inspectExports } from "./lib/exports.ts";
 import { scan } from "./graph.mjs";
-import { compareText, git, isTest, isTestFixture } from "./lib/inventory.ts";
+import {
+  builtInventory,
+  compareText,
+  git,
+  isTest,
+  isTestFixture,
+} from "./lib/inventory.ts";
 import { localTools } from "./lib/tool-resolution.ts";
 
 const tool = fileURLToPath(new URL(".", import.meta.url));
@@ -304,6 +310,110 @@ test("source and real TypeScript emit distinguish an imported spec from fixture 
     }
   } finally {
     rmSync(root, { recursive: true, force: true });
+  }
+});
+
+// Compile the written sources; compare the source scan to actual NodeNext output.
+function scanExample(t, sources) {
+  const root = mkdtempSync(join(tmpdir(), "nolia-nodenext-witness-"));
+  t.after(() => rmSync(root, { recursive: true, force: true }));
+  const dir = "packages/shared/example";
+  const src = dir + "/src/";
+  const dist = dir + "/dist/";
+  write(root, dir + "/package.json", JSON.stringify({ type: "module" }));
+  for (const [file, code] of Object.entries(sources)) {
+    write(root, src + file, code);
+  }
+  const expected = Object.keys(sources).map((file) => src + file);
+  const { ts, cli } = localTools(tool);
+  const program = ts.createProgram(
+    expected.map((file) => join(root, file)),
+    {
+      module: ts.ModuleKind.NodeNext,
+      rootDir: join(root, src),
+      outDir: join(root, dist),
+      declaration: true,
+      strict: true,
+      verbatimModuleSyntax: true,
+      types: [],
+      skipLibCheck: true,
+    },
+  );
+  assert.deepEqual(ts.getPreEmitDiagnostics(program), []);
+  const emission = program.emit();
+  assert.equal(emission.emitSkipped, false);
+  assert.deepEqual(emission.diagnostics, []);
+  const built = builtInventory(root, [{ dir }]);
+  const common = { tool, root, ts, cli };
+  return {
+    src,
+    dist,
+    built,
+    source: scan({ ...common, view: "source", entries: [src], expected }),
+    emitted: scan({
+      ...common,
+      view: "emitted",
+      entries: [dist],
+      expected: built.files,
+    }),
+  };
+}
+
+test("a used default binding and named type preserve a value cycle; whole type imports erase", (t) => {
+  const mixed = (peer) =>
+    `import peer, { type Marker as Other } from "./${peer}.js";
+     export interface Marker { value: number }
+     export default function step(mark: Other): number {
+       return mark.value > 0 ? peer({value: mark.value - 1}) : 0;
+     }`;
+  const erased = (peer) =>
+    `import type { Marker as Other } from "./${peer}.js";
+     export interface Marker { next?: Other }`;
+  const { src, dist, source, emitted } = scanExample(t, {
+    "left.ts": mixed("right"),
+    "right.ts": mixed("left"),
+    "first.ts": erased("second"),
+    "second.ts": erased("first"),
+  });
+  const cycle = (prefix, ext, a, b, kind) => ({
+    path: [a, b, a].map((name) => prefix + name + ext),
+    kinds: [kind, kind],
+    classification: kind,
+  });
+  assert.deepEqual(
+    source.cycles.toSorted((a, b) => compareText(a.path[0], b.path[0])),
+    [
+      cycle(src, ".ts", "first", "second", "type-only"),
+      cycle(src, ".ts", "left", "right", "value"),
+    ],
+  );
+  assert.deepEqual(emitted.cycles, [
+    cycle(dist, ".js", "left", "right", "value"),
+  ]);
+});
+
+test("source and actual NodeNext output report computed imports in both module formats", (t) => {
+  const { src, dist, built, source, emitted } = scanExample(t, {
+    "main.ts": 'import "./alpha.mjs"; import "./beta.cjs";',
+    "alpha.mts": "export const load = (key: string) => import(key);",
+    "beta.cts": "const load = (key: string) => import(key); export = load;",
+  });
+  assert.deepEqual(
+    built.files,
+    ["alpha.mjs", "beta.cjs", "main.js"].map((file) => dist + file),
+  );
+  assert.equal(built.roots[0].declarations, 3);
+  for (const [report, files] of [
+    [source, [src + "alpha.mts", src + "beta.cts"]],
+    [emitted, [dist + "alpha.mjs", dist + "beta.cjs"]],
+  ]) {
+    assert.equal(report.expectedFiles, 3);
+    assert.deepEqual(report.missing, []);
+    assert.deepEqual(report.unrepresented, []);
+    assert.deepEqual(
+      report.unsupported.map(({ file }) => file).sort(compareText),
+      files,
+    );
   }
 });
 

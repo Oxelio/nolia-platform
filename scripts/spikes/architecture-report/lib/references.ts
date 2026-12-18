@@ -63,7 +63,7 @@ export function references(
           node.moduleSpecifier,
           "import/export",
           ts.isImportDeclaration(node)
-            ? node.importClause?.isTypeOnly === true
+            ? node.importClause?.phaseModifier === ts.SyntaxKind.TypeKeyword
             : node.isTypeOnly,
         );
       } else if (ts.isImportTypeNode(node)) {
