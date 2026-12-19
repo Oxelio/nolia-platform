@@ -103,6 +103,11 @@ configuration authority and explicit lifecycle target of Work #313. See
 [TD-INFRA-CONFIG-001](../../technical-designs/TD-INFRA-CONFIG-001.md) for the
 scoped target. Effective architecture is synchronized only upon integration.
 
+[ADR-0019](0019-private-ai-workspace-web-routing.md) records the accepted
+target for private AI Workspace Web routing, separate from Core Web.
+[TD-AI-ROUTING-001](../../technical-designs/TD-AI-ROUTING-001.md) proposes
+the private increment's contract; neither document establishes a running product.
+
 ## Open decisions
 
 The following topics are not established decisions merely because they are
