@@ -100,8 +100,10 @@ available for ordinary keyboard selection/copy. The person opens their own
 destination. The app does not rewrite, copy to the clipboard, fill or submit
 a form, open the destination, dispatch, start a session, or chain roles.
 After initial assets load, neither draft nor structured facts may leave the
-page through application-controlled network, URLs/history, persistence,
-logs or telemetry. No cold offline start or browser-wide privacy claim follows.
+page through application-controlled network, cross-context messages,
+URLs/history, persistence, logs or telemetry. The private page must not
+contact Core, an analyzer or an executor, even without sending user data.
+No cold offline start or browser-wide privacy claim follows.
 
 ## One candidate: implementation and evidence plan
 
@@ -135,21 +137,47 @@ contract or files. Both feed D. No existing Core contract or data migrates.
 4. **D. Built-browser evidence.** Exercise the built client on loopback with
    independent synthetic markers: one in the draft and another in a valid
    structured fact (for example a fixture resource ID absent from the draft).
-   Verify the journey exercises both inputs. Observe attempted requests,
-   including blocked and same-origin calls; navigations and URLs/history;
-   storage writes and application logging/telemetry; clipboard writes,
-   submissions and launches. Instrument attempts before blocking them:
-   an empty server log alone proves nothing about rejected requests. Cover startup for unexpected
-   Core session calls and all private interactions after asset loading.
-   Demonstrate in a separate control run that each observer detects its
-   intended event and each marker on the material-bearing channels, without
-   sending anything off loopback. Missing control or unseen surface is not
-   a pass. In the actual journey require zero attempts to emit either marker
-   on those channels and zero automatic handoff actions. Paste CRLF and LF versions with
-   accents, tabs, indentation, trailing spaces, a blank line and final newline;
-   compare keyboard-selected handoff text character-for-character with the
-   captured textarea value. Its line breaks are normalized to LF; this proves
-   neither pre-paste byte identity nor the destination's handling.
+   Verify that the journey exercises both inputs.
+
+   - **Routing call.** Observe the full argument list at the real exported
+     assessment entry when the built Web client calls it. Let the actual call
+     run; keep the observer in the test harness, with no product logging or
+     new disclosure. Assess two different nonblank drafts with identical
+     structured answers, catalogue and revision, evidence and evaluation time.
+     Both calls must be observed. Require their arguments to equal the same
+     expected inputs exactly, including nested fields and values: no draft,
+     excerpt, digest or extra argument. As a positive control, keep the draft
+     fixed, change one structured answer and require the observer to see
+     exactly that change at the same entry.
+   - **Page output.** Observe attempted requests (including blocked and
+     same-origin calls), navigations and URLs/history, storage writes,
+     application logs/telemetry, and outgoing messages to other browser
+     contexts (for example `postMessage` on a `BroadcastChannel`, window, port
+     or worker). Observe at the sender before delivery or blocking, even with
+     no listener. After asset loading, require zero attempts to
+     emit either marker on these surfaces throughout the private journey.
+     In separate isolated controls, emit each marker on each material-bearing
+     surface; for messaging, use a test-owned channel and verify that the
+     observer detects the attempted send, not just receipt.
+   - **Excluded destinations.** From startup through handoff, independently
+     require zero attempted contacts with Core, an analyzer or an executor.
+     Classify by destination, including same-origin routes, not by payload:
+     marked, unmarked, empty and blocked attempts all count. In separate
+     controls, attempt an empty request to a synthetic same-origin route for
+     each of the three targets; require the observer to identify each target
+     before the harness blocks delivery. An empty server log is not proof.
+   - **Manual handoff.** Observe clipboard writes, submissions and launches.
+     Prove each observer detects its action in an isolated control, then
+     require zero automatic handoff actions in the journey. Paste CRLF and LF
+     versions with accents, tabs, indentation, trailing spaces, a blank line
+     and final newline; compare keyboard-selected handoff text character for
+     character with the captured textarea value. Its line breaks are normalized
+     to LF; this proves neither pre-paste byte identity nor the destination's
+     handling.
+
+   Use only synthetic controls; none may contact a real service or transmit
+   outside loopback. A missing positive control or unobserved surface is not
+   a pass.
 
 ## Runner, responsibilities and open evidence
 
@@ -165,10 +193,10 @@ composition. The
 [existing browser runner](../../tests/e2e/README.md) runs Core journeys: its
 green result, or merely seeing a browser binary, does not verify #342.
 
-Before Readiness, the Technical Planner and QA / Test Architect must identify
-an authorized invocation for the private suite on a disposable worker and
-confirm that sandboxed Chromium, a loopback-only run and observation of
-blocked attempts are available. No change to CI, real account, paid runner
+Before Readiness, the Technical Planner and QA / Test Architect must name
+the authorized operator and exact invocation for the private suite on a
+disposable worker. Confirm that sandboxed Chromium, a loopback-only run and
+observation of blocked attempts are available. No change to CI, real account, paid runner
 or relaxation of sandboxing is presumed. If that path is unavailable, report
 the missing prerequisite; do not substitute a mocked browser or a hosted
 profile. During validation, QA independently verifies the built candidate
