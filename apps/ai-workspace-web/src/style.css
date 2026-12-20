@@ -1,0 +1,123 @@
+:root {
+  color-scheme: light;
+  --ink: #172e31;
+  --accent: #11665c;
+  font-family: system-ui, sans-serif;
+  color: var(--ink);
+  background: #f5f4ed;
+}
+* {
+  box-sizing: border-box;
+}
+main {
+  max-width: 47rem;
+  margin: 2.5rem auto;
+  padding: clamp(1rem, 4vw, 2.5rem);
+  background: #fffef9;
+  border: 1px solid #d5dad3;
+  border-radius: 1rem;
+}
+header {
+  border-bottom: 1px solid #d5dad3;
+  margin-bottom: 1.75rem;
+}
+header small {
+  font-weight: 750;
+  color: var(--accent);
+  letter-spacing: 0.13em;
+}
+h1 {
+  font-family: Georgia, serif;
+  font-size: clamp(2rem, 7vw, 3.8rem);
+  line-height: 1.05;
+  margin: 0.6rem 0;
+}
+h2,
+h3 {
+  line-height: 1.2;
+}
+p {
+  line-height: 1.55;
+}
+label {
+  display: block;
+  font-weight: 650;
+  margin: 0.75rem 0 0.35rem;
+}
+input:not([type="checkbox"]),
+textarea,
+select {
+  display: block;
+  width: 100%;
+  margin-top: 0.25rem;
+  padding: 0.65rem;
+  border: 1px solid #697c79;
+  border-radius: 0.35rem;
+  font: inherit;
+  color: inherit;
+  background: white;
+}
+textarea {
+  resize: vertical;
+  white-space: pre-wrap;
+}
+fieldset {
+  min-width: 0;
+  margin: 1.25rem 0;
+  padding: 0.6rem 1rem 1rem;
+  border: 1px solid #bbc9c2;
+  border-radius: 0.5rem;
+}
+legend {
+  font-weight: 700;
+}
+.check {
+  display: flex;
+  align-items: center;
+  gap: 0.55rem;
+  font-weight: 500;
+}
+input[type="checkbox"] {
+  accent-color: var(--accent);
+}
+button {
+  padding: 0.75rem 1.1rem;
+  background: var(--accent);
+  color: white;
+  border: 0;
+  border-radius: 0.35rem;
+  font: inherit;
+  font-weight: 650;
+  cursor: pointer;
+}
+button[aria-pressed="true"] {
+  background: #183c37;
+}
+button:focus-visible,
+select:focus-visible,
+textarea:focus-visible,
+input:focus-visible,
+section:focus-visible {
+  outline: 3px solid #a95019;
+  outline-offset: 3px;
+}
+article {
+  padding: 1rem 1.25rem;
+  margin: 1rem 0;
+  border-left: 0.3rem solid var(--accent);
+  background: #eff6f0;
+}
+dl {
+  display: grid;
+  grid-template-columns: minmax(7rem, 1fr) 2fr;
+  gap: 0.35rem;
+}
+dt {
+  font-weight: 600;
+}
+dd {
+  margin: 0;
+}
+section:not(:empty) {
+  margin-top: 1.5rem;
+}

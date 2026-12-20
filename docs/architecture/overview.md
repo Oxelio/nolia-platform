@@ -2,6 +2,13 @@
 
 This document describes the architecture of this source tree. See [Architecture principles](../project/architecture-principles.md), [Dependency rules](dependency-rules.md), and [IAM security](iam-security.md) for responsibilities and consistency guarantees.
 
+## AI Workspace private routing
+
+The separate `apps/ai-workspace-web` client keeps the original in its tab. Only
+structured task answers reach the local routing use case. It does not initialize
+Core or contact a service. See [ADR-0019](decisions/0019-private-ai-workspace-web-routing.md)
+and the [private routing guide](../../tests/private-routing/README.md).
+
 ## Workspace and composition
 
 Architecture Web is a modular identity-management reference application. Workspace discovery groups actual packages by responsibility:

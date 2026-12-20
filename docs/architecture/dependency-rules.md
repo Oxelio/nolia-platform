@@ -6,6 +6,8 @@
 
 ```mermaid
 flowchart TD
+    PrivateWeb[AI Workspace Web] --> RoutingApp[agent-routing public assessment]
+    RoutingApp --> RoutingDomain[private routing domain]
     Web[apps/web] --> HTTP[apps/api - HTTP contract]
     Web --> PublicIssuer[apps/oauth - HTTP contract]
     Web --> Gateway[apps/mcp-gateway - HTTP contract]

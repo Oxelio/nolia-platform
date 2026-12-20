@@ -4,6 +4,7 @@
 
 ```mermaid
 flowchart LR
+    privateweb["@nolia/ai-workspace-web (private)"] --> routing["@nolia/agent-routing (private)"]
     foundation["@architecture/foundation"]
     iam["@architecture/iam"]
     messaging["@architecture/messaging"]
@@ -286,3 +287,10 @@ also enter the shared Outbox as versioned IAM application projections.
 These source-contract replacements have no compatibility facade. Schemas include
 claim tokens at creation; the selected fresh-database target requires no upgrade
 of existing outbox/delivery rows. See [Event reliability](iam-events-reliability.md).
+
+### AI Workspace routing
+
+`@nolia/agent-routing` exposes one package entry: `assessRouting` and its
+structured types. It has no production dependencies. Only the separate AI
+Workspace Web client consumes this entry. Its ordinary composition admits no
+profiles by default. Synthetic profiles and browser observers are test-only.

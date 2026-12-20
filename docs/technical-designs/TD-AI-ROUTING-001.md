@@ -181,35 +181,18 @@ contract or files. Both feed D. No existing Core contract or data migrates.
 
 ## Runner, responsibilities and open evidence
 
-Prefer a disposable GitHub Actions `ubuntu-22.04` VM. The
-[Core pilot](../../.github/workflows/delivery-automation-validation.yml)
-[ran sandboxed Chromium revision 1255](https://github.com/Oxelio/nolia-platform/actions/runs/50550697960/job/155979019481)
-on its own journeys. It has no entry point for this client and proves neither
-OS-enforced loopback confinement nor observation of blocked attempts for #342.
-Do not repeat a standalone Chromium preflight.
+The [maintainer's operator decision](https://github.com/Oxelio/nolia-platform/issues/342#issuecomment-7877498733)
+and [separate Readiness Review](https://github.com/Oxelio/nolia-platform/issues/342#issuecomment-7877560801)
+replace the earlier proposal for a temporary CI ref, job and coordinator-operated
+trial. The maintainer personally runs the first built candidate in a disposable
+Linux environment under their control; no new workflow or standalone preflight
+is needed. Availability of a suitable VM, the sandbox and the observer controls
+remain to be demonstrated there. The Core pilot covers only Core.
 
-Before Ready, the repository maintainer must name and mandate a CI operator
-and authorize the exact ref, one-off job and permitted resources. The
-Technical Planner records that mandate; a QA / Test Architect independent
-of the Developer and operator reviews the plan. If the mandate or entry
-point is missing, stay in Preparing. Proposed entry: the operator pushes a
-reviewed workflow to the temporary `qa/342-private` branch; only that ref
-triggers the one-off, read-only `private-routing` job. This design authorizes
-neither a push nor a run. Do not merge the workflow into `main`, change a
-Core job, add a required check or use a paid runner.
-
-Neither the job nor the suite exists at this baseline. Verify the PR head,
-comparison base and checkout of the exact candidate (the PR merge commit);
-the QA branch's trigger SHA identifies the workflow, not the tested product.
-Build from the verified candidate, stage locked dependencies and pinned
-Chromium before observation, and serve those built assets unchanged. The
-fixture and observers are test-only, outside ordinary runtime composition.
-Proposed invocation inside the isolated environment:
-
-```sh
-node tests/private-routing/run.ts --candidate "$TESTED_SHA" --pr-head "$PR_HEAD_SHA" \
-  --base "$BASE_SHA" --assets apps/ai-workspace-web/dist --fixtures tests/private-routing/fixtures
-```
+Follow the [candidate-bound maintainer runbook](../../tests/private-routing/README.md)
+for the exact command, identities, staging, confinement and evidence to retain.
+Check the live PR head and base, both parents of its merge candidate, and the
+actual checkout. No browser test or acceptance result is implied by the plan.
 
 Defer only the demonstration to the first built private candidate. Put the
 fixture server, harness and sandboxed Chromium in one fresh Linux network
@@ -230,6 +213,6 @@ implementation quality. The Developer supplies the focused evidence; QA
 checks it against [candidate-bound validation policy](../development/testing.md#candidate-bound-validation-evidence).
 Public exports require full-workspace validation and the
 [required Quality and external Sonar checks](../project/delivery-pipeline.md#required-checks-on-main).
-Next, independently review this preparation and perform a distinct
-[Readiness Review](../../external/software-engineering-method/readiness-review.md)
-for #342. This document neither passes that gate nor records any product test.
+The linked Readiness Review concerns implementation only. Code, architecture,
+functional compliance and candidate-bound QA evidence are separate. No built
+browser trial or acceptance result is recorded in this design.
