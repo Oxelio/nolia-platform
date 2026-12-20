@@ -1,6 +1,8 @@
 # ADR-0019: Separate private AI Workspace routing from Core Web
 
-**Status:** Accepted
+> [ADR-0020](0020-integrate-private-routing-in-nolia-web.md) supersedes this separate-client target. The original decision below was accepted on 19 December 2026 but never became effective.
+
+**Status:** Superseded
 
 **Content status:** Canonical
 
@@ -43,7 +45,7 @@ The person opens the selected destination and transfers the original.
 
 ## Target and synchronization
 
-[TD-AI-ROUTING-001](../../technical-designs/TD-AI-ROUTING-001.md) proposes
+The [technical design for the separate client](https://github.com/Oxelio/nolia-platform/blob/6faa5e992a8f7ca3d5a918d1e8325937ff4239d0/docs/technical-designs/TD-AI-ROUTING-001.md) proposed
 the private contract and its evidence. Preserve Core's existing dependencies
 and public contracts. Synchronize the [architecture overview](../overview.md),
 [dependency rules](../dependency-rules.md) and [package map](../packages.md)

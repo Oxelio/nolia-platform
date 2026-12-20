@@ -103,10 +103,14 @@ configuration authority and explicit lifecycle target of Work #313. See
 [TD-INFRA-CONFIG-001](../../technical-designs/TD-INFRA-CONFIG-001.md) for the
 scoped target. Effective architecture is synchronized only upon integration.
 
-[ADR-0019](0019-private-ai-workspace-web-routing.md) records the accepted
-target for private AI Workspace Web routing, separate from Core Web.
-[TD-AI-ROUTING-001](../../technical-designs/TD-AI-ROUTING-001.md) proposes
-the private increment's contract; neither document establishes a running product.
+[ADR-0019](0019-private-ai-workspace-web-routing.md) records why a separate
+client was originally accepted. That target never became effective.
+
+[ADR-0020](0020-integrate-private-routing-in-nolia-web.md) supersedes it:
+the accepted target is a private route in the existing signed-in Nolia Web
+app. The route is not implemented; the current dependency matrix is unchanged.
+[TD-AI-ROUTING-001](../../technical-designs/TD-AI-ROUTING-001.md) describes the
+proposed implementation and the evidence it requires.
 
 ## Open decisions
 
