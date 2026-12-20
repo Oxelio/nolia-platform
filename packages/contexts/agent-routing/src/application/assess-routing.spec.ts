@@ -260,6 +260,21 @@ describe("private assessment decisions", () => {
     const { verifiers: _unused, ...p } = W;
     expect(observed(a, { ...cat([p]), evidence: [] })).toBe("N:unverified");
   });
+  it("withholds partial verification steps and gives a known denial precedence over unknowns", () => {
+    const c = cat([{ ...W, verifiers: { availability: "fixture operator" } }]);
+    const evidence = c.evidence.filter(
+      (e) => e.facet !== "availability" && e.facet !== "resource",
+    );
+    expect(observed(a, { ...c, evidence })).toBe("N:unverified");
+    expect(
+      observed(a, {
+        ...c,
+        evidence: evidence.map((e) =>
+          e.facet === "disclosure" ? { ...e, decision: "denied" } : e,
+        ),
+      }),
+    ).toBe("N:forbidden");
+  });
   it("distinguishes empty, isolated malformed, duplicates and unusable input", () => {
     const bad = { ...W, id: "bad", model: "" };
     expect(observed(a, cat([]))).toBe("N:empty");

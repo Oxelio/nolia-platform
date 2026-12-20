@@ -9,6 +9,13 @@ export interface CatalogueSource {
   read(): Catalogue;
   subscribe?(onChange: () => void): () => void;
 }
+function serializeCatalogue(data: Catalogue) {
+  try {
+    return JSON.stringify(data);
+  } catch {
+    return "";
+  }
+}
 /** No external execution destination is opened by this client. */
 export function mountPrivatePage(host: HTMLElement, source: CatalogueSource) {
   const session = new AdviceSession();
@@ -61,20 +68,13 @@ export function mountPrivatePage(host: HTMLElement, source: CatalogueSource) {
         : "",
     );
   }
-  function fingerprint(data: Catalogue) {
-    try {
-      return JSON.stringify(data);
-    } catch {
-      return "";
-    }
-  }
   function current() {
     const c = session.current;
     if (!c) {
       return false;
     }
     if (
-      c.catalogue !== fingerprint(snapshot()) ||
+      c.catalogue !== serializeCatalogue(snapshot()) ||
       (c.decision.kind === "recommended" && Date.now() >= c.decision.recheckAt)
     ) {
       clear("Advice expired or evidence changed. Assess again.");
@@ -165,7 +165,7 @@ export function mountPrivatePage(host: HTMLElement, source: CatalogueSource) {
     } catch {
       r = { kind: "unavailable" } as const;
     }
-    if (!session.accept(ticket, r, fingerprint(data))) {
+    if (!session.accept(ticket, r, serializeCatalogue(data))) {
       return;
     }
     captured = editor.value;

@@ -53,6 +53,12 @@ export function eligibility(
       e.observedAt <= at &&
       at < e.expiresAt,
   );
+  return assessScopedEvidence(p, scoped);
+}
+function assessScopedEvidence(
+  profile: Profile,
+  scoped: readonly Attestation[],
+): Eligibility {
   const checks: MissingFact[] = [];
   let missing = false,
     actionable = true;
@@ -60,27 +66,28 @@ export function eligibility(
     expiresAt = Infinity;
   for (const facet of facets) {
     const current = scoped.filter((e) => e.facet === facet);
-    const yes = current.filter((e) => e.decision === "confirmed"),
-      no = current.some((e) => e.decision === "denied");
-    if (no && !yes.length) {
+    const confirmed = current.filter((e) => e.decision === "confirmed");
+    const denied = current.some((e) => e.decision === "denied");
+    if (denied && confirmed.length === 0) {
       return { kind: "excluded", reason: refusal(facet) };
     }
-    if (!yes.length || no) {
-      missing = true;
-      const verifier = p.verifiers?.[facet] ?? current[0]?.source;
-      if (verifier) {
-        checks.push({ profileId: p.id, facet, verifier });
-      } else {
-        actionable = false;
-      }
+    if (confirmed.length > 0 && !denied) {
+      observedAt = Math.min(observedAt, ...confirmed.map((e) => e.observedAt));
+      expiresAt = Math.min(expiresAt, ...confirmed.map((e) => e.expiresAt));
+      continue;
+    }
+    missing = true;
+    const verifier = profile.verifiers?.[facet] ?? current[0]?.source;
+    if (verifier) {
+      checks.push({ profileId: profile.id, facet, verifier });
     } else {
-      observedAt = Math.min(observedAt, ...yes.map((e) => e.observedAt));
-      expiresAt = Math.min(expiresAt, ...yes.map((e) => e.expiresAt));
+      actionable = false;
     }
   }
-  return missing
-    ? { kind: "unknown", checks: actionable ? checks : [] }
-    : { kind: "verified", value: { profile: p, observedAt, expiresAt } };
+  if (missing) {
+    return { kind: "unknown", checks: actionable ? checks : [] };
+  }
+  return { kind: "verified", value: { profile, observedAt, expiresAt } };
 }
 export function collect(a: Answers, c: Catalogue, at: number) {
   const verified: Verified[] = [],

@@ -23,6 +23,20 @@ const noMatch = {
   unverified:
     "No verified match; there is no actionable confirmation for the missing evidence.",
 };
+const clarificationPrompts = {
+  intent: [
+    "What do you want to do?",
+    "Choose the intended activity, or choose Something else.",
+  ],
+  priority: [
+    "Which preference matters more?",
+    "Choose a priority between role fit and a read-only environment, then reassess.",
+  ],
+  destination: [
+    "Where may the original go?",
+    "Choose a permitted destination or explicitly rule out disclosure, then reassess.",
+  ],
+} as const;
 function describe(c: Choice) {
   const p = c.profile;
   const card = node("article");
@@ -90,30 +104,8 @@ export function renderDecision(
     return;
   }
   if (r.kind === "clarify") {
-    if (r.question === "destination") {
-      host.append(
-        node("h2", "Where may the original go?"),
-        node(
-          "p",
-          "Choose a permitted destination or explicitly rule out disclosure, then reassess.",
-        ),
-      );
-      return;
-    }
-    host.append(
-      node(
-        "h2",
-        r.question === "intent"
-          ? "What do you want to do?"
-          : "Which preference matters more?",
-      ),
-      node(
-        "p",
-        r.question === "intent"
-          ? "Choose the intended activity, or choose Something else."
-          : "Choose a priority between role fit and a read-only environment, then reassess.",
-      ),
-    );
+    const [heading, guidance] = clarificationPrompts[r.question];
+    host.append(node("h2", heading), node("p", guidance));
     return;
   }
   if (r.kind === "confirm") {

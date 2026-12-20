@@ -138,10 +138,16 @@ export function createControls(catalogue: Catalogue) {
     ["read-only", "Read-only preference first"],
   ]);
   panel.append(ro.l, label("If preferences compete", priority));
-  function read(): Answers {
-    const allowed = destinations
+  function readAllowedDestinations(): Answers["allowedDestinations"] {
+    if (none.e.checked) {
+      return [];
+    }
+    const selected = destinations
       .filter((c) => c.e.checked)
       .map((c) => c.e.value);
+    return selected.length > 0 ? selected : null;
+  }
+  function read(): Answers {
     return {
       intent: (intent.value || null) as Intent | null,
       resource: resource.value,
@@ -150,11 +156,7 @@ export function createControls(catalogue: Catalogue) {
       required: capabilities
         .filter((c) => c.e.checked)
         .map((c) => c.e.value as Capability),
-      allowedDestinations: none.e.checked
-        ? []
-        : allowed.length
-          ? allowed
-          : null,
+      allowedDestinations: readAllowedDestinations(),
       preferReadOnly: ro.e.checked,
       priority: (priority.value || null) as Preference | null,
     };

@@ -182,6 +182,23 @@ describe("private editor and handoff", () => {
     click("Show original for manual handoff");
     expect(area("handoff")).toBeNull();
   });
+  it("rechecks the evidence itself before handoff, even when the revision is unchanged", () => {
+    const data = catalogue([profile]);
+    const update = start(data);
+    allow();
+    edit("request");
+    click("Get private advice");
+    update(
+      {
+        ...data,
+        evidence: data.evidence.filter((e) => e.facet !== "disclosure"),
+      },
+      true,
+    );
+    click("Show original for manual handoff");
+    expect(document.body.textContent).toContain("evidence changed");
+    expect(area("handoff")).toBeNull();
+  });
   it("keeps a tie unselected and checks a new snapshot at choice and return", () => {
     const q = { ...profile, id: "Profile B", destination: "Team B" };
     const c = catalogue([profile, q]),
