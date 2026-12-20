@@ -1,8 +1,8 @@
 # ADR-0020: Host private agent routing in the existing Nolia Web application
 
-**Status:** Proposed
+**Status:** Accepted
 
-**Content status:** Proposed
+**Content status:** Canonical
 
 **Document type:** Architecture Decision Record
 
@@ -14,9 +14,8 @@ A person who has started Nolia should be able to sign in and open the router
 from the same navigation as their profile and notifications. The maintainer
 [rejected a second Web application](https://github.com/Oxelio/nolia-platform/issues/342#issuecomment-7893877274)
 and [requested a design without a new V1 MCP tool](https://github.com/Oxelio/nolia-platform/issues/342#issuecomment-7894115338).
-[ADR-0019](0019-private-ai-workspace-web-routing.md) is the recorded accepted
-target for a separate client. That target was never integrated into the product.
-The clarification stops that delivery; it does not accept this replacement.
+[ADR-0019](0019-private-ai-workspace-web-routing.md) recorded the previously
+accepted separate-client target. It was never integrated into the product.
 
 ## Options and trade-offs
 
@@ -24,7 +23,7 @@ The clarification stops that delivery; it does not accept this replacement.
    easier to interpret, but a second entry, build and startup do not deliver
    the requested journey. Linking, embedding or reverse-proxying that second
    client would still leave two applications to ship.
-2. **Use the existing Web shell and decide in the tab (proposed).** One
+2. **Use the existing Web shell and decide in the tab (selected).** One
    installation, sign-in and navigation serve the feature. The policy stays
    independent of React and IAM. The cost is a narrow exception to the Web
    import boundary and a harder privacy check: normal shell traffic exists,
@@ -34,7 +33,7 @@ The clarification stops that delivery; it does not accept this replacement.
    facts in the tab. Access to Nolia does not authorize that transfer. No
    routing endpoint, tool, scope or backend is needed for the private path.
 
-## Proposed decision
+## Decision
 
 - Mount a React route and localized navigation link in `apps/web`. Use the
   existing Web image, Caddy origin, installation and ordinary IAM session.
@@ -56,21 +55,21 @@ The clarification stops that delivery; it does not accept this replacement.
   from browser extensions, other compromised code or a human copy action.
   Ordinary static assets and the page visit need not be invisible.
 - The [functional specification](../../specifications/SF-AI-ROUTING-001.md)
-  still separates private routing from optional remote analysis. This proposal
+  still separates private routing from optional remote analysis. This decision
   selects no remote transport, provider or real catalogue entry. It does not
   add a public API, MCP tool or automatic dispatch anywhere in V1.
 
 ## Acceptance and effective architecture
 
-The maintainer must explicitly accept the structural target. Only then mark
-this record Accepted, cross-reference ADR-0019 as superseded and update this
-[register](README.md); keep the older rationale. Human approval of the revised
-functional acceptance is a separate decision. A documentation merge, green
-CI or the former implementation candidate is not either decision.
+On 20 December 2026 the maintainer
+[accepted the integrated journey and this structural target](https://github.com/Oxelio/nolia-platform/pull/348#issuecomment-7894799818)
+at reviewed head `59defac3de7a312b160bed571375de4b85e69eef`. This decision
+supersedes ADR-0019's separate-client target in the [register](README.md).
+It does not authorize implementation, a browser trial or merge.
 
 After an accepted implementation makes the boundary effective, update the
 [overview](../overview.md), [dependency matrix](../dependency-rules.md) and
 [package map](../packages.md) to describe exactly the feature adapter and
 public export that ship. Until then those documents describe the system on
-`main`, not this proposal. [TD-AI-ROUTING-001](../../technical-designs/TD-AI-ROUTING-001.md)
+`main`, not this accepted target. [TD-AI-ROUTING-001](../../technical-designs/TD-AI-ROUTING-001.md)
 sets out the candidate checks, ordinary entry point and private evidence.

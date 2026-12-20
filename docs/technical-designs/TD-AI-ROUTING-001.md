@@ -1,6 +1,6 @@
 # TD-AI-ROUTING-001: The private router in the existing Nolia Web application
 
-**Artifact status:** Proposed
+**Artifact status:** Reviewed implementation proposal for the accepted target
 
 **Content status:** Proposed
 
@@ -10,14 +10,14 @@
 
 [Work #342](https://github.com/Oxelio/nolia-platform/issues/342) covers the
 private, manual part of [#234](https://github.com/Oxelio/nolia-platform/issues/234).
-The [functional specification](../specifications/SF-AI-ROUTING-001.md) distinguishes
-the approved V1 baseline from the proposed access and acceptance amendment.
+The [functional specification](../specifications/SF-AI-ROUTING-001.md) owns
+the approved V1 behavior and integrated Web amendment. On 20 December 2026
+the maintainer [accepted the revised journey and structural boundary](https://github.com/Oxelio/nolia-platform/pull/348#issuecomment-7894799818).
 [ADR-0020](../architecture/decisions/0020-integrate-private-routing-in-nolia-web.md)
-is the proposed successor to [ADR-0019](../architecture/decisions/0019-private-ai-workspace-web-routing.md).
-The [maintainer's correction](https://github.com/Oxelio/nolia-platform/issues/342#issuecomment-7893877274)
-rules out delivering a second site. This document proposes how to ship one
-authenticated route. It is not structural acceptance, a Readiness result,
-or a claim that the route exists.
+supersedes [ADR-0019](../architecture/decisions/0019-private-ai-workspace-web-routing.md):
+one authenticated route in the existing app, not a second site. This design
+proposes how to implement and verify that target; it does not establish
+Readiness or claim that the route exists.
 
 ## Entry and authentication
 
@@ -167,7 +167,7 @@ contexts, URLs/history, persistence, logs or telemetry. The page never
 contacts an analyzer, executor or MCP tool. No cold offline start or
 browser-wide privacy claim follows.
 
-## Delivery sequence after acceptance and new Readiness
+## Delivery sequence after fresh Readiness and a new mandate
 
 One bounded Developer mandate, with checkpoints A–D rather than native child
 Tasks. Start the corrected candidate from current `main`, not by merging or
@@ -368,11 +368,11 @@ results. A changed candidate requires renewed evidence under the
 Missing evidence, including an unavailable environment, is **not
 demonstrated**; no waived control, merge, acceptance or release follows.
 
-Before implementation: independently review the SF amendment, ADR and this
-design, record the maintainer's explicit functional and structural decisions,
-then perform a fresh [Readiness Review](../../external/software-engineering-method/readiness-review.md)
-for #342. The [old implementation](https://github.com/Oxelio/nolia-platform/pull/347)
-and its CI only describe the separate client. After a new mandate, synchronize
+The [independent design re-review](https://github.com/Oxelio/nolia-platform/pull/348#issuecomment-7894384673)
+preceded the maintainer's functional and structural acceptance. Before coding,
+#342 still needs a fresh, independent [Readiness Review](../../external/software-engineering-method/readiness-review.md)
+and a separate implementation mandate. [PR #347](https://github.com/Oxelio/nolia-platform/pull/347)
+remains on hold; its CI is not evidence for the integrated route. Synchronize
 the effective architecture owners when the integrated feature actually ships,
 and perform Code, Architecture, Functional Compliance and independent QA
 review on its own candidate. No reviewed proposal or green documentary PR
