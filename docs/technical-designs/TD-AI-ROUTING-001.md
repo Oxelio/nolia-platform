@@ -181,28 +181,48 @@ contract or files. Both feed D. No existing Core contract or data migrates.
 
 ## Runner, responsibilities and open evidence
 
-The proposed execution route is a disposable non-root cloud Linux worker
-using the repository's locked dependencies and sandboxed Chromium, as in the
-[existing hosted Chromium job](../../.github/workflows/delivery-automation-validation.yml)
-(`ubuntu-22.04`). Its [baseline run](https://github.com/Oxelio/nolia-platform/actions/runs/50544152182/job/155958496811)
-passed sandbox prerequisites and the Core journeys. Install dependencies
-before the observed run. Serve only the built AI client on loopback, in a
-clean browser context with no account, credentials, outside access or Core
-services. Keep fixtures and observer controls outside ordinary runtime
-composition. The
-[existing browser runner](../../tests/e2e/README.md) runs Core journeys: its
-green result, or merely seeing a browser binary, does not verify #342.
+Prefer a disposable GitHub Actions `ubuntu-22.04` VM. The
+[Core pilot](../../.github/workflows/delivery-automation-validation.yml)
+[ran sandboxed Chromium revision 1255](https://github.com/Oxelio/nolia-platform/actions/runs/50550697960/job/155979019481)
+on its own journeys. It has no entry point for this client and proves neither
+OS-enforced loopback confinement nor observation of blocked attempts for #342.
+Do not repeat a standalone Chromium preflight.
 
-Before Readiness, the Technical Planner and QA / Test Architect must name
-the authorized operator and exact invocation for the private suite on a
-disposable worker. Confirm that sandboxed Chromium, a loopback-only run and
-observation of blocked attempts are available. No change to CI, real account, paid runner
-or relaxation of sandboxing is presumed. If that path is unavailable, report
-the missing prerequisite; do not substitute a mocked browser or a hosted
-profile. During validation, QA independently verifies the built candidate
-and positive controls. Record the exact tested SHA (distinguish PR head from
-the CI merge candidate), comparison base, commands, runner/browser version,
-observed surfaces, outcomes and unavailable evidence.
+Before Ready, the repository maintainer must name and mandate a CI operator
+and authorize the exact ref, one-off job and permitted resources. The
+Technical Planner records that mandate; a QA / Test Architect independent
+of the Developer and operator reviews the plan. If the mandate or entry
+point is missing, stay in Preparing. Proposed entry: the operator pushes a
+reviewed workflow to the temporary `qa/342-private` branch; only that ref
+triggers the one-off, read-only `private-routing` job. This design authorizes
+neither a push nor a run. Do not merge the workflow into `main`, change a
+Core job, add a required check or use a paid runner.
+
+Neither the job nor the suite exists at this baseline. Verify the PR head,
+comparison base and checkout of the exact candidate (the PR merge commit);
+the QA branch's trigger SHA identifies the workflow, not the tested product.
+Build from the verified candidate, stage locked dependencies and pinned
+Chromium before observation, and serve those built assets unchanged. The
+fixture and observers are test-only, outside ordinary runtime composition.
+Proposed invocation inside the isolated environment:
+
+```sh
+node tests/private-routing/run.ts --candidate "$TESTED_SHA" --pr-head "$PR_HEAD_SHA" \
+  --base "$BASE_SHA" --assets apps/ai-workspace-web/dist --fixtures tests/private-routing/fixtures
+```
+
+Defer only the demonstration to the first built private candidate. Put the
+fixture server, harness and sandboxed Chromium in one fresh Linux network
+namespace with only loopback. Run them under an unprivileged user in a clean
+context, with no host sockets, credentials, proxy or Core services. Do not
+weaken the browser sandbox or host protections. Independent QA verifies the
+active sandbox, a reachable fixture and no off-loopback IPv4 or IPv6 route
+without contacting any external service, then verifies every positive control
+and negative assertion in checkpoint D. Browser interception is not OS
+confinement. Record the exact commits, run, commands, runner/browser versions
+and per-control outcomes. Missing, skipped or failing evidence blocks
+acceptance, merge and release of the product candidate. Do not mark #342
+Done in that state.
 
 The Software Architect reviews separation and privacy; the Product / Domain
 Analyst checks compliance with the approved SF, and the Code Reviewer reviews
