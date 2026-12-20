@@ -1,8 +1,8 @@
 # SF-AI-ROUTING-001: Selecting a predefined agent for a task
 
-> **Artifact status:** Approved
+> **Artifact status:** Approved baseline; integrated Web amendment proposed
 >
-> **Content status:** Canonical
+> **Content status:** Canonical for the approved baseline; proposed passages are identified below
 >
 > **Document type:** Functional Specification
 >
@@ -14,6 +14,8 @@
 
 **Approval:** [Human Functional Approval, 18 December 2026](https://github.com/Oxelio/nolia-platform/issues/234#issuecomment-7838390702). This specification describes approved target behavior, not a shipped product, readiness or implementation authority. It incorporates the maintainer’s [free-text decision](https://github.com/Oxelio/nolia-platform/issues/234#issuecomment-7837420070), [remote-analysis consent decision](https://github.com/Oxelio/nolia-platform/issues/234#issuecomment-7837502374) and [installation-default decision](https://github.com/Oxelio/nolia-platform/issues/234#issuecomment-7838021804) into the [initial draft](https://github.com/Oxelio/nolia-platform/issues/234#issuecomment-7828426541).
 
+**Amendment under review:** The maintainer [specified the existing Nolia Web application](https://github.com/Oxelio/nolia-platform/issues/234#issuecomment-7893879213). The proposed additions in §§2, 3, 8, 10 and 13 translate that direction into observable access, privacy and acceptance conditions. The 18 December approval does not cover these additions. [#342](https://github.com/Oxelio/nolia-platform/issues/342) is the private increment; #234 still owns the full V1, including optional explicitly consented remote analysis, real catalogue qualification and overall usability evaluation.
+
 Project sources: [AI Workspace vision](https://github.com/Oxelio/nolia-platform/blob/c5f5b0ffc4a12656f7f7b71ae16235fc5da4bfc5/docs/project/ai-workspace/vision.md), [scope](https://github.com/Oxelio/nolia-platform/blob/c5f5b0ffc4a12656f7f7b71ae16235fc5da4bfc5/docs/project/ai-workspace/scope.md), [specification template](https://github.com/Oxelio/nolia-platform/blob/c5f5b0ffc4a12656f7f7b71ae16235fc5da4bfc5/docs/project/templates/functional-specification.md), [Method Profile §4](https://github.com/Oxelio/nolia-platform/blob/c5f5b0ffc4a12656f7f7b71ae16235fc5da4bfc5/docs/project/project-method-profile.md#4-human-authority-policy) and [delivery ownership](https://github.com/Oxelio/nolia-platform/blob/c5f5b0ffc4a12656f7f7b71ae16235fc5da4bfc5/docs/project/delivery-pipeline.md#2-delivery-platform-and-ownership). Source explorations: [#235](https://github.com/Oxelio/nolia-platform/issues/235#issuecomment-7823339890), [#236](https://github.com/Oxelio/nolia-platform/issues/236#issuecomment-7823396971), [#237](https://github.com/Oxelio/nolia-platform/issues/237#issuecomment-7825712643).
 
 ## 1. Business context / problem
@@ -24,11 +26,15 @@ A model may understand a code change while its agent cannot read the repository,
 
 In a minimal Web app, describe an idea, task or problem in your own words. Get advice you can act on without changing the request. You decide which agent, if any, to use and transfer the original wording yourself.
 
+**Proposed entry point.** Start Nolia as usual. In the existing signed-in Web application, choose **AI Router** (**Routeur IA** in French). You do not need a second site, an extra service, an MCP client or an administrator to enable the page for your account.
+
 ## 3. Actors and authorization
 
 - **Requester:** describes the intended work, constraints and permitted destinations. A request, pasted instruction or preference cannot grant rights the requester does not hold.
 - **Installation operator:** configures one replaceable default analysis model for the installation, without changing application code. Configuration is not permission to transmit.
 - **Analyzer:** interprets the request to help select a profile. **Execution profile:** the predefined agent that could later do the task. Permission to analyze is not permission to share with that agent or to execute the task. A person confirming account, host or resource access can speak only for that scope; the evidence rule is in §12.
+
+**Proposed access.** An ordinary authenticated Nolia user can open the router by navigation or directly. While Nolia is still resolving identity, keep the requested destination without displaying the editor. If sign-in is required, use normal Nolia sign-in, including a required second factor, then return to the router. Carry only the known router destination, never a request, answer or arbitrary return address. Nolia sign-in grants neither access to a recommended profile nor consent to share anything with it.
 
 ## 4. Scope and non-goals
 
@@ -60,6 +66,8 @@ The decision uses the request or private answers, allowed destinations, fixed pr
 
 Show the profile’s four fixed settings, the reason it fits this task, material limits, and how current the decisive evidence is. For a tie, show what the profiles share and let the user choose; display order is not rank. Only a recommendation offers manual handoff. Make the user’s **original text** available unchanged, separate from explanations and any shorter analysis brief. The user selects/copies it themselves. The app does not write to the clipboard, populate an external form or start a session.
 
+**Proposed private interaction.** Opening the page, typing and pasting do not start an analysis. The user explicitly asks for private advice. Keep the original in this tab while they work on the page. Editing it, even undoing back to the same words, withdraws the old advice and handoff. Withdraw advice when its decisive evidence expires, even without an edit. Leaving or reloading the page, signing out, losing the session or changing accounts must not restore a previous draft, answer, result or handoff.
+
 ## 9. Errors, edge cases and failure behavior
 
 Exclude a malformed profile; if the catalogue cannot support any reliable assessment, report unavailability. A refusal, cancellation, edit or analyzer failure must not trigger another transmission or a silent substitution. Offer private questions instead. If an authorized attempt fails, do not promise its payload never reached the recipient.
@@ -69,6 +77,8 @@ Exclude a malformed profile; if the catalogue cannot support any reliable assess
 Typing, pasting and asking for advice are **not consent**. Before any remote analysis, show the **actual named recipient**, not just a model label, and the **exact outgoing payload, including metadata**. The user may prepare a separate, reduced brief; the app never rewrites the original. Require an affirmative decision for that specific version and recipient. A change to text, metadata or recipient invalidates consent: show the new preview and obtain new consent before sending. If disclosure is forbidden, uncertain or declined, do not transmit. Use private questions instead.
 
 Do not send unapproved content for classification, previews, logging or telemetry. No silent retries or failover, no stored prompt history, no automatic transfer to the execution agent. Its eligibility must reflect the material the user would actually hand off, not just a reduced brief approved for the analyzer. No provider retention contract is assumed.
+
+**Proposed boundary for the integrated page.** Signing in, fetching Nolia's own page assets or updating the usual unread count is normal. The router must not initiate an extra request to Nolia or elsewhere to enter, clarify, assess or offer manual handoff. No draft, structured answer, derived identifier or result may be attached to those ordinary requests, their URLs, logs or telemetry, or saved in application storage. A private recommendation may name a permitted remote profile without contacting it. No outgoing analysis is enabled by this increment; the specific consent requirements above continue to apply separately to the full V1.
 
 ## 11. Functional alternatives considered
 
@@ -92,10 +102,18 @@ Approved acceptance criteria; **not executed product tests**. The [frozen #237 f
 - [ ] **AC6 · Configuration and handoff.** The operator can replace the installation default without changing code; no workspace/request picker or silent replacement. A recommendation shows all four settings, reasons, limits and manual next step. Even when the analyzer saw a reduced brief, the handoff preserves the original wording and line breaks. Zero application clipboard writes, external form submissions, agent launches or downstream chains.
 - [ ] **AC7 · Evaluation.** Proposed usability check: four people on matched synthetic tasks without help, each distinguishing a recommendation from withheld advice and demonstrating the right next step. Use separate, counterbalanced tasks against manual selection; record time and errors descriptively. For any later analyzer replacement, use the same cases to compare suitability, clarifications and invalid recommendations (target: zero); report latency and cost only if actually measured. No live trial, savings target or measured benefit is claimed here.
 
+### Proposed integrated acceptance for the private increment
+
+These are proposed additions, not replacements for AC1–AC7 or evidence that any test has passed.
+
+- [ ] **Entry and identity.** From an ordinary installation with MCP disabled, a non-admin signs in, follows the router link in the existing navigation and returns to the same page after a direct-link sign-in. A cold authenticated reload waits for identity and opens a blank editor. No outside return URL is honored and no prior user's draft or result appears after sign-out, session loss, account change or a back navigation.
+- [ ] **Private advice within a normal shell.** With different synthetic markers for draft and structured answers, distinguish expected shell requests from extra requests, including same-origin, blocked and empty attempts. Require zero routing-triggered transport, persistence, cross-context disclosure or application logging of routing data, and no clipboard write, launch or form handoff by the app. Hold other conditions fixed while typing, assessing, editing, undoing and waiting through normal notification activity.
+- [ ] **An honest result in the installed app.** With no admitted profiles there is no verified recommendation or handoff; do not display a demo profile. In a separate test-only composition, demonstrate AC1–AC3 and the private portions of AC4–AC6 using the same feature. A clearly labelled fixture and a passing test are not evidence of actual account access, the optional analyzer or AC7.
+
 ## 14. Human approval
 
-**Decision:** Approved.
+**Baseline decision:** Approved. The integrated Web amendment above is **proposed**. Human Functional Approval of its revised access, privacy and acceptance conditions has not been recorded.
 
-**Approved scope:** V1 functional behavior and AC1–AC7, including the two defaults in §12 and the later rule for competing soft preferences.
+**Previously approved scope:** V1 functional behavior and AC1–AC7, including the two defaults in §12 and the later rule for competing soft preferences.
 
 **Authority / record:** [Original specification](https://github.com/Oxelio/nolia-platform/issues/234#issuecomment-7838246656), [human approval](https://github.com/Oxelio/nolia-platform/issues/234#issuecomment-7838390702), [competing preferences](https://github.com/Oxelio/nolia-platform/issues/234#issuecomment-7842257282), and [catalogue ownership](https://github.com/Oxelio/nolia-platform/issues/234#issuecomment-7842877451). This record does not choose an analyzer, execution profile, provider or delivery topology; it does not authorize implementation, transfer, deployment or spending.

@@ -8,8 +8,11 @@
 
 ## First increment: intelligent agent routing
 
-In the intended minimal web application, a person describes an idea, task or
-problem. The application recommends one of the **predefined agent profiles**.
+In the first Web journey, a person describes an idea, task or problem. The
+[functional specification](../../specifications/SF-AI-ROUTING-001.md)
+distinguishes the approved routing behavior from its proposed entry in the
+existing Nolia Web app. The router recommends a **predefined agent profile**
+only when its suitability and eligibility can be established.
 Each profile has a fixed execution environment (harness), model, reasoning
 configuration and persona. The application explains the choice and shows the
 configuration. The user manually transfers the request to the chosen agent;
