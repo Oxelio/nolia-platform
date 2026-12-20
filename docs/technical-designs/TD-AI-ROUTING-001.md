@@ -37,9 +37,9 @@ administrator privileges. Opening it does not start assessment.
 
 - On a direct link or cold reload, wait for the existing session query,
   including when it is paused. Do not lose the path or show private state
-  while identity is unresolved. A session lookup failure is not an
-  authenticated result. In an absent or expired session, redirect to normal
-  sign-in; do not create a router session or call the API to check profiles.
+  while identity is unresolved. If IAM confirms there is no session, use
+  normal sign-in. An unavailable lookup is neither a confirmed identity nor
+  a confirmed sign-out. Do not create a router session or query profiles.
 - Carry only a fixed router continuation, proposed as
   `/signin?destination=ai-router`, never an arbitrary return address.
   Recognize that single literal marker on its own and map it to `/ai/router`.
@@ -50,13 +50,29 @@ administrator privileges. Opening it does not start assessment.
   fallback. Preserve the existing narrowly validated
   [OAuth consent continuation](../../apps/web/src/lib/oauth-continuation.ts);
   its protocol validator does not gain a router alternative.
-- Key the private page lifetime to the current shell identity. Clear the
-  draft, answers, decision, tie choice, handoff and pending callbacks on
-  route exit, reload, sign-out, observed session loss or identity change.
-  Never render prior content while resolving the next account. A restored
-  history page must not resurrect sensitive UI: discard it if continuity
-  is uncertain. Use the shell's established identity changes, not a separate
-  poll or a claim that an offline tab can detect an unseen revocation.
+- Key the private interaction to the confirmed shell identity and its session
+  lifetime. Clear the draft, answers, decision, tie choice, handoff and
+  pending callbacks on route exit, reload, sign-out, observed session loss or
+  identity change. A successful unread-count response does not establish
+  who is signed in.
+- While the router is mounted, an ordinary protected shell request for the
+  current session can return HTTP 401 with `authentication.unauthorized`,
+  for example the unread-count query. Today the [shell](../../apps/web/src/App.tsx)
+  does not pass that refusal to its [cached identity](../../apps/web/src/hooks/useCurrentUser.ts).
+  On the first such response, clear the cached `currentUser` and the private
+  interaction immediately, before retry, redirect or revalidation. Marking
+  the query stale leaves its old value readable. Ignore completions from the
+  retired session. Reopen only after IAM confirms the current identity,
+  with a blank editor even for the same account. A timeout, offline error,
+  5xx or resource-specific denial is not this session refusal. Do not add a
+  poll or claim to detect a revocation that the shell has not observed.
+- Clear private content on full-document departure as well as SPA route exit;
+  do not rely on an unmount when the browser can freeze the entire document.
+  On restoration keep the old UI unavailable from the first visible frame;
+  do not trust a frozen identity or browser-restored form values. If the
+  ordinary shell has not yet reconfirmed identity, keep the editor gated
+  rather than starting a router probe. The history check below also covers
+  an intentionally non-restorable document.
 
 ## Responsibilities and public contract
 
@@ -205,9 +221,9 @@ passes do not qualify the new composition.
 stack, opens its canonical HTTPS origin, signs in with a disposable,
 ordinary test account and follows **AI Router**. No second command to serve a
 router, alternate port, admin promotion, MCP enrollment, preview or query
-switch. Try direct entry, cold reload, sign-in return, sign-out and identity
-change with invented input; no other account gets prior state, including on
-back. The normal catalogue contains only admitted entries; if it is valid but
+switch. Try direct entry, cold reload and sign-in return. Check loss of
+session in a still-open tab and history restoration separately as specified
+below. The normal catalogue contains only admitted entries; if it is valid but
 empty, display no verified profile and no handoff. Inspect the built image
 and dependency graph for exclusion of synthetic catalogues, harnesses and
 hooks. This lane is the evidence for the shipped entry and normal composition.
@@ -245,11 +261,54 @@ what was actually covered; do not infer coverage from a common source tree.
   credentials mode. See the [shell](../../apps/web/src/App.tsx) and
   [Web API client](../../apps/web/src/services/api.ts). Separately inventory
   the exact same-origin static document/lazy assets in the built manifest
-  and ordinary auth exchanges **only in their own sign-in phase**, before
-  entering a draft. Do not broadly allow `/v1/*`, the origin, or arbitrary
-  same-path GETs. Match each request to its shell initiator/action and
-  frequency, not just its URL. Keep browser-added metadata distinct from
-  application headers and reject extra or altered calls even without markers.
+  and the exact reads for the ordinary sign-in/profile views before entering
+  a draft (for example `GET /v1/iam/capabilities` when sign-in mounts).
+  Match each request to its tab, view, initiator, phase, shape and frequency,
+  not just its URL. No wildcard for the origin, `/v1/*` or same-path GETs.
+  Distinguish browser-added metadata from application headers; reject extra
+  or altered calls even without markers.
+- **Explicit IAM actions.** Initial sign-in and later re-entry each allow one
+  `POST /v1/iam/signin` only from the tab submitting the form, and one
+  `POST /v1/iam/mfa/challenge/verify` only if a second factor is requested
+  and submitted. A deliberate Profile sign-out allows one bodyless, queryless
+  `POST /v1/iam/signout` in that tab only. The sign-in and challenge bodies
+  have only the existing IAM fields (login and password; challenge ID and
+  code, respectively). Keep all three calls same-origin with no query or
+  feature-supplied headers; record no credential values. Reaching sign-in
+  may load its inventoried reads/assets, not submit a form. No IAM action
+  or page load allows routing material in a request.
+- **Session loss without route exit.** After one disposable login, leave tab
+  A on the marked router with a visible result; in the controlled lane also
+  open the selectable original. Open Profile in tab B in the same session.
+  Observe a successful ordinary unread-count read in A. Sign out in B and
+  wait for server confirmation; **do not sign back in yet**. While A is still
+  mounted with a fresh identity cache, keep or return focus to A without
+  navigating. Observe its ordinary unread-count GET receive HTTP 401 with
+  `authentication.unauthorized` from the local service, then its private
+  content and handoff disappear without another identity result. Do not
+  reload A or issue a probe. A mock 401, B's redirect or a clean remount is
+  not this witness. In a component test, hold navigation and revalidation
+  pending: the cache and private state must already be cleared, and late
+  completions cannot restore them. Contrast a 5xx or transport failure with the refusal.
+  Only after the mounted-tab witness, sign in as a second disposable account
+  in B. A can reopen an empty editor only after its own successful IAM
+  identity read for that account. Check same-account re-entry as well.
+- **Document history.** Check React route exit/return and reload, but do not
+  count either as a back-forward cache (BFCache) restore. In a separate case,
+  navigate A from the populated router to a different top-level document;
+  sign out in B while A is away, then use Back in A. Inventory those exact
+  navigations as user actions. The
+  [pinned Playwright Chromium defaults](https://github.com/microsoft/playwright/blob/v1.65.1/packages/playwright-core/src/server/chromium/chromiumSwitches.ts#L68)
+  disable BFCache. Use a BFCache-capable launch with the same sandbox and
+  confinement. Require a browser-issued `pageshow.persisted === true` on A's
+  original document, with no prior content visible on restoration or after
+  IAM resolves. If the product deliberately makes the router document
+  non-restorable, establish the product-specific cause and a fresh document
+  on Back; independently restore a cacheable control document
+  (`pageshow.persisted === true`) under the same origin, browser, launch,
+  instrumentation, session change and traversal. A reload or a false flag by
+  itself proves neither path. Without the applicable witness, report **not
+  demonstrated**.
 - Exercise idle polling plus edit, assess and handoff, looking for attempted
   outputs before delivery or interception, including blocked requests,
   URL/history (including state), outgoing browser-context messages even
