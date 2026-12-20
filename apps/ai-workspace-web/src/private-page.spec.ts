@@ -274,11 +274,87 @@ describe("private editor and handoff", () => {
     const first = s.begin();
     s.invalidate();
     const current = s.begin();
-    expect(s.accept(first, { kind: "unavailable" }, "a")).toBe(false);
-    expect(s.accept(current, { kind: "no-match", reason: "empty" }, "b")).toBe(
-      true,
+    expect(s.accept(first, { kind: "unavailable", recheckAt: null }, "a")).toBe(
+      false,
     );
+    expect(
+      s.accept(
+        current,
+        { kind: "no-match", reason: "empty", recheckAt: null },
+        "b",
+      ),
+    ).toBe(true);
     expect(s.choose("bad")).toBe(false);
     expect(s.handoffAllowed()).toBe(false);
+  });
+});
+
+describe("time-bound negative advice", () => {
+  const data = catalogue([profile]);
+  it.each(["timer", "focus", "pageshow", "visibilitychange"])(
+    "withdraws a dated denial on %s and offers no stale handoff",
+    (event) => {
+      start({
+        ...data,
+        evidence: data.evidence.map((e) =>
+          e.facet === "resource"
+            ? { ...e, decision: "denied", expiresAt: 170 }
+            : e,
+        ),
+      });
+      allow();
+      edit("synthetic");
+      click("Get private advice");
+      vi.advanceTimersByTime(19);
+      expect(document.querySelector("h2")?.textContent).toBe("No match");
+      if (event === "timer") {
+        vi.advanceTimersByTime(1);
+      } else {
+        vi.setSystemTime(170);
+        (event === "visibilitychange" ? document : window).dispatchEvent(
+          new Event(event),
+        );
+      }
+      expect(document.querySelector("h2")).toBeNull();
+      expect(document.body.textContent).toContain("Advice expired");
+      expect(area("handoff")).toBeNull();
+      click("Get private advice");
+      expect(document.querySelector("h2")?.textContent).toBe(
+        "Needs confirmation",
+      );
+      expect(document.body.textContent).toContain(
+        "resource must be checked by Owner A",
+      );
+      expect(document.body.textContent).not.toContain(
+        "Show original for manual handoff",
+      );
+    },
+  );
+  it("shows both known and unowned checks, then withdraws confirmation at its next change", () => {
+    start({
+      ...data,
+      evidence: data.evidence
+        .filter((e) => e.facet !== "authority")
+        .map((e) => (e.facet === "resource" ? { ...e, observedAt: 170 } : e)),
+    });
+    allow();
+    edit("synthetic");
+    click("Get private advice");
+    const result = document.querySelector("#advice");
+    expect(result?.textContent).toContain(
+      "resource must be checked by Owner A",
+    );
+    expect(result?.textContent).toContain(
+      "authority remains unknown; no verifier",
+    );
+    expect(result?.querySelector("article,button")).toBeNull();
+    vi.advanceTimersByTime(20);
+    expect(document.body.textContent).toContain("Advice expired");
+    click("Get private advice");
+    expect(result?.textContent).toContain("No verified match");
+    expect(result?.textContent).toContain("authority remains unknown");
+    vi.advanceTimersByTime(30);
+    expect(result?.textContent).toContain("Advice expired");
+    expect(area("handoff")).toBeNull();
   });
 });

@@ -1,10 +1,10 @@
 import type { Verified } from "./eligibility.policy.js";
 import type {
   Answers,
-  AssessRoutingOutput,
   Choice,
   Intent,
   Preference,
+  RoutingDecision,
 } from "./routing.types.js";
 export const intentPersonas: Record<Intent, string | null> = {
   explore: "idea-analyst",
@@ -52,8 +52,7 @@ function pick(
   items: readonly Verified[],
   intent: Intent,
   a: Answers,
-  recheckAt: number,
-): AssessRoutingOutput {
+): RoutingDecision {
   const candidates = choices(items, intent, a);
   const byRole = prioritized(candidates, "persona", "read-only"),
     byHarness = prioritized(candidates, "read-only", "persona");
@@ -63,10 +62,9 @@ function pick(
   return {
     kind: "recommended",
     choices: a.priority === "read-only" ? byHarness : byRole,
-    recheckAt,
   };
 }
-function signature(result: AssessRoutingOutput) {
+function signature(result: RoutingDecision) {
   return result.kind === "recommended"
     ? JSON.stringify(result.choices.map((c) => c.profile.id))
     : result.kind;
@@ -74,15 +72,14 @@ function signature(result: AssessRoutingOutput) {
 export function select(
   items: readonly Verified[],
   a: Answers,
-  recheckAt: number,
-): AssessRoutingOutput {
+): RoutingDecision {
   if (a.intent !== null) {
-    return pick(items, a.intent, a, recheckAt);
+    return pick(items, a.intent, a);
   }
-  const fallback = pick(items, "other", a, recheckAt);
+  const fallback = pick(items, "other", a);
   if (
     (Object.keys(intentPersonas) as Intent[]).some(
-      (i) => signature(pick(items, i, a, recheckAt)) !== signature(fallback),
+      (i) => signature(pick(items, i, a)) !== signature(fallback),
     )
   ) {
     return { kind: "clarify", question: "intent" };

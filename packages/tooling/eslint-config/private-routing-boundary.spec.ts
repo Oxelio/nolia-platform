@@ -1,8 +1,11 @@
 import { readFileSync } from "node:fs";
+import { resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 
-import { ESLint } from "eslint";
+import { ESLint, Linter } from "eslint";
 import { describe, expect, it } from "vitest";
+
+import { createPrivateRoutingBoundary } from "./private-routing-boundary.ts";
 
 const root = new URL("../../../", import.meta.url),
   app = "apps/ai-workspace-web",
@@ -95,5 +98,116 @@ describe("private-client boundary in the actual workspaces", () => {
     );
     expect(json("tsconfig.json").compilerOptions.lib).toEqual(["es2023"]);
     expect(json("tsconfig.json").compilerOptions.types).toEqual([]);
+  });
+});
+
+describe("statically identifiable alternatives in the effective rule", () => {
+  it.each([
+    ["apps/web", "src/probe.ts", "void import(`@nolia/agent-routing`);", false],
+    [
+      "apps/web",
+      "src/probe.ts",
+      'const name="agent-routing"; void import(`@nolia/${name}`);',
+      false,
+    ],
+    [
+      "apps/web",
+      "src/probe.ts",
+      'const x="@nolia/"+"ai-workspace-web"; void require(x);',
+      false,
+    ],
+    ["apps/web", "src/probe.ts", 'const x="./App"; void import(x);', true],
+    ["apps/web", "src/probe.ts", "void import(runtimePath);", true],
+    [
+      "apps/web",
+      "src/probe.ts",
+      'const x="@nolia/agent-routing" as const; void import(x);',
+      false,
+    ],
+    [
+      app,
+      "src/probe.ts",
+      'void import("@nolia/agent-routing" satisfies string);',
+      true,
+    ],
+    [
+      app,
+      "src/probe.ts",
+      'const x="@nolia/"+"agent-routing"; void import(x);',
+      true,
+    ],
+    [
+      app,
+      "src/probe.ts",
+      'const x="@architecture/"+"iam"; void import(x);',
+      false,
+    ],
+    [app, "src/probe.ts", "void import(runtimePath);", false],
+    [
+      domain,
+      "src/application/probe.ts",
+      "void import(`../domain/routing.types.js`);",
+      true,
+    ],
+    [
+      domain,
+      "src/domain/probe.ts",
+      'void import("../application/"+"assess-routing.use-case.js");',
+      false,
+    ],
+  ] as const)(
+    "%s/%s: %s allowed=%s",
+    async (workspace, filePath, code, allowed) => {
+      const engine = new ESLint({
+        cwd: fileURLToPath(new URL(workspace + "/", root)),
+      });
+      const [result] = await engine.lintText(code, { filePath });
+      expect(result?.fatalErrorCount).toBe(0);
+      expect(
+        result?.messages.some(
+          (m) => m.ruleId === "nolia/private-routing" && m.severity === 2,
+        ),
+      ).toBe(!allowed);
+    },
+  );
+  it("uses only repo-relative workspace segments when the checkout sits under src", () => {
+    // The parent deliberately resembles a real private workspace AND contains /src/.
+    const cwd = fileURLToPath(
+      new URL("apps/ai-workspace-web/src/nested-checkout/", root),
+    );
+    const rule = createPrivateRoutingBoundary(cwd),
+      linter = new Linter({ cwd });
+    const inspect = (filename: string, code: string) =>
+      linter
+        .verify(
+          code,
+          [
+            {
+              files: ["**/*.js"],
+              plugins: { nolia: { rules: { boundary: rule } } },
+              rules: { "nolia/boundary": "error" },
+            },
+          ],
+          { filename: resolve(cwd, filename) },
+        )
+        .map((m) => m.ruleId);
+    expect(
+      inspect("apps/web/build-config.js", 'import "@nolia/agent-routing";'),
+    ).toEqual([]);
+    expect(
+      inspect("apps/web/src/file.js", 'import "@nolia/agent-routing";'),
+    ).toEqual(["nolia/boundary"]);
+    expect(
+      inspect(
+        "apps/ai-workspace-web/src/file.js",
+        'import "@nolia/agent-routing";',
+      ),
+    ).toEqual([]);
+    expect(
+      inspect(
+        "apps/ai-workspace-web/src/file.js",
+        'import "../../web/src/App.js";',
+      ),
+    ).toEqual(["nolia/boundary"]);
   });
 });

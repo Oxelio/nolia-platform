@@ -75,7 +75,7 @@ export interface AssessRoutingInput {
 export interface MissingFact {
   profileId: string;
   facet: Facet;
-  verifier: string;
+  verifier: string | null;
 }
 export interface Choice {
   profile: Profile;
@@ -86,9 +86,14 @@ export interface Choice {
 }
 export type NoMatch =
   "empty" | "unsupported" | "forbidden" | "unavailable" | "unverified";
-export type AssessRoutingOutput =
-  | { kind: "recommended"; choices: readonly Choice[]; recheckAt: number }
+export type RoutingDecision =
+  | { kind: "recommended"; choices: readonly Choice[] }
   | { kind: "clarify"; question: "intent" | "priority" | "destination" }
   | { kind: "confirm"; checks: readonly MissingFact[] }
-  | { kind: "no-match"; reason: NoMatch }
+  | { kind: "no-match"; reason: NoMatch; checks?: readonly MissingFact[] }
   | { kind: "unavailable" };
+
+/** Earliest time the displayed decision changes; null for an untimed outcome. */
+export type AssessRoutingOutput = RoutingDecision & {
+  recheckAt: number | null;
+};

@@ -38,10 +38,10 @@ The demonstration is **not** confidential-data handling or acceptance evidence.
    test "$(git show -s --format=%P HEAD)" = "$BASE_SHA $PR_HEAD_SHA"
    pnpm install --frozen-lockfile
    pnpm --filter '@nolia/ai-workspace-web...' build
-   pnpm --filter @nolia/private-routing-qualification exec playwright install --with-deps chromium
+   pnpm --filter @nolia/private-routing-qualification exec playwright install --with-deps --no-shell chromium
    ```
 
-   Use the pinned Playwright browser, not a different executable. Install
+   The qualification explicitly selects the pinned full Chromium channel in headless mode, not the separate headless shell: the sandbox check reads Chromium’s built-in sandbox status page. Keep the sandbox enabled; do not substitute a system browser. Install
    system packages during staging, not during observation. Keep the checkout
    pristine and built assets unchanged. No Core infrastructure is needed.
 
@@ -81,7 +81,10 @@ The demonstration is **not** confidential-data handling or acceptance evidence.
    evidence; a changed candidate needs fresh affected checks. Independent QA
    compares the results with the TD (including exact input comparison, ambiguity,
    tie, expiry, edit/undo and keyboard-selected normalized text), and assesses
-   whether all material surfaces have evidence. A failed, missing or skipped
+   whether all material surfaces have evidence. In particular retain the separate
+   cache key and Response-body results, each empty sender-side destination
+   check (including a cancelled-before-network request), and withdrawal
+   immediately after editing and again after undo. A failed, missing or skipped
    control, unavailable sandbox, outdated identity or omitted material surface
    **blocks acceptance and integration**. A green ordinary CI is not a substitute.
    Dispose of the VM afterwards. This command does not deploy or publish.

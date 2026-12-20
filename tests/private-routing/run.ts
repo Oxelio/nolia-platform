@@ -60,6 +60,7 @@ async function main() {
   const site = await serve(values.assets, at);
   try {
     const browser = await chromium.launch({
+      channel: "chromium",
       headless: true,
       chromiumSandbox: true,
     });

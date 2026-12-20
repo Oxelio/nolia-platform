@@ -136,16 +136,32 @@ async function readyBrowser(
   }
   await p.goto(origin + (name === "ordinary" ? "/" : "/fixture/" + name));
   await p.getByRole("button", { name: "Get private advice" }).waitFor();
+  let armedFrom = 0;
+  async function arm() {
+    armedFrom = await p.evaluate(() => window.__noliaQaReceipts.length);
+    traffic.arm();
+  }
   async function noOutput() {
-    const rows = await p.evaluate(() => window.__noliaQaReceipts);
+    const rows = await p.evaluate(async () => {
+      await window.__noliaQaFlush();
+      return window.__noliaQaReceipts;
+    });
+    assert.ok(
+      !rows.slice(armedFrom).some((r) => r.contact),
+      "Sender attempted a network action after initial assets loaded",
+    );
     assert.ok(
       !rows.some(
         (r) =>
           r.marks.some(Boolean) ||
           r.target ||
-          ["clipboard", "legacy-clipboard", "form", "launch"].includes(
-            r.surface,
-          ),
+          [
+            "clipboard",
+            "legacy-clipboard",
+            "form",
+            "launch",
+            "observer-error",
+          ].includes(r.surface),
       ),
       "Unexpected application output",
     );
@@ -161,7 +177,7 @@ async function readyBrowser(
       "Application contacted an unstaged destination or attempted a network request during assessment",
     );
   }
-  return { c, p, traffic, noOutput };
+  return { c, p, arm, noOutput };
 }
 async function details(p: Page) {
   await p.getByLabel("Named resource").fill(factMark);
@@ -173,7 +189,7 @@ const ask = (p: Page) =>
 export async function journeys(browser: Browser, origin: string) {
   const normal = await readyBrowser(browser, origin, "ordinary");
   try {
-    normal.traffic.arm();
+    await normal.arm();
     await normal.p.getByLabel("Your original request").fill(draftMark);
     await ask(normal.p);
     await normal.p
@@ -186,7 +202,7 @@ export async function journeys(browser: Browser, origin: string) {
   }
   const historical = await readyBrowser(browser, origin, "frozen");
   try {
-    historical.traffic.arm();
+    await historical.arm();
     const p = historical.p;
     await p.getByLabel("Your original request").fill(draftMark);
     await p.getByLabel("Named resource").fill(factMark);
@@ -212,14 +228,10 @@ export async function journeys(browser: Browser, origin: string) {
     "unverified",
     "broken",
   ] as const) {
-    const { c, p, traffic, noOutput } = await readyBrowser(
-      browser,
-      origin,
-      name,
-    );
+    const { c, p, arm, noOutput } = await readyBrowser(browser, origin, name);
     try {
       const probe = await observeEntry(c, p);
-      traffic.arm();
+      await arm();
       await details(p);
       const draft = draftMark + "  café\r\n\tindented  \r\n\r\nfin\r\n";
       const captured = await paste(c, p, origin, draft);
@@ -261,16 +273,42 @@ export async function journeys(browser: Browser, origin: string) {
           4,
           "Expected each assessment at the real entry",
         );
+        const recommendation = p.getByRole("heading", {
+          name: "Recommended profile",
+        });
+        const offer = p.getByRole("button", {
+          name: "Show original for manual handoff",
+        });
+        const handoff = p.getByLabel("Original for manual handoff");
+        await recommendation.waitFor();
+        assert.equal(await keyboardOffer(p), captured2);
+        assert.ok(await handoff.isVisible());
+        const withdrawn = async () => {
+          assert.equal(
+            await recommendation.count(),
+            0,
+            "A stale recommendation survived an edit",
+          );
+          assert.equal(
+            await offer.count(),
+            0,
+            "A stale handoff offer survived an edit",
+          );
+          assert.equal(
+            await handoff.count(),
+            0,
+            "A stale original survived an edit",
+          );
+        };
         const ed = p.getByLabel("Your original request");
         await ed.focus();
         await p.keyboard.press("Control+End");
         await p.keyboard.type("!");
+        assert.equal(await ed.inputValue(), captured2 + "!");
+        await withdrawn();
         await p.keyboard.press("Control+z");
         assert.equal(await ed.inputValue(), captured2);
-        assert.equal(
-          await p.getByLabel("Original for manual handoff").count(),
-          0,
-        );
+        await withdrawn();
         probe.interrupt();
         await ask(p);
         assert.equal(

@@ -18,8 +18,10 @@ type Eligibility =
   | { kind: "verified"; value: Verified }
   | { kind: "unknown"; checks: MissingFact[] }
   | { kind: "excluded"; reason: NoMatch };
+
 function scopeMatches(e: Attestation, p: Profile, a: Answers) {
   return (
+    !e.invalidated &&
     e.profileId === p.id &&
     e.account === p.account &&
     e.destination === p.destination &&
@@ -34,34 +36,48 @@ function refusal(f: Facet): NoMatch {
   }
   return f === "harness" ? "unsupported" : "forbidden";
 }
-export function eligibility(
-  p: Profile,
-  a: Answers,
-  evidence: readonly Attestation[],
-  at: number,
-): Eligibility {
+function staticExclusion(p: Profile, a: Answers) {
   if (!a.required.every((c) => p.capabilities.includes(c))) {
-    return { kind: "excluded", reason: "unsupported" };
+    return "unsupported";
   }
-  if (!a.allowedDestinations?.includes(p.destination)) {
-    return { kind: "excluded", reason: "forbidden" };
-  }
-  const scoped = evidence.filter(
-    (e) =>
-      scopeMatches(e, p, a) &&
-      !e.invalidated &&
-      e.observedAt <= at &&
-      at < e.expiresAt,
-  );
-  return assessScopedEvidence(p, scoped);
+  return a.allowedDestinations?.includes(p.destination) ? null : "forbidden";
 }
+/** Only the scoped evidence of a compatible, permitted profile can change advice. */
+export function prepare(a: Answers, c: Catalogue, at: number) {
+  const candidates: { profile: Profile; evidence: Attestation[] }[] = [],
+    failures = new Set<NoMatch>(),
+    boundaries = new Set<number>();
+  for (const profile of c.profiles.toSorted((x, y) =>
+    x.id < y.id ? -1 : Number(x.id > y.id),
+  )) {
+    const reason = staticExclusion(profile, a);
+    if (reason) {
+      failures.add(reason);
+      continue;
+    }
+    const evidence = c.evidence.filter(
+      (e) => scopeMatches(e, profile, a) && e.expiresAt > at,
+    );
+    for (const e of evidence) {
+      if (e.observedAt > at) {
+        boundaries.add(e.observedAt);
+      }
+      boundaries.add(e.expiresAt);
+    }
+    candidates.push({ profile, evidence });
+  }
+  return {
+    candidates,
+    failures,
+    boundaries: [...boundaries].sort((x, y) => x - y),
+  };
+}
+
 function assessScopedEvidence(
   profile: Profile,
   scoped: readonly Attestation[],
 ): Eligibility {
   const checks: MissingFact[] = [];
-  let missing = false,
-    actionable = true;
   let observedAt = Infinity,
     expiresAt = Infinity;
   for (const facet of facets) {
@@ -74,40 +90,36 @@ function assessScopedEvidence(
     if (confirmed.length > 0 && !denied) {
       observedAt = Math.min(observedAt, ...confirmed.map((e) => e.observedAt));
       expiresAt = Math.min(expiresAt, ...confirmed.map((e) => e.expiresAt));
-      continue;
-    }
-    missing = true;
-    const verifier = profile.verifiers?.[facet] ?? current[0]?.source;
-    if (verifier) {
-      checks.push({ profileId: profile.id, facet, verifier });
     } else {
-      actionable = false;
+      checks.push({
+        profileId: profile.id,
+        facet,
+        verifier: profile.verifiers?.[facet] ?? current[0]?.source ?? null,
+      });
     }
   }
-  if (missing) {
-    return { kind: "unknown", checks: actionable ? checks : [] };
-  }
-  return { kind: "verified", value: { profile, observedAt, expiresAt } };
+  return checks.length
+    ? { kind: "unknown", checks }
+    : { kind: "verified", value: { profile, observedAt, expiresAt } };
 }
-export function collect(a: Answers, c: Catalogue, at: number) {
+export function collect(basis: ReturnType<typeof prepare>, at: number) {
   const verified: Verified[] = [],
     checks: MissingFact[] = [],
-    failures = new Set<NoMatch>();
-  let unknown = false;
-  for (const p of c.profiles.toSorted((x, y) =>
-    x.id < y.id ? -1 : Number(x.id > y.id),
-  )) {
-    const e = eligibility(p, a, c.evidence, at);
+    failures = new Set(basis.failures);
+  for (const { profile, evidence } of basis.candidates) {
+    const current = evidence.filter(
+      (e) => e.observedAt <= at && at < e.expiresAt,
+    );
+    const e = assessScopedEvidence(profile, current);
     if (e.kind === "verified") {
       verified.push(e.value);
     } else if (e.kind === "excluded") {
       failures.add(e.reason);
     } else {
-      unknown = true;
       checks.push(...e.checks);
     }
   }
-  const reason: NoMatch = unknown
+  const reason: NoMatch = checks.length
     ? "unverified"
     : ((["forbidden", "unavailable", "unsupported"] as const).find((v) =>
         failures.has(v),

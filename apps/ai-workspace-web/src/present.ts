@@ -1,6 +1,7 @@
 import type {
   AssessRoutingOutput,
   Choice,
+  MissingFact,
   Preference,
 } from "@nolia/agent-routing";
 
@@ -37,6 +38,15 @@ const clarificationPrompts = {
     "Choose a permitted destination or explicitly rule out disclosure, then reassess.",
   ],
 } as const;
+function missingFacts(host: HTMLElement, facts: readonly MissingFact[]) {
+  for (const fact of facts) {
+    const detail =
+      fact.verifier === null
+        ? "remains unknown; no verifier has been identified."
+        : "must be checked by " + fact.verifier + ".";
+    host.append(node("p", fact.profileId + ": " + fact.facet + " " + detail));
+  }
+}
 function describe(c: Choice) {
   const p = c.profile;
   const card = node("article");
@@ -101,6 +111,7 @@ export function renderDecision(
       node("h2", r.reason === "unverified" ? "No verified match" : "No match"),
       node("p", noMatch[r.reason]),
     );
+    missingFacts(host, r.checks ?? []);
     return;
   }
   if (r.kind === "clarify") {
@@ -110,19 +121,7 @@ export function renderDecision(
   }
   if (r.kind === "confirm") {
     host.append(node("h2", "Needs confirmation"));
-    for (const c of r.checks) {
-      host.append(
-        node(
-          "p",
-          c.profileId +
-            ": " +
-            c.facet +
-            " must be checked by " +
-            c.verifier +
-            ".",
-        ),
-      );
-    }
+    missingFacts(host, r.checks);
     return;
   }
   host.append(

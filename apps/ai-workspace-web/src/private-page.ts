@@ -75,7 +75,7 @@ export function mountPrivatePage(host: HTMLElement, source: CatalogueSource) {
     }
     if (
       c.catalogue !== serializeCatalogue(snapshot()) ||
-      (c.decision.kind === "recommended" && Date.now() >= c.decision.recheckAt)
+      (c.decision.recheckAt !== null && Date.now() >= c.decision.recheckAt)
     ) {
       clear("Advice expired or evidence changed. Assess again.");
       return false;
@@ -84,8 +84,8 @@ export function mountPrivatePage(host: HTMLElement, source: CatalogueSource) {
   }
   function schedule() {
     clearTimeout(timer);
-    const r = session.current?.decision;
-    if (r?.kind !== "recommended") {
+    const deadline = session.current?.decision.recheckAt;
+    if (deadline === undefined || deadline === null) {
       return;
     }
     timer = setTimeout(
@@ -94,7 +94,7 @@ export function mountPrivatePage(host: HTMLElement, source: CatalogueSource) {
           schedule();
         }
       },
-      Math.min(2147483647, Math.max(1, r.recheckAt - Date.now())),
+      Math.min(2147483647, Math.max(1, deadline - Date.now())),
     );
   }
   function draw() {
@@ -163,7 +163,7 @@ export function mountPrivatePage(host: HTMLElement, source: CatalogueSource) {
     try {
       r = assessRouting({ answers, catalogue: data, at: Date.now() });
     } catch {
-      r = { kind: "unavailable" } as const;
+      r = { kind: "unavailable", recheckAt: null } as const;
     }
     if (!session.accept(ticket, r, serializeCatalogue(data))) {
       return;

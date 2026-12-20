@@ -1,106 +1,148 @@
 import { createRequire } from "node:module";
-import { dirname, resolve } from "node:path";
+import { dirname, isAbsolute, relative, resolve, sep } from "node:path";
+import { fileURLToPath } from "node:url";
 
-import type { Rule } from "eslint";
+import { findVariable, getStaticValue } from "@eslint-community/eslint-utils";
+import type { Rule, SourceCode } from "eslint";
 
-const app = "/apps/ai-workspace-web/",
-  routing = "/packages/contexts/agent-routing/",
+const app = "apps/ai-workspace-web/",
+  routing = "packages/contexts/agent-routing/",
   publicEntry = "@nolia/agent-routing";
-function pos(s: string) {
-  return s.replaceAll("\\", "/");
+const sourcePath =
+  /^(?:apps\/[^/]+|packages\/(?:contexts|shared|tooling)\/[^/]+|packages\/adapters\/[^/]+\/[^/]+)\/src\//;
+function relativePath(root: string, file: string) {
+  const local = relative(root, file);
+  if (isAbsolute(local) || local === ".." || local.startsWith(".." + sep)) {
+    return "";
+  }
+  return local.split(sep).join("/");
 }
-function target(file: string, spec: string) {
-  if (spec.startsWith(".") || spec.startsWith("/")) {
-    return pos(resolve(dirname(file), spec));
+function target(root: string, file: string, spec: string) {
+  if (spec.startsWith(".") || isAbsolute(spec)) {
+    return relativePath(root, resolve(dirname(file), spec));
   }
   if (spec.startsWith("#")) {
     try {
-      return pos(createRequire(file).resolve(spec));
+      return relativePath(root, createRequire(file).resolve(spec));
     } catch {
-      return spec;
+      return "";
     }
   }
-  return spec;
+  return "";
 }
-function belongs(file: string, part: string) {
-  return file.includes(part);
-}
-function permitted(file: string, spec: string) {
-  const dest = target(file, spec);
-  if (belongs(file, app)) {
-    return (
-      spec === publicEntry ||
-      ((spec.startsWith(".") || spec.startsWith("#")) &&
-        belongs(dest, app + "src/"))
-    );
+function permitted(root: string, file: string, from: string, spec: string) {
+  const dest = target(root, file, spec);
+  const local = spec.startsWith(".") || spec.startsWith("#");
+  if (from.startsWith(app)) {
+    return spec === publicEntry || (local && dest.startsWith(app + "src/"));
   }
-  if (belongs(file, routing)) {
-    if (!spec.startsWith(".") && !spec.startsWith("#")) {
+  if (from.startsWith(routing)) {
+    if (!local) {
       return false;
     }
-    if (belongs(file, routing + "src/domain/")) {
-      return belongs(dest, routing + "src/domain/");
-    }
     return (
-      belongs(dest, routing + "src/domain/") ||
-      belongs(dest, routing + "src/application/")
+      dest.startsWith(routing + "src/domain/") ||
+      (!from.startsWith(routing + "src/domain/") &&
+        dest.startsWith(routing + "src/application/"))
     );
   }
   return !(
     [publicEntry, "@nolia/ai-workspace-web"].some(
       (s) => spec === s || spec.startsWith(s + "/"),
     ) ||
-    belongs(dest, app) ||
-    belongs(dest, routing)
+    dest.startsWith(app) ||
+    dest.startsWith(routing)
   );
 }
-/** Runs under each workspace's actual ESLint configuration, in addition to its existing rules. */
-export const privateRoutingBoundary: Rule.RuleModule = {
-  meta: {
-    type: "problem",
-    schema: [],
-    messages: {
-      crossing:
-        "Private routing must use the exported assessment entry; Core, domain and UI cannot reach across this boundary.",
-    },
-  },
-  create(context) {
-    const file = pos(context.physicalFilename);
-    if (
-      !file.includes("/src/") ||
-      /\.(?:spec|test)\.[cm]?[jt]sx?$/.test(file)
-    ) {
-      return {};
+
+type AstNode = Parameters<SourceCode["getScope"]>[0];
+function transparentExpression(
+  source: SourceCode,
+  node: AstNode,
+): AstNode | null {
+  // The TS parser preserves type-only wrappers, which the ESTree evaluator does not interpret.
+  const wrapper = node as { type: string; expression?: AstNode };
+  if (
+    [
+      "TSAsExpression",
+      "TSSatisfiesExpression",
+      "TSTypeAssertion",
+      "TSNonNullExpression",
+    ].includes(wrapper.type)
+  ) {
+    return wrapper.expression ?? null;
+  }
+  if (node.type !== "Identifier") {
+    return null;
+  }
+  const def = findVariable(source.getScope(node), node)?.defs[0];
+  return def?.type === "Variable" &&
+    def.parent.kind === "const" &&
+    def.node.id.type === "Identifier"
+    ? (def.node.init ?? null)
+    : null;
+}
+/** Use ESLint's scope-aware constant evaluator; never run code from the module. */
+function staticSpecifier(source: SourceCode, input: AstNode) {
+  const seen = new Set<AstNode>();
+  let node: AstNode | null = input;
+  while (node && !seen.has(node)) {
+    seen.add(node);
+    const value = getStaticValue(node, source.getScope(node))?.value;
+    if (typeof value === "string") {
+      return value;
     }
-    const ai = belongs(file, app) || belongs(file, routing);
-    function inspect(
-      owner: Rule.Node,
-      n: { type: string; value?: unknown } | null | undefined,
-    ) {
-      if (!n) {
-        return;
+    node = transparentExpression(source, node);
+  }
+  return null;
+}
+export function createPrivateRoutingBoundary(root: string): Rule.RuleModule {
+  return {
+    meta: {
+      type: "problem",
+      schema: [],
+      messages: {
+        crossing:
+          "Private routing must use the exported assessment entry; Core, domain and UI cannot reach across this boundary.",
+      },
+    },
+    create(context) {
+      const file = context.physicalFilename;
+      const from = relativePath(root, file);
+      if (
+        !sourcePath.test(from) ||
+        /\.(?:spec|test)\.[cm]?[jt]sx?$/.test(from)
+      ) {
+        return {};
       }
-      if (n.type === "Literal" && typeof n.value === "string") {
-        if (!permitted(file, n.value)) {
+      const ai = from.startsWith(app) || from.startsWith(routing);
+      function inspect(owner: Rule.Node, node: AstNode | null | undefined) {
+        if (!node) {
+          return;
+        }
+        const spec = staticSpecifier(context.sourceCode, node);
+        if (spec === null ? ai : !permitted(root, file, from, spec)) {
           context.report({ node: owner, messageId: "crossing" });
         }
-      } else if (ai) {
-        context.report({ node: owner, messageId: "crossing" });
       }
-    }
-    return {
-      ImportDeclaration: (n) => inspect(n, n.source),
-      ExportAllDeclaration: (n) => inspect(n, n.source),
-      ExportNamedDeclaration: (n) => inspect(n, n.source),
-      "TSImportType > Literal, TSExternalModuleReference > Literal": (
-        n: Rule.Node,
-      ) => inspect(n, n),
-      ImportExpression: (n) => inspect(n, n.source),
-      CallExpression: (n) => {
-        if (n.callee.type === "Identifier" && n.callee.name === "require") {
-          inspect(n, n.arguments[0]);
-        }
-      },
-    };
-  },
-};
+      return {
+        ImportDeclaration: (n) => inspect(n, n.source),
+        ExportAllDeclaration: (n) => inspect(n, n.source),
+        ExportNamedDeclaration: (n) => inspect(n, n.source),
+        "TSImportType > Literal, TSExternalModuleReference > Literal": (
+          n: Rule.Node,
+        ) => inspect(n, n),
+        ImportExpression: (n) => inspect(n, n.source),
+        CallExpression: (n) => {
+          if (n.callee.type === "Identifier" && n.callee.name === "require") {
+            inspect(n, n.arguments[0]);
+          }
+        },
+      };
+    },
+  };
+}
+/** Source paths are relative to the rule's own checkout, not the invocation directory. */
+export const privateRoutingBoundary = createPrivateRoutingBoundary(
+  fileURLToPath(new URL("../../../", import.meta.url)),
+);

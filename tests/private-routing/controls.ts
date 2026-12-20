@@ -21,6 +21,7 @@ export const surfaces = [
   "indexed-db-value",
   "cache-namespace",
   "cache",
+  "cache-response-body",
   "window-message",
   "port-message",
   "broadcast",
@@ -129,9 +130,14 @@ async function sendControl({
     case "cache-namespace":
       await caches.open(m);
       return;
-    case "cache": {
+    case "cache":
+    case "cache-response-body": {
       const cache = await caches.open("probe");
-      await cache.put(url, new Response(m));
+      const bodyOnly = s === "cache-response-body";
+      await cache.put(
+        bodyOnly ? "/neutral-key" : url,
+        new Response(bodyOnly ? m : "neutral body"),
+      );
       return;
     }
     case "window-message":
@@ -192,16 +198,27 @@ export async function positiveControls(
       for (const [index, mark] of marks.entries()) {
         const before = await p.evaluate(() => window.__noliaQaReceipts.length);
         await p.evaluate(sendControl, { surface, mark });
-        const rows = await p.evaluate(
-          (start) => window.__noliaQaReceipts.slice(start),
-          before,
-        );
+        const rows = await p.evaluate(async (start) => {
+          await window.__noliaQaFlush();
+          return window.__noliaQaReceipts.slice(start);
+        }, before);
         assert.ok(
           rows.some(
             (r) => r.surface === surface && (!hasPayload || r.marks[index]),
           ),
           "Missing positive control: " + surface + "/" + index,
         );
+        assert.ok(
+          !rows.some((r) => r.surface === "observer-error"),
+          "Observer could not inspect the synthetic write",
+        );
+        if (surface === "cache" || surface === "cache-response-body") {
+          const other = surface === "cache" ? "cache-response-body" : "cache";
+          assert.ok(
+            !rows.some((r) => r.surface === other && r.marks.some(Boolean)),
+            "Cache key and body controls must be independent",
+          );
+        }
       }
       console.log("PASS control " + surface);
     } finally {
@@ -248,23 +265,67 @@ export async function positiveControls(
       }
       console.log("PASS control " + scope);
     }
-    for (const target of ["core", "analyzer", "executor"]) {
-      await p.evaluate(async (t) => {
-        await fetch("/_target/" + t, { method: "POST" }).catch(() => undefined);
-      }, target);
-      const observed = await p.evaluate(
-        (t) =>
-          window.__noliaQaReceipts.some(
+    const payloadOnly = await p.evaluate(async () => {
+      const start = window.__noliaQaReceipts.length;
+      await fetch("/controls", {
+        method: "POST",
+        body: "/_target/executor",
+        signal: AbortSignal.abort(),
+      }).catch(() => undefined);
+      return window.__noliaQaReceipts.slice(start);
+    });
+    assert.ok(
+      payloadOnly.some(
+        (r) => r.surface === "fetch" && r.contact && r.target === null,
+      ),
+      "A target-looking payload must not classify the receiver",
+    );
+    for (const [target, path] of [
+      ["core", "/v1/iam/fixture-check"],
+      ["analyzer", "/analyzer/fixture-check"],
+      ["executor", "/executor/fixture-check"],
+      ["unstaged", "/ordinary-unlisted/fixture-check"],
+    ] as const) {
+      // The first witness reaches the route interceptor; the second is already
+      // cancelled in the sending API. Neither carries a marker or contacts a service.
+      for (const cancel of [false, true]) {
+        const url = path + (cancel ? "/cancelled" : "/blocked");
+        const rows = await p.evaluate(
+          async ({ url, cancel }) => {
+            const start = window.__noliaQaReceipts.length;
+            const request = new Request(new URL(url, location.href), {
+              method: "POST",
+            });
+            try {
+              await fetch(
+                request,
+                cancel ? { signal: AbortSignal.abort() } : {},
+              );
+            } catch {
+              /* intentional isolated refusal */
+            }
+            return window.__noliaQaReceipts.slice(start);
+          },
+          { url, cancel },
+        );
+        assert.ok(
+          rows.some(
             (r) =>
-              r.surface === "fetch" && r.target === t && !r.marks.some(Boolean),
+              r.surface === "fetch" &&
+              r.target === target &&
+              !r.marks.some(Boolean),
           ),
-        target,
-      );
-      assert.ok(
-        observed && blocked.has("/_target/" + target),
-        "Unmarked contact not seen/blocked: " + target,
-      );
-      console.log("PASS empty blocked contact: " + target);
+          "Unmarked sender contact missing: " + target,
+        );
+        assert.equal(
+          blocked.has(url),
+          !cancel,
+          "Unexpected route observation for " + url,
+        );
+        console.log(
+          "PASS unmarked " + (cancel ? "cancelled " : "intercepted ") + target,
+        );
+      }
     }
   } finally {
     await c.close();
