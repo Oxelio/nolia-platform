@@ -6,11 +6,11 @@ import {
   writeFileSync,
 } from "node:fs";
 import { tmpdir } from "node:os";
-import { join, resolve } from "node:path";
+import { join, posix, resolve } from "node:path";
 
 import { x } from "tar";
 import { afterEach, describe, expect, it } from "vitest";
-import { parse } from "yaml";
+import { parse, parseAllDocuments } from "yaml";
 
 import {
   generateArtifacts,
@@ -189,11 +189,23 @@ function remoteApi(root: string, remote: string) {
 }
 
 describe("release source pipeline", () => {
-  it("discovers all actual manifests and binds first-stable authorization to its source SHA", async () => {
-    const manifests = workspaceManifests(
-      resolve(import.meta.dirname, "../../../../.."),
+  it("discovers exactly the workspaces recorded by pnpm for the source archive", () => {
+    const root = resolve(import.meta.dirname, "../../../../..");
+    const manifests = workspaceManifests(root);
+    // pnpm can keep its own installer and the workspace in separate documents.
+    const expected = new Set(
+      parseAllDocuments(readFileSync(join(root, "pnpm-lock.yaml"), "utf8"))
+        .flatMap((document) => {
+          expect(document.errors).toEqual([]);
+          const { importers } = document.toJS() as {
+            importers: Record<string, unknown>;
+          };
+          return Object.keys(importers);
+        })
+        .map((path) => posix.join(path, "package.json")),
     );
-    expect(manifests).toHaveLength(34);
+    expect(new Set(manifests)).toEqual(expected);
+    expect(manifests).toHaveLength(expected.size);
     expect(manifests).toEqual(
       expect.arrayContaining([
         "packages/adapters/audit/sha256/package.json",
@@ -207,8 +219,20 @@ describe("release source pipeline", () => {
         "apps/oauth/package.json",
         "apps/worker/package.json",
         "tests/e2e/package.json",
+        "apps/ai-workspace-web/package.json",
+        "packages/contexts/agent-routing/package.json",
+        "tests/private-routing/package.json",
       ]),
     );
+    // Source-archive membership does not make the qualification harness publishable.
+    expect(
+      JSON.parse(
+        readFileSync(join(root, "tests/private-routing/package.json"), "utf8"),
+      ) as unknown,
+    ).toMatchObject({ private: true });
+  });
+
+  it("binds first-stable authorization to its source SHA", async () => {
     const f = fixture();
     await expect(
       readReleasePlan(f.root, f.sha, {
