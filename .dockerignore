@@ -37,3 +37,6 @@ pnpm-debug.log*
 
 # Never stage the test harness, its dependencies or browser state.
 tests/e2e
+
+# Controlled inputs and observers are never part of a production image.
+tests/private-routing

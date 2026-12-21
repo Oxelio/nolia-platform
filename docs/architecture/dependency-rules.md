@@ -7,6 +7,7 @@
 ```mermaid
 flowchart TD
     Web[apps/web] --> HTTP[apps/api - HTTP contract]
+    Web -->|one feature adapter, package root only| Routing[agent-routing assessment]
     Web --> PublicIssuer[apps/oauth - HTTP contract]
     Web --> Gateway[apps/mcp-gateway - HTTP contract]
     Gateway --> App
@@ -58,26 +59,28 @@ own `src/` directories.
 
 ## Matrix
 
-| From                                         | May import                                         | Must not import                             |
-| -------------------------------------------- | -------------------------------------------------- | ------------------------------------------- |
-| Foundation                                   | required generic libraries                         | IAM, apps, infrastructure                   |
-| IAM domain                                   | Foundation, IAM domain                             | application, infrastructure, Fastify, React |
-| IAM application                              | IAM domain, Foundation, Messaging, local ports     | adapters, database, cache, HTTP, UI         |
-| Messaging domain                             | Foundation, Messaging model                        | application, Kysely, HTTP, UI               |
-| Messaging application                        | Messaging domain, local ports                      | Kysely, HTTP, UI                            |
-| Audit domain                                 | Audit domain                                       | application, Messaging, Kysely, HTTP, UI    |
-| Audit application                            | Audit domain, Foundation, Messaging, local ports   | adapters, Kysely, HTTP, UI                  |
-| Notifications domain                         | Foundation, Notifications domain                   | application, Messaging, Kysely, HTTP, UI    |
-| Notifications application                    | Notifications domain, Messaging, local ports       | adapters, Kysely, HTTP, UI                  |
-| IAM infrastructure                           | public IAM exports, targeted technology            | private core internals, apps                |
-| Messaging/Audit/Notifications infrastructure | public core exports, targeted technology           | private internals, apps                     |
-| Ordinary API transport                       | application contracts, Fastify, API helpers        | domain internals, concrete adapters         |
-| OAuth protocol adapter                       | IAM exports and persistence, Fastify, provider     | private context internals, other apps       |
-| API, OAuth, Worker and Gateway composition   | public application contracts and concrete adapters | private source or output of another app     |
-| MCP Gateway                                  | MCP resource and execution contract                | MCP SDK or protocol runtime internals       |
-| MCP protocol runtime                         | MCP contracts, private SDK and UI adapter          | persistence, business execution, other apps |
-| MCP execution contract                       | schema validation                                  | SDK, IAM policy, transport implementations  |
-| Web                                          | UI code and HTTP contract                          | business and infrastructure packages        |
+| From                                         | May import                                                  | Must not import                                      |
+| -------------------------------------------- | ----------------------------------------------------------- | ---------------------------------------------------- |
+| Foundation                                   | required generic libraries                                  | IAM, apps, infrastructure                            |
+| IAM domain                                   | Foundation, IAM domain                                      | application, infrastructure, Fastify, React          |
+| IAM application                              | IAM domain, Foundation, Messaging, local ports              | adapters, database, cache, HTTP, UI                  |
+| Messaging domain                             | Foundation, Messaging model                                 | application, Kysely, HTTP, UI                        |
+| Messaging application                        | Messaging domain, local ports                               | Kysely, HTTP, UI                                     |
+| Audit domain                                 | Audit domain                                                | application, Messaging, Kysely, HTTP, UI             |
+| Audit application                            | Audit domain, Foundation, Messaging, local ports            | adapters, Kysely, HTTP, UI                           |
+| Notifications domain                         | Foundation, Notifications domain                            | application, Messaging, Kysely, HTTP, UI             |
+| Notifications application                    | Notifications domain, Messaging, local ports                | adapters, Kysely, HTTP, UI                           |
+| IAM infrastructure                           | public IAM exports, targeted technology                     | private core internals, apps                         |
+| Messaging/Audit/Notifications infrastructure | public core exports, targeted technology                    | private internals, apps                              |
+| Ordinary API transport                       | application contracts, Fastify, API helpers                 | domain internals, concrete adapters                  |
+| OAuth protocol adapter                       | IAM exports and persistence, Fastify, provider              | private context internals, other apps                |
+| API, OAuth, Worker and Gateway composition   | public application contracts and concrete adapters          | private source or output of another app              |
+| MCP Gateway                                  | MCP resource and execution contract                         | MCP SDK or protocol runtime internals                |
+| MCP protocol runtime                         | MCP contracts, private SDK and UI adapter                   | persistence, business execution, other apps          |
+| MCP execution contract                       | schema validation                                           | SDK, IAM policy, transport implementations           |
+| Web                                          | UI code and HTTP contract; private routing adapter as below | all other direct business and infrastructure imports |
+
+The only private routing import site is [the named feature adapter](../../apps/web/src/features/agent-routing/routing-adapter.ts). It imports the assessment and types from the root of `@nolia/agent-routing`. The routing application and domain do not import the shell, Core contexts, browser or transport. See [ADR-0020](decisions/0020-integrate-private-routing-in-nolia-web.md).
 
 IAM security routes follow the same boundary as other IAM transport. API-specific Node cryptography, mail, archive and Audit access adapters live under `apps/api/src/adapters`. The Notifications recipient bridge lives in the Worker and uses public IAM-owned reads. Shared PostgreSQL preparation, process polling and Audit pseudonymization are selected through package exports.
 

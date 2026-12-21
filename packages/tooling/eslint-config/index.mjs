@@ -1,4 +1,5 @@
 import js from "@eslint/js";
+import { privateRoutingBoundary } from "./private-routing-boundary.ts";
 import { defineConfig } from "eslint/config";
 import eslintConfigPrettier from "eslint-config-prettier/flat";
 import simpleImportSort from "eslint-plugin-simple-import-sort";
@@ -18,6 +19,13 @@ export default [
   ...baseConfig,
 
   eslintConfigPrettier,
+  {
+    files: ["**/*.{js,mjs,cjs,jsx,ts,mts,cts,tsx}"],
+    plugins: {
+      nolia: { rules: { "private-routing": privateRoutingBoundary } },
+    },
+    rules: { "nolia/private-routing": "error" },
+  },
 
   {
     files: ["**/*.ts", "**/*.tsx"],

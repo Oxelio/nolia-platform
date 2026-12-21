@@ -22,6 +22,7 @@
     "#services/*": "./src/services/*.ts"
   },
   "dependencies": {
+    "@nolia/agent-routing": "workspace:*",
     "@hookform/resolvers": "7.0.6",
     "@tanstack/react-query": "^5.101.4",
     "@tanstack/react-query-devtools": "^5.101.4",

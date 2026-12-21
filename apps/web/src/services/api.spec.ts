@@ -6,6 +6,11 @@ import {
   changeEmail,
   changePassword,
   getAccountDeletionDisclosure,
+  getMfaStatus,
+  getPasswordPolicy,
+  listAccountExports,
+  listCurrentUserSessions,
+  listSecurityEvents,
   listUsers,
   publishSecurityConfig,
   requestAccountDeletion,
@@ -25,6 +30,32 @@ describe("IAM API client", () => {
     vi.unstubAllGlobals();
   });
 
+  it("loads the five cold Profile reads with their fixed, bodyless GET shapes", async () => {
+    const fetch = vi
+      .fn()
+      .mockImplementation(() => Promise.resolve(Response.json({ data: [] })));
+    vi.stubGlobal("fetch", fetch);
+    await Promise.all([
+      listCurrentUserSessions(),
+      getPasswordPolicy(),
+      getMfaStatus(),
+      listAccountExports(),
+      listSecurityEvents(),
+    ]);
+    const expected = [
+      "/v1/iam/me/sessions",
+      "/v1/iam/password-policy",
+      "/v1/iam/me/mfa",
+      "/v1/iam/me/exports",
+      "/v1/iam/me/security-events?page=1&pageSize=25",
+    ];
+    expect(fetch.mock.calls).toEqual(
+      expected.map((path) => [
+        path,
+        { method: "GET", mode: "cors", credentials: "include", headers: {} },
+      ]),
+    );
+  });
   it("accepts a successful sign-in response without a JSON body", async () => {
     const fetch = vi.fn().mockResolvedValue({
       ok: true,

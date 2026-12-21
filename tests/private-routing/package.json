@@ -1,0 +1,14 @@
+{
+  "name": "@nolia/integrated-routing-qualification",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "test": "node --test shell-policy.spec.ts phase-evidence.spec.ts",
+    "typecheck": "tsc --noEmit -p tsconfig.json",
+    "lint": "eslint .",
+    "lint:fix": "eslint . --fix"
+  },
+  "devDependencies": {
+    "@playwright/test": "1.65.1"
+  }
+}
