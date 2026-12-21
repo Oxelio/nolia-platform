@@ -60,6 +60,65 @@ describe("CI trust and failure boundaries", () => {
     ]);
   });
 
+  describe("early style diagnostics in the primary job", () => {
+    const build = { name: "Build", run: "pnpm build" };
+    const lint = { name: "Lint", run: "pnpm lint" };
+    const format = { name: "Check formatting", run: "pnpm format:check" };
+    const firstImage = {
+      name: "Verify pinned Caddy ingress and HTTP log confidentiality",
+    };
+    const sequence = [build, lint, format, firstImage];
+
+    function expectEarlyStyleChecks(steps: readonly Step[]): void {
+      const start = steps.findIndex(
+        (step) => step.name === build.name && step.run === build.run,
+      );
+      expect(start).toBeGreaterThanOrEqual(0);
+      expect(steps.slice(start + 1, start + 3)).toStrictEqual([lint, format]);
+      expect(steps[start + 3]?.name).toBe(firstImage.name);
+      for (const check of [lint, format]) {
+        expect(
+          steps.filter(
+            (step) => step.name === check.name || step.run === check.run,
+          ),
+        ).toHaveLength(1);
+      }
+    }
+
+    it("runs each unchanged check once, immediately after Build", () => {
+      expectEarlyStyleChecks(shared.jobs["validate"]?.steps ?? []);
+    });
+
+    it.each<[string, Step[]]>([
+      ["reversed checks", [build, format, lint, firstImage]],
+      [
+        "an intervening step",
+        [build, lint, { name: "Other" }, format, firstImage],
+      ],
+      ["missing lint", [build, format, firstImage]],
+      ["missing formatting", [build, lint, firstImage]],
+      ["a repeated command", [...sequence, { name: "Other", run: lint.run }]],
+      [
+        "a repeated name",
+        [...sequence, { name: format.name, run: "echo other" }],
+      ],
+      [
+        "an altered command",
+        [build, { ...lint, run: "pnpm lint --quiet" }, format, firstImage],
+      ],
+      [
+        "a tolerated failure",
+        [build, lint, { ...format, "continue-on-error": true }, firstImage],
+      ],
+      [
+        "conditional execution",
+        [build, { ...lint, if: "always()" }, format, firstImage],
+      ],
+    ])("rejects %s", (_fault, steps) => {
+      expect(() => expectEarlyStyleChecks(steps)).toThrow();
+    });
+  });
+
   it("imports the validated type context without installing or building in the credential-bearing job", () => {
     const primary = shared.jobs["validate"]?.steps ?? [];
     const exported = primary.find(
