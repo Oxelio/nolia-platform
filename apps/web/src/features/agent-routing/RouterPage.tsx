@@ -213,17 +213,19 @@ export default function RouterPage({
         )}
       </section>
       {r?.visible && (
-        <div
-          onFocus={guard}
-          onKeyDown={guard}
-          onPointerDown={guard}
-          onCopy={guard}
-        >
+        <div>
           <label htmlFor="routing-original">{t("router.original")}</label>
-          <p className="text-sm text-slate-300">{t("router.manual")}</p>
+          <p id="routing-manual" className="text-sm text-slate-300">
+            {t("router.manual")}
+          </p>
           <textarea
             id="routing-original"
             ref={original}
+            aria-describedby="routing-manual"
+            onFocus={guard}
+            onKeyDown={guard}
+            onPointerDown={guard}
+            onCopy={guard}
             readOnly
             autoComplete="off"
             spellCheck={false}

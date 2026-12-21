@@ -5,7 +5,11 @@ import type { Advice } from "./routing-adapter";
 export const buttonStyle =
   "rounded-full border border-sky-600 px-4 py-2 font-semibold text-sky-200 hover:bg-sky-950 focus-visible:outline focus-visible:outline-sky-400 disabled:opacity-50";
 type Recommended = Extract<Advice, { kind: "recommended" }>;
-function ProfileCard({ choice }: { choice: Recommended["choices"][number] }) {
+function ProfileCard({
+  choice,
+}: {
+  readonly choice: Recommended["choices"][number];
+}) {
   const { t } = useTranslation(),
     { profile, matches, unmet } = choice;
   const names = (items: typeof matches) =>
@@ -50,10 +54,10 @@ export function AdvicePanel({
   choose,
   reveal,
 }: {
-  advice: Advice;
-  selected: string | null;
-  choose: (id: string) => void;
-  reveal: () => void;
+  readonly advice: Advice;
+  readonly selected: string | null;
+  readonly choose: (id: string) => void;
+  readonly reveal: () => void;
 }) {
   const { t } = useTranslation();
   if (advice.kind === "recommended") {

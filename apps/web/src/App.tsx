@@ -177,7 +177,7 @@ function App() {
   );
   function renderRouter() {
     if (suspended || identity.isPending || identity.fetchStatus === "paused") {
-      return <p role="status">{t("common.loading")}</p>;
+      return <output className="block">{t("common.loading")}</output>;
     }
     if (identity.isError) {
       return <p role="alert">{t("router.identityUnavailable")}</p>;

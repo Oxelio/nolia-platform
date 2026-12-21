@@ -199,6 +199,72 @@ it("asks a material question, requires a deliberate tie choice, shows four setti
   expect(host.querySelector("#routing-original")).toBeNull();
   expect(host.querySelector("article")).toBeNull();
 });
+it.each([
+  ["focus", () => new FocusEvent("focusin", { bubbles: true })],
+  [
+    "keyboard",
+    () =>
+      new KeyboardEvent("keydown", {
+        key: "c",
+        ctrlKey: true,
+        bubbles: true,
+        cancelable: true,
+      }),
+  ],
+  [
+    "touch",
+    () =>
+      new PointerEvent("pointerdown", {
+        pointerType: "touch",
+        bubbles: true,
+        cancelable: true,
+      }),
+  ],
+  [
+    "mouse",
+    () =>
+      new PointerEvent("pointerdown", {
+        pointerType: "mouse",
+        bubbles: true,
+        cancelable: true,
+      }),
+  ],
+  ["copy", () => new Event("copy", { bubbles: true, cancelable: true })],
+] as const)(
+  "keeps native %s interaction available until handoff expires",
+  async (_input, event) => {
+    let time = 150;
+    await mount({ read: sample, now: () => time });
+    await edit("original");
+    const destination = Array.from(host.querySelectorAll("label"))
+      .find((l) => l.textContent?.trim() === "fixture")
+      ?.querySelector("input");
+    await press(destination);
+    await input(get("#routing-intent"), "other");
+    await press(btn("Assess this request"));
+    await press(btn("Choose two"));
+    await press(btn("Show original for manual handoff"));
+    const original = get<HTMLTextAreaElement>("textarea#routing-original");
+    expect(original.readOnly).toBe(true);
+    expect(original.labels?.length).toBe(1);
+    expect(original.getAttribute("aria-describedby")).toBe("routing-manual");
+    expect(document.activeElement).toBe(original);
+    const currentEvent = event();
+    await act(async () => {
+      original.dispatchEvent(currentEvent);
+    });
+    expect(currentEvent.defaultPrevented).toBe(false);
+    expect(original.isConnected).toBe(true);
+    time = 200;
+    const staleEvent = event();
+    await act(async () => {
+      original.dispatchEvent(staleEvent);
+    });
+    expect(staleEvent.defaultPrevented).toBe(staleEvent.cancelable);
+    expect(original.isConnected).toBe(false);
+    advice("no longer current");
+  },
+);
 it("withdraws a current refusal on focus at the exact boundary and observes named and ownerless unknowns", async () => {
   let time = 150;
   const c = sample();

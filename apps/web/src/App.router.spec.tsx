@@ -118,12 +118,16 @@ describe("integrated private router in the ordinary shell", () => {
     );
     await mount();
     expect(f).not.toHaveBeenCalled();
+    expect(host.querySelector("main output")?.textContent).toBe(
+      i18n.t("common.loading"),
+    );
     expect(editor()).toBeNull();
     expect(location.pathname).toBe("/ai/router");
     await act(async () => onlineManager.setOnline(true));
     expect(editor()).toBeNull();
     await act(async () => pending.resolve(response(account("one"))));
     await waitEditor();
+    expect(host.querySelector("main output")).toBeNull();
     expect(
       Array.from(host.querySelectorAll("nav a")).some(
         (a) => a.textContent === "AI Router",
