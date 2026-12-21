@@ -87,6 +87,12 @@ jobs:
       - name: Build
         run: pnpm build
 
+      - name: Lint
+        run: pnpm lint
+
+      - name: Check formatting
+        run: pnpm format:check
+
       - name: Verify pinned Caddy ingress and HTTP log confidentiality
         shell: bash
         run: |
@@ -180,9 +186,6 @@ jobs:
       - name: Typecheck tests
         run: pnpm typecheck:test
 
-      - name: Lint
-        run: pnpm lint
-
       - name: Test with coverage and real IAM integration
         env:
           MANUAL_OAUTH_BROWSER: /usr/bin/google-chrome
@@ -231,9 +234,6 @@ jobs:
 
       - name: Verify coverage artifact contents
         run: cmp coverage/lcov.info "${RUNNER_TEMP}/coverage-roundtrip/lcov.info"
-
-      - name: Check formatting
-        run: pnpm format:check
 
       - name: Check documentation links
         run: pnpm docs:links

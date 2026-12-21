@@ -41,13 +41,23 @@ uses the empty tree. PRs supply their base SHA, pushes supply their previous SHA
 and manual/release calls use the first parent. Whitespace is checked over this
 explicit range, rather than over an already-clean working tree.
 
-The primary job uses `.nvmrc` (Node 26) and the exact pnpm `packageManager` version.
-It installs the frozen lockfile, builds, previews release planning, checks
-application/test and root tooling types, runs ESLint, tests with coverage and real disposable
-PostgreSQL/Redis, checks formatting and documentation, and verifies coverage
-transfer within the same run. All these checks fail on errors. A second job
-builds, checks application/test and root tooling types and runs unit tests on the minimum supported
-Node 24 version. Its opt-in integration scenarios remain skipped.
+The primary job uses `.nvmrc` (Node 26) and the exact pnpm `packageManager`
+version. After the frozen install and Build, it runs ESLint (`pnpm lint`),
+then Prettier (`pnpm format:check`), before the first Docker image check.
+This surfaces style errors earlier; it does not reduce the work on a green run.
+
+If ESLint fails, Prettier does not run. If either check fails, the primary job
+stops before image and runtime checks, the release preview, typechecks,
+integration tests with disposable PostgreSQL/Redis, coverage transfer, and
+documentation and whitespace checks. These steps are **not run**, not passed.
+The job does not produce its `sonar-coverage` or `sonar-type-context`
+artifacts. A PR identity recorded before Build is not proof of success:
+failed validation blocks `Quality checks` and, on the release route, asset
+generation and publication.
+
+The separate Node 24 job still builds, checks application, test and root
+tooling types, and runs unit tests on the minimum supported version. Its
+opt-in integration scenarios remain skipped.
 
 `Quality checks` validates the live PR title using locked commitlint and stdin,
 without shell evaluation. It rereads title/head/base/candidate before success;
