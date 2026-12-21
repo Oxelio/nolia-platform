@@ -331,6 +331,16 @@ describe("private assessment decisions", () => {
       }),
     ).toBe("U");
   });
+  it("asks for unanswered scope only when there is a compatible catalogue candidate", () => {
+    const partial = { ...a, purpose: null };
+    expect(observed(partial, cat([]))).toBe("N:empty");
+    expect(observed(partial, cat([W]))).toBe("C:purpose");
+    expect(observed({ ...partial, allowedDestinations: [] }, cat([W]))).toBe(
+      "N:forbidden",
+    );
+    expect(observed(partial, { ...cat([]), revision: "" })).toBe("U");
+    expect(observed({ ...a, purpose: "" }, cat([]))).toBe("U");
+  });
   it("compares competing preferences, follows a priority, and never asks about an immaterial choice", () => {
     const task = answer("fix", ["hosted"], all, true);
     expect(observed(task, cat())).toBe("C:priority");

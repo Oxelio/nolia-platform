@@ -13,10 +13,6 @@ export const routerCopy = {
   details: ["Détails de la tâche", "Task details"],
   assess: ["Évaluer la demande", "Assess this request"],
   result: ["Conseil", "Advice"],
-  missing: [
-    "Précisez la ressource, l’action et l’objectif avant de continuer.",
-    "Specify the resource, action and purpose before continuing.",
-  ],
   withdrawn: [
     "Le texte ou les réponses ont changé. Vérifiez les détails, puis relancez l’évaluation.",
     "The request or answers changed. Check the details and assess again.",
@@ -67,6 +63,18 @@ export const routerCopy = {
     simulator: ["Simulateur iOS", "iOS simulator"],
   },
   questions: {
+    resource: [
+      "Quelle ressource est concernée ?",
+      "Which resource is this about?",
+    ],
+    action: [
+      "Quelle action voulez-vous effectuer ?",
+      "What action do you intend to take?",
+    ],
+    purpose: [
+      "Quel est l’objectif de cette demande ?",
+      "What is the purpose of this request?",
+    ],
     intent: [
       "Quelle activité souhaitez-vous accomplir ?",
       "What do you want to do?",

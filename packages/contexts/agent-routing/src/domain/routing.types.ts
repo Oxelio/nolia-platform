@@ -38,12 +38,12 @@ export interface Profile {
   capabilities: readonly Capability[];
   verifiers?: Partial<Record<Facet, string>>;
 }
-export interface TaskScope {
-  resource: string;
-  action: string;
-  purpose: string;
+export interface TaskScope<T = string> {
+  resource: T;
+  action: T;
+  purpose: T;
 }
-export interface Answers extends TaskScope {
+export interface Answers extends TaskScope<string | null> {
   intent: Intent | null;
   required: readonly Capability[];
   preferReadOnly: boolean;
@@ -88,7 +88,10 @@ export type NoMatch =
   "empty" | "unsupported" | "forbidden" | "unavailable" | "unverified";
 export type RoutingDecision =
   | { kind: "recommended"; choices: readonly Choice[] }
-  | { kind: "clarify"; question: "intent" | "priority" | "destination" }
+  | {
+      kind: "clarify";
+      question: keyof TaskScope | "intent" | "priority" | "destination";
+    }
   | { kind: "confirm"; checks: readonly MissingFact[] }
   | { kind: "no-match"; reason: NoMatch; checks?: readonly MissingFact[] }
   | { kind: "unavailable" };

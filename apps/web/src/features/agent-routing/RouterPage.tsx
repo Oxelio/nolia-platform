@@ -117,18 +117,9 @@ export default function RouterPage({
       editor.current?.focus();
       return;
     }
-    const missing = (["resource", "action", "purpose"] as const).find(
-      (k) => !facts[k].trim(),
-    );
-    if (missing) {
-      interaction.invalidate();
-      setNotice("missing");
-      focus.current = missing;
-    } else {
-      interaction.assess(draft, facts, inputs);
-      const d = interaction.result?.decision;
-      focus.current = d?.kind === "clarify" ? d.question : "result";
-    }
+    interaction.assess(draft, facts, inputs);
+    const decision = interaction.result?.decision;
+    focus.current = decision?.kind === "clarify" ? decision.question : "result";
     redraw();
   }
   function checkAction(fn: () => void) {

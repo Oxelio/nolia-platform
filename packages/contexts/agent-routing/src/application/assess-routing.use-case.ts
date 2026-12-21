@@ -81,6 +81,12 @@ export function assessRouting(input: AssessRoutingInput): AssessRoutingOutput {
     catalogue,
     input.at,
   );
+  const missingScope = (["resource", "action", "purpose"] as const).find(
+    (field) => a[field] === null,
+  );
+  if (missingScope && basis.candidates.length > 0) {
+    return { kind: "clarify", question: missingScope, recheckAt: null };
+  }
   const decision = decide(a, basis, input.at);
   const expected = meaning(decision);
   const recheckAt =

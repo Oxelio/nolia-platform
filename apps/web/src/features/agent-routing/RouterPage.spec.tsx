@@ -119,6 +119,50 @@ it("does not assess on entry or invent a profile; localized editor offers only a
   });
   expect(host.querySelector("h2")?.textContent).toBe("Routeur IA");
 });
+it.each(["resource", "action", "purpose"] as const)(
+  "does not ask for a cleared %s when there are no admitted profiles",
+  async (field) => {
+    await mount();
+    await edit("private request");
+    await input(get("#routing-" + field), "   ");
+    await press(btn("Assess this request"));
+    advice("No verified match: no profiles have been admitted");
+    expect(document.activeElement).toBe(get('[aria-live="polite"]'));
+    expect(btn("Show original for manual handoff")).toBeUndefined();
+    expect(host.querySelector("#routing-original")).toBeNull();
+  },
+);
+it("focuses a missing scope detail when it could change the choice", async () => {
+  await mount({ read: sample, now: () => 150 });
+  await edit("private request");
+  await input(get("#routing-purpose"), "");
+  await press(btn("Assess this request"));
+  advice("What is the purpose of this request?");
+  expect(document.activeElement?.id).toBe("routing-purpose");
+  expect(btn("Show original for manual handoff")).toBeUndefined();
+  await input(get("#routing-purpose"), initialFacts().purpose);
+  await press(btn("Assess this request"));
+  advice("Where may the original go?");
+});
+it.each([
+  ["malformed", () => ({ revision: "", profiles: [], evidence: [] })],
+  [
+    "unreadable",
+    () => {
+      throw new Error("unavailable test catalogue");
+    },
+  ],
+] as const)(
+  "reports the %s catalogue as unavailable even with a cleared purpose",
+  async (_reason, read) => {
+    await mount({ read, now: () => 150 });
+    await edit("private request");
+    await input(get("#routing-purpose"), "");
+    await press(btn("Assess this request"));
+    advice("Assessment unavailable");
+    expect(btn("Show original for manual handoff")).toBeUndefined();
+  },
+);
 it("asks a material question, requires a deliberate tie choice, shows four settings and preserves the exact textarea only until an edit, even after undo", async () => {
   const catalog = sample(),
     inputs = { read: () => catalog, now: () => 150 };

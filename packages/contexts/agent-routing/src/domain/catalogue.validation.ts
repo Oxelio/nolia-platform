@@ -25,8 +25,11 @@ function oneOf(values: readonly string[], v: unknown): boolean {
 function textArray(v: unknown): v is string[] {
   return Array.isArray(v) && v.every(label);
 }
-function hasScope(v: Record<string, unknown>): boolean {
-  return [v.resource, v.action, v.purpose].every(label);
+function hasScope(
+  v: Record<string, unknown>,
+  accepts: (part: unknown) => boolean = label,
+): boolean {
+  return [v.resource, v.action, v.purpose].every(accepts);
 }
 function capabilityList(v: unknown): boolean {
   return Array.isArray(v) && v.every((c) => oneOf(capabilities, c));
@@ -34,7 +37,7 @@ function capabilityList(v: unknown): boolean {
 export function validAnswers(v: unknown): v is Answers {
   return (
     record(v) &&
-    hasScope(v) &&
+    hasScope(v, (part) => part === null || label(part)) &&
     (v.intent === null || oneOf(intents, v.intent)) &&
     capabilityList(v.required) &&
     typeof v.preferReadOnly === "boolean" &&
