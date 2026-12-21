@@ -3,6 +3,18 @@
 Policy belongs to the [delivery profile](../project/delivery-pipeline.md), with
 rationale in [ADR-0008](../architecture/decisions/0008-main-only-automatic-releases.md).
 
+## Validation of an older release source
+
+The planning job selects an immutable source commit. The validation workflow's
+collector comes from the immutable workflow revision and is staged outside the
+source tree. The selected source supplies its own build, package pins, workspace
+and installation tests, native coverage inventory, and serial LCOV merger.
+An unsupported historical contract fails validation; current tests are not
+silently substituted. If the plan selects no version, no validation, artifact
+generation or publication is scheduled. Otherwise the source, workflow SHA, run
+and attempt must match the plan, complete validation and generated assets before
+publication. A previous PR or main result cannot substitute for release validation.
+
 ## Contributing
 
 Create temporary Work branches from `main`, reference the owning Work in the PR,

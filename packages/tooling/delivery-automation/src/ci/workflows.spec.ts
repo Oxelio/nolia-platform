@@ -64,10 +64,10 @@ describe("CI trust and failure boundaries", () => {
     const build = { name: "Build", run: "pnpm build" };
     const lint = { name: "Lint", run: "pnpm lint" };
     const format = { name: "Check formatting", run: "pnpm format:check" };
-    const firstImage = {
-      name: "Verify pinned Caddy ingress and HTTP log confidentiality",
+    const nextStep = {
+      name: "Preview release version without publishing",
     };
-    const sequence = [build, lint, format, firstImage];
+    const sequence = [build, lint, format, nextStep];
 
     function expectEarlyStyleChecks(steps: readonly Step[]): void {
       const start = steps.findIndex(
@@ -75,7 +75,7 @@ describe("CI trust and failure boundaries", () => {
       );
       expect(start).toBeGreaterThanOrEqual(0);
       expect(steps.slice(start + 1, start + 3)).toStrictEqual([lint, format]);
-      expect(steps[start + 3]?.name).toBe(firstImage.name);
+      expect(steps[start + 3]?.name).toBe(nextStep.name);
       for (const check of [lint, format]) {
         expect(
           steps.filter(
@@ -90,13 +90,13 @@ describe("CI trust and failure boundaries", () => {
     });
 
     it.each<[string, Step[]]>([
-      ["reversed checks", [build, format, lint, firstImage]],
+      ["reversed checks", [build, format, lint, nextStep]],
       [
         "an intervening step",
-        [build, lint, { name: "Other" }, format, firstImage],
+        [build, lint, { name: "Other" }, format, nextStep],
       ],
-      ["missing lint", [build, format, firstImage]],
-      ["missing formatting", [build, lint, firstImage]],
+      ["missing lint", [build, format, nextStep]],
+      ["missing formatting", [build, lint, nextStep]],
       ["a repeated command", [...sequence, { name: "Other", run: lint.run }]],
       [
         "a repeated name",
@@ -104,15 +104,15 @@ describe("CI trust and failure boundaries", () => {
       ],
       [
         "an altered command",
-        [build, { ...lint, run: "pnpm lint --quiet" }, format, firstImage],
+        [build, { ...lint, run: "pnpm lint --quiet" }, format, nextStep],
       ],
       [
         "a tolerated failure",
-        [build, lint, { ...format, "continue-on-error": true }, firstImage],
+        [build, lint, { ...format, "continue-on-error": true }, nextStep],
       ],
       [
         "conditional execution",
-        [build, { ...lint, if: "always()" }, format, firstImage],
+        [build, { ...lint, if: "always()" }, format, nextStep],
       ],
     ])("rejects %s", (_fault, steps) => {
       expect(() => expectEarlyStyleChecks(steps)).toThrow();
@@ -122,7 +122,8 @@ describe("CI trust and failure boundaries", () => {
   it("imports the validated type context without installing or building in the credential-bearing job", () => {
     const primary = shared.jobs["validate"]?.steps ?? [];
     const exported = primary.find(
-      (step) => step.with?.["name"] === "sonar-type-context",
+      (step) =>
+        step.with?.["name"] === "sonar-type-context-${{ github.run_attempt }}",
     );
     expect(exported?.with?.["path"]).toBe(
       "${{ runner.temp }}/sonar-type-context.tar.gz",
@@ -134,10 +135,11 @@ describe("CI trust and failure boundaries", () => {
     expect(packageContext?.run).toContain("--null --files-from=-");
     const analysis = ci.jobs["sonar"]?.steps ?? [];
     const imported = analysis.findIndex(
-      (step) => step.with?.["name"] === "sonar-type-context",
+      (step) =>
+        step.with?.["artifact-ids"] === "${{ needs.validate.outputs.type_id }}",
     );
     const restored = analysis.findIndex((step) =>
-      step.run?.startsWith("tar --extract"),
+      step.run?.includes("tar --extract"),
     );
     const scanned = analysis.findIndex((step) =>
       step.uses?.startsWith("SonarSource/sonarqube-scan-action@"),
@@ -349,24 +351,53 @@ describe("CI trust and failure boundaries", () => {
   });
 
   it("collects workspace and tooling coverage before exporting the merged artifact", () => {
-    const steps = shared.jobs["validate"]?.steps ?? [];
-    const collect = steps.findIndex(
-      (step) => step.run === "pnpm ci:test:tooling",
-    );
-    const merge = steps.findIndex(
-      (step) => step.run === "node scripts/merge-coverage.ts",
-    );
-    const upload = steps.findIndex(
-      (step) => step.with?.["name"] === "sonar-coverage",
-    );
-    expect(collect).toBeGreaterThan(
-      steps.findIndex((step) => step.run === "pnpm ci:test:integration"),
-    );
-    expect(merge).toBeGreaterThan(collect);
-    expect(upload).toBeGreaterThan(merge);
+    const primary = shared.jobs["validate"],
+      runtime = shared.jobs["runtime-installation"],
+      compatibility = shared.jobs["node-compatibility"],
+      coverage = shared.jobs["coverage"],
+      complete = shared.jobs["validation-complete"];
+    for (const lane of [primary, runtime, compatibility]) {
+      expect(lane).toBeDefined();
+      expect(lane?.needs).toBeUndefined();
+    }
+    expect(coverage?.needs).toEqual(["validate", "runtime-installation"]);
+    expect(complete?.needs).toEqual([
+      "validate",
+      "runtime-installation",
+      "node-compatibility",
+      "coverage",
+    ]);
+    expect(complete?.if).toBe("always()");
     expect(
-      shared.jobs["node-compatibility"]?.steps?.some(
-        (step) => step.run === "pnpm ci:test:tooling",
+      primary?.steps?.some((step) =>
+        step.run?.includes('ci-validation.ts" workspace'),
+      ),
+    ).toBe(true);
+    expect(
+      primary?.steps?.some((step) => step.run?.includes("docker build")),
+    ).toBe(false);
+    expect(
+      runtime?.steps?.some((step) => step.run?.includes("docker build")),
+    ).toBe(true);
+    expect(
+      runtime?.steps?.find((step) => step.run === "pnpm ci:test:tooling")
+        ?.env?.["RUN_INSTALLATION_REHEARSAL"],
+    ).toBe("1");
+    expect(
+      compatibility?.steps?.some((step) => step.run === "pnpm ci:test:tooling"),
+    ).toBe(true);
+    expect(
+      coverage?.steps
+        ?.filter((step) => step.uses?.includes("download-artifact"))
+        .every(
+          (step) =>
+            step.with?.["artifact-ids"] &&
+            step.with?.["digest-mismatch"] === "error",
+        ),
+    ).toBe(true);
+    expect(
+      coverage?.steps?.some((step) =>
+        step.run?.includes("cmp coverage/lcov.info"),
       ),
     ).toBe(true);
     const root = JSON.parse(
@@ -395,7 +426,7 @@ describe("CI trust and failure boundaries", () => {
   it("runs metadata routing without expensive validation and isolates cancellation groups", () => {
     expect(
       ci.jobs["route"]?.steps?.find((step) => step.id === "route")?.run,
-    ).toBe("node scripts/quality-gate.ts route");
+    ).toContain("node scripts/quality-gate.ts route");
     expect(ci.jobs["route"]?.steps?.at(-1)?.name).toBe(
       "Selected validation route (${{ steps.route.outputs.mode }})",
     );
@@ -433,13 +464,14 @@ describe("CI trust and failure boundaries", () => {
     for (const [name, role] of [
       ["validate", "primary"],
       ["node-compatibility", "node24"],
+      ["runtime-installation", "runtime"],
     ] as const) {
       const steps = shared.jobs[name]?.steps ?? [];
       const setup = steps.findIndex((step) =>
         step.uses?.startsWith("actions/setup-node@"),
       );
-      const identity = steps.findIndex(
-        (step) => step.run === "node scripts/quality-gate.ts identity",
+      const identity = steps.findIndex((step) =>
+        step.run?.includes('ci-validation.ts" identity'),
       );
       expect(setup).toBeGreaterThanOrEqual(0);
       expect(identity).toBeGreaterThan(setup);
@@ -455,27 +487,27 @@ describe("CI trust and failure boundaries", () => {
       expect(identity).toBeGreaterThanOrEqual(0);
       expect(upload).toBeGreaterThan(identity);
       expect(install).toBeGreaterThan(upload);
-      expect(steps[identity]?.if).toBe("github.event_name == 'pull_request'");
-      expect(steps[identity]?.env?.["CANDIDATE_SHA"]).toBe(
-        "${{ inputs.candidate_sha }}",
-      );
-      expect(steps[identity]?.env?.["COMPARISON_BASE"]).toBe(
+      expect(steps[identity]?.if).toBeUndefined();
+      const common = shared as Workflow & { env: Record<string, string> };
+      expect(common.env["CANDIDATE_SHA"]).toBe("${{ inputs.candidate_sha }}");
+      expect(common.env["COMPARISON_BASE"]).toBe(
         "${{ inputs.comparison_base }}",
       );
-      expect(steps[upload]?.if).toBe("github.event_name == 'pull_request'");
+      expect(steps[identity]?.env?.["VALIDATION_JOB"]).toBe(role);
+      expect(steps[upload]?.if).toBeUndefined();
       expect(steps[upload]?.with?.["retention-days"]).toBe(7);
       expect(steps[upload]?.with?.["if-no-files-found"]).toBe("error");
       expect(steps.some((step) => step.run === "pnpm ci:test:tooling")).toBe(
-        true,
+        role !== "primary",
       );
     }
   });
 
   it("keeps source execution and publication credentials separate", () => {
     const steps = shared.jobs["validate"]?.steps ?? [];
-    expect(steps.some((step) => step.run === "pnpm ci:test:integration")).toBe(
-      true,
-    );
+    expect(
+      steps.some((step) => step.run?.includes('ci-validation.ts" workspace')),
+    ).toBe(true);
     expect(
       steps.some((step) => step.run?.startsWith("git diff --check ")),
     ).toBe(true);

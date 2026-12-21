@@ -12,14 +12,39 @@ on:
         required: true
         type: string
 
+    outputs:
+      receipt:
+        value: ${{ jobs.validation-complete.outputs.receipt }}
+      type_id:
+        value: ${{ jobs.validate.outputs.type_id }}
+      type_content:
+        value: ${{ jobs.validate.outputs.type_content }}
+      lcov_id:
+        value: ${{ jobs.coverage.outputs.lcov_id }}
+      lcov_content:
+        value: ${{ jobs.coverage.outputs.lcov_content }}
+
 permissions:
   contents: read
+
+env:
+  CANDIDATE_SHA: ${{ inputs.candidate_sha }}
+  COMPARISON_BASE: ${{ inputs.comparison_base }}
 
 jobs:
   validate:
     name: Validate repository and delivery tooling
     runs-on: ubuntu-24.04
     timeout-minutes: 30
+    outputs:
+      stamp: ${{ steps.completed.outputs.stamp }}
+      identity_id: ${{ steps.identity_proof.outputs.artifact-id }}
+      identity_digest: ${{ steps.identity_proof.outputs.artifact-digest }}
+      pack_id: ${{ steps.pack.outputs.artifact-id }}
+      pack_digest: ${{ steps.pack.outputs.artifact-digest }}
+      type_id: ${{ steps.type_proof.outputs.artifact-id }}
+      type_digest: ${{ steps.type_proof.outputs.artifact-digest }}
+      type_content: ${{ steps.type_context.outputs.type_content }}
     steps:
       - name: Checkout repository
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -58,17 +83,22 @@ jobs:
           node-version-file: .nvmrc
           package-manager-cache: false
 
+      - name: Stage proof tooling from the control revision
+        shell: bash
+        run: |
+          set -euo pipefail
+          [[ "$GITHUB_WORKFLOW_SHA" =~ ^[0-9a-f]{40}$ ]]
+          test "$(git cat-file -t "$GITHUB_WORKFLOW_SHA")" = commit
+          mkdir "$RUNNER_TEMP/nolia-control"
+          git archive "$GITHUB_WORKFLOW_SHA" scripts | tar -xf - -C "$RUNNER_TEMP/nolia-control"
+
       - name: Record PR validation identity
-        if: github.event_name == 'pull_request'
         env:
-          CANDIDATE_SHA: ${{ inputs.candidate_sha }}
-          COMPARISON_BASE: ${{ inputs.comparison_base }}
           VALIDATION_JOB: primary
-          IDENTITY_PATH: ${{ runner.temp }}/pr-validation-identity/identity.json
-        run: node scripts/quality-gate.ts identity
+        run: node "$RUNNER_TEMP/nolia-control/scripts/ci-validation.ts" identity
 
       - name: Publish PR validation identity
-        if: github.event_name == 'pull_request'
+        id: identity_proof
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
         with:
           name: pr-validation-identity-${{ github.run_attempt }}-primary
@@ -92,6 +122,149 @@ jobs:
 
       - name: Check formatting
         run: pnpm format:check
+
+      - name: Preview release version without publishing
+        run: pnpm release:plan
+
+      - name: Typecheck
+        run: pnpm typecheck
+
+      - name: Typecheck tests
+        run: pnpm typecheck:test
+
+      - name: Test with coverage and real IAM integration
+        env:
+          MANUAL_OAUTH_BROWSER: /usr/bin/google-chrome
+          MCP_APP_BROWSER: /usr/bin/google-chrome
+        run: |
+          export npm_execpath="$(command -v pnpm)"
+          node "$RUNNER_TEMP/nolia-control/scripts/ci-validation.ts" workspace
+
+      - name: Export workspace coverage and execution manifests
+        id: pack
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
+        with:
+          name: workspace-coverage-${{ github.run_attempt }}
+          path: ${{ runner.temp }}/workspace-pack
+          retention-days: 1
+          if-no-files-found: error
+
+      - name: Package the validated TypeScript dependency context
+        id: type_context
+        shell: bash
+        run: |
+          set -euo pipefail
+          find node_modules apps packages -type d \( -name node_modules -o -name dist \) -prune -print0 |
+            tar --create --gzip --file="${RUNNER_TEMP}/sonar-type-context.tar.gz" --null --files-from=-
+          echo "type_content=$(sha256sum "$RUNNER_TEMP/sonar-type-context.tar.gz" | cut -d\  -f1)" >> "$GITHUB_OUTPUT"
+
+      - name: Export type context from this run
+        id: type_proof
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
+        with:
+          name: sonar-type-context-${{ github.run_attempt }}
+          path: ${{ runner.temp }}/sonar-type-context.tar.gz
+          retention-days: 1
+          if-no-files-found: error
+          compression-level: 0
+
+      - name: Check documentation links
+        run: pnpm docs:links
+
+      - name: Test documentation link validation
+        run: pnpm docs:links:test
+
+      - name: Check whitespace errors
+        env:
+          COMPARISON_BASE: ${{ steps.identity.outputs.base }}
+          CANDIDATE_SHA: ${{ inputs.candidate_sha }}
+        run: git diff --check "${COMPARISON_BASE}" "${CANDIDATE_SHA}"
+
+      - name: Stamp completed lane
+        id: completed
+        run: node "$RUNNER_TEMP/nolia-control/scripts/ci-validation.ts" stamp
+
+  runtime-installation:
+    name: Docker runtime and installation
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    outputs:
+      stamp: ${{ steps.completed.outputs.stamp }}
+      identity_id: ${{ steps.identity_proof.outputs.artifact-id }}
+      identity_digest: ${{ steps.identity_proof.outputs.artifact-digest }}
+      pack_id: ${{ steps.pack.outputs.artifact-id }}
+      pack_digest: ${{ steps.pack.outputs.artifact-digest }}
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ inputs.candidate_sha }}
+          fetch-depth: 0
+          submodules: recursive
+          persist-credentials: false
+
+      - name: Verify immutable validation identity
+        id: identity
+        env:
+          CANDIDATE_SHA: ${{ inputs.candidate_sha }}
+          COMPARISON_BASE: ${{ inputs.comparison_base }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          [[ "${CANDIDATE_SHA}" =~ ^[a-f0-9]{40}$ ]]
+          test "$(git rev-parse HEAD)" = "${CANDIDATE_SHA}"
+          if [[ -z "${COMPARISON_BASE}" || "${COMPARISON_BASE}" == 0000000000000000000000000000000000000000 ]]; then
+            COMPARISON_BASE="$(git rev-parse --verify HEAD^ 2>/dev/null || git hash-object -w -t tree /dev/null)"
+          fi
+          [[ "${COMPARISON_BASE}" =~ ^[a-f0-9]{40}$ ]]
+          git cat-file -e "${COMPARISON_BASE}"
+          echo "base=${COMPARISON_BASE}" >> "${GITHUB_OUTPUT}"
+          {
+            echo '## Validation identity'
+            echo "Candidate: ${CANDIDATE_SHA}; comparison base: ${COMPARISON_BASE}"
+            echo "Trigger SHA: ${GITHUB_SHA}; ref: ${GITHUB_REF}"
+            echo "Run: ${GITHUB_SERVER_URL}/${GITHUB_REPOSITORY}/actions/runs/${GITHUB_RUN_ID}"
+          } >> "${GITHUB_STEP_SUMMARY}"
+
+      - name: Set up Node.js
+        uses: actions/setup-node@820762786026740c76f36085b0efc47a31fe5020 # v7.0.0
+        with:
+          node-version-file: .nvmrc
+          package-manager-cache: false
+
+      - name: Stage proof tooling from the control revision
+        shell: bash
+        run: |
+          set -euo pipefail
+          [[ "$GITHUB_WORKFLOW_SHA" =~ ^[0-9a-f]{40}$ ]]
+          test "$(git cat-file -t "$GITHUB_WORKFLOW_SHA")" = commit
+          mkdir "$RUNNER_TEMP/nolia-control"
+          git archive "$GITHUB_WORKFLOW_SHA" scripts | tar -xf - -C "$RUNNER_TEMP/nolia-control"
+
+      - name: Record PR validation identity
+        env:
+          VALIDATION_JOB: runtime
+        run: node "$RUNNER_TEMP/nolia-control/scripts/ci-validation.ts" identity
+
+      - name: Publish PR validation identity
+        id: identity_proof
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
+        with:
+          name: pr-validation-identity-${{ github.run_attempt }}-runtime
+          path: ${{ runner.temp }}/pr-validation-identity/identity.json
+          retention-days: 7
+          if-no-files-found: error
+
+      - name: Set up pnpm
+        uses: pnpm/setup@703c52620218391530e48b9e8870d5c0082e1b9b # v2.1.0
+        with:
+          install: false
+
+      - name: Install locked dependencies
+        run: pnpm install --frozen-lockfile
+
+      - name: Build
+        run: pnpm build
 
       - name: Verify pinned Caddy ingress and HTTP log confidentiality
         shell: bash
@@ -177,21 +350,6 @@ jobs:
       - name: Verify coordinated OAuth and MCP runtimes and HTTPS ingress recovery
         run: pnpm ci:test:oauth-runtime
 
-      - name: Preview release version without publishing
-        run: pnpm release:plan
-
-      - name: Typecheck
-        run: pnpm typecheck
-
-      - name: Typecheck tests
-        run: pnpm typecheck:test
-
-      - name: Test with coverage and real IAM integration
-        env:
-          MANUAL_OAUTH_BROWSER: /usr/bin/google-chrome
-          MCP_APP_BROWSER: /usr/bin/google-chrome
-        run: pnpm ci:test:integration
-
       - name: Test CI tooling with native Node coverage
         env:
           TEST_INSTALLATION_DOCKER: "1"
@@ -199,90 +357,220 @@ jobs:
           NODE_V8_COVERAGE: ${{ runner.temp }}/installation-native-v8
         run: pnpm ci:test:tooling
 
-      - name: Prepare repository-relative LCOV
-        run: node scripts/merge-coverage.ts
+      - name: Verify the source-declared native Node coverage
+        run: node "$RUNNER_TEMP/nolia-control/scripts/ci-validation.ts" native
 
-      - name: Export coverage from this run
+      - name: Export native coverage and execution manifest
+        id: pack
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
         with:
-          name: sonar-coverage
-          path: coverage/lcov.info
-          if-no-files-found: error
+          name: native-coverage-${{ github.run_attempt }}
+          path: ${{ runner.temp }}/native-pack
           retention-days: 1
-
-      - name: Package the validated TypeScript dependency context
-        shell: bash
-        run: |
-          set -euo pipefail
-          find node_modules apps packages -type d \( -name node_modules -o -name dist \) -prune -print0 |
-            tar --create --gzip --file="${RUNNER_TEMP}/sonar-type-context.tar.gz" --null --files-from=-
-
-      - name: Export type context from this run
-        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
-        with:
-          name: sonar-type-context
-          path: ${{ runner.temp }}/sonar-type-context.tar.gz
           if-no-files-found: error
-          compression-level: 0
-          retention-days: 1
 
-      - name: Verify artifact download even when Sonar is skipped
-        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8
-        with:
-          name: sonar-coverage
-          path: ${{ runner.temp }}/coverage-roundtrip
-
-      - name: Verify coverage artifact contents
-        run: cmp coverage/lcov.info "${RUNNER_TEMP}/coverage-roundtrip/lcov.info"
-
-      - name: Check documentation links
-        run: pnpm docs:links
-
-      - name: Test documentation link validation
-        run: pnpm docs:links:test
-
-      - name: Check whitespace errors
-        env:
-          COMPARISON_BASE: ${{ steps.identity.outputs.base }}
-          CANDIDATE_SHA: ${{ inputs.candidate_sha }}
-        run: git diff --check "${COMPARISON_BASE}" "${CANDIDATE_SHA}"
+      - name: Stamp completed lane
+        id: completed
+        run: node "$RUNNER_TEMP/nolia-control/scripts/ci-validation.ts" stamp
 
   node-compatibility:
     name: Node 24 compatibility
     runs-on: ubuntu-24.04
     timeout-minutes: 30
+    outputs:
+      stamp: ${{ steps.completed.outputs.stamp }}
+      identity_id: ${{ steps.identity_proof.outputs.artifact-id }}
+      identity_digest: ${{ steps.identity_proof.outputs.artifact-digest }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           ref: ${{ inputs.candidate_sha }}
           persist-credentials: false
+          fetch-depth: 0
+
       - uses: actions/setup-node@820762786026740c76f36085b0efc47a31fe5020 # v7.0.0
         with:
           node-version: "24.15.0"
           package-manager-cache: false
+
+      - name: Stage proof tooling from the control revision
+        shell: bash
+        run: |
+          set -euo pipefail
+          [[ "$GITHUB_WORKFLOW_SHA" =~ ^[0-9a-f]{40}$ ]]
+          test "$(git cat-file -t "$GITHUB_WORKFLOW_SHA")" = commit
+          mkdir "$RUNNER_TEMP/nolia-control"
+          git archive "$GITHUB_WORKFLOW_SHA" scripts | tar -xf - -C "$RUNNER_TEMP/nolia-control"
+
       - name: Record PR validation identity
-        if: github.event_name == 'pull_request'
         env:
-          CANDIDATE_SHA: ${{ inputs.candidate_sha }}
-          COMPARISON_BASE: ${{ inputs.comparison_base }}
           VALIDATION_JOB: node24
-          IDENTITY_PATH: ${{ runner.temp }}/pr-validation-identity/identity.json
-        run: node scripts/quality-gate.ts identity
+        run: node "$RUNNER_TEMP/nolia-control/scripts/ci-validation.ts" identity
+
       - name: Publish PR validation identity
-        if: github.event_name == 'pull_request'
+        id: identity_proof
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
         with:
           name: pr-validation-identity-${{ github.run_attempt }}-node24
           path: ${{ runner.temp }}/pr-validation-identity/identity.json
           retention-days: 7
           if-no-files-found: error
+
       - uses: pnpm/setup@703c52620218391530e48b9e8870d5c0082e1b9b # v2.1.0
         with:
           install: false
+
       - name: Install locked dependencies
         run: pnpm install --frozen-lockfile
+
       - run: pnpm build
+
       - run: pnpm typecheck
+
       - run: pnpm typecheck:test
+
       - run: pnpm test
+
       - run: pnpm ci:test:tooling
+
+      - name: Stamp completed lane
+        id: completed
+        run: node "$RUNNER_TEMP/nolia-control/scripts/ci-validation.ts" stamp
+
+  coverage:
+    name: Coverage assembly
+    needs: [validate, runtime-installation]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    outputs:
+      stamp: ${{ steps.completed.outputs.stamp }}
+      lcov_id: ${{ steps.lcov.outputs.artifact-id }}
+      lcov_digest: ${{ steps.lcov.outputs.artifact-digest }}
+      lcov_content: ${{ steps.assemble.outputs.lcov_content }}
+      inventory: ${{ steps.assemble.outputs.inventory }}
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ inputs.candidate_sha }}
+          fetch-depth: 0
+          submodules: recursive
+          persist-credentials: false
+
+      - name: Set up Node.js
+        uses: actions/setup-node@820762786026740c76f36085b0efc47a31fe5020 # v7.0.0
+        with:
+          node-version-file: .nvmrc
+          package-manager-cache: false
+
+      - name: Stage proof tooling from the control revision
+        shell: bash
+        run: |
+          set -euo pipefail
+          [[ "$GITHUB_WORKFLOW_SHA" =~ ^[0-9a-f]{40}$ ]]
+          test "$(git cat-file -t "$GITHUB_WORKFLOW_SHA")" = commit
+          mkdir "$RUNNER_TEMP/nolia-control"
+          git archive "$GITHUB_WORKFLOW_SHA" scripts | tar -xf - -C "$RUNNER_TEMP/nolia-control"
+
+      - name: Reject missing or stale producer IDs before downloading
+        env:
+          VALIDATION_NEEDS: ${{ toJSON(needs) }}
+        run: node "$RUNNER_TEMP/nolia-control/scripts/ci-validation.ts" inputs
+
+      - name: Import the exact workspace pack
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8
+        with:
+          artifact-ids: ${{ needs.validate.outputs.pack_id }}
+          merge-multiple: true
+          digest-mismatch: error
+          path: ${{ runner.temp }}/workspace-pack
+
+      - name: Import the exact runtime pack
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8
+        with:
+          artifact-ids: ${{ needs.runtime-installation.outputs.pack_id }}
+          merge-multiple: true
+          digest-mismatch: error
+          path: ${{ runner.temp }}/native-pack
+
+      - name: Verify inventory and assemble source-relative LCOV
+        id: assemble
+        env:
+          VALIDATION_NEEDS: ${{ toJSON(needs) }}
+        run: node "$RUNNER_TEMP/nolia-control/scripts/ci-validation.ts" assemble
+
+      - name: Export coverage from this run
+        id: lcov
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
+        with:
+          name: sonar-coverage-${{ github.run_attempt }}
+          path: coverage/lcov.info
+          retention-days: 1
+          if-no-files-found: error
+
+      - name: Require this attempt's uploaded LCOV ID
+        env:
+          LCOV_ID: ${{ steps.lcov.outputs.artifact-id }}
+        run: '[[ "$LCOV_ID" =~ ^[1-9][0-9]*$ ]]'
+
+      - name: Verify artifact download even when Sonar is skipped
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8
+        with:
+          artifact-ids: ${{ steps.lcov.outputs.artifact-id }}
+          merge-multiple: true
+          digest-mismatch: error
+          path: ${{ runner.temp }}/coverage-roundtrip
+
+      - name: Verify coverage artifact contents
+        run: cmp coverage/lcov.info "${RUNNER_TEMP}/coverage-roundtrip/lcov.info"
+
+      - name: Stamp completed lane
+        id: completed
+        run: node "$RUNNER_TEMP/nolia-control/scripts/ci-validation.ts" stamp
+
+  validation-complete:
+    name: Required validation complete
+    needs: [validate, runtime-installation, node-compatibility, coverage]
+    if: always()
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    outputs:
+      receipt: ${{ steps.complete.outputs.receipt }}
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ inputs.candidate_sha }}
+          fetch-depth: 0
+          submodules: recursive
+          persist-credentials: false
+
+      - name: Set up Node.js
+        uses: actions/setup-node@820762786026740c76f36085b0efc47a31fe5020 # v7.0.0
+        with:
+          node-version-file: .nvmrc
+          package-manager-cache: false
+
+      - name: Stage proof tooling from the control revision
+        shell: bash
+        run: |
+          set -euo pipefail
+          [[ "$GITHUB_WORKFLOW_SHA" =~ ^[0-9a-f]{40}$ ]]
+          test "$(git cat-file -t "$GITHUB_WORKFLOW_SHA")" = commit
+          mkdir "$RUNNER_TEMP/nolia-control"
+          git archive "$GITHUB_WORKFLOW_SHA" scripts | tar -xf - -C "$RUNNER_TEMP/nolia-control"
+
+      - name: Verify the four prerequisites and record consumed artifacts
+        id: complete
+        env:
+          VALIDATION_NEEDS: ${{ toJSON(needs) }}
+        run: node "$RUNNER_TEMP/nolia-control/scripts/ci-validation.ts" complete
+
+      - name: Publish current attempt consumption receipt
+        id: consumption
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
+        with:
+          name: validation-consumption-${{ github.run_attempt }}
+          path: ${{ runner.temp }}/consumption/identity.json
+          retention-days: 7
+          if-no-files-found: error

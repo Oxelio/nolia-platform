@@ -28,6 +28,7 @@ jobs:
     timeout-minutes: 5
     outputs:
       mode: ${{ steps.route.outputs.mode }}
+      attempt: ${{ steps.route.outputs.attempt }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -37,7 +38,9 @@ jobs:
         with:
           node-version-file: .nvmrc
       - id: route
-        run: node scripts/quality-gate.ts route
+        run: |
+          node scripts/quality-gate.ts route
+          echo "attempt=$GITHUB_RUN_ID:$GITHUB_RUN_ATTEMPT:$GITHUB_SHA" >> "$GITHUB_OUTPUT"
       - name: Selected validation route (${{ steps.route.outputs.mode }})
         run: ":"
 
@@ -55,6 +58,8 @@ jobs:
     if: github.event_name == 'pull_request' && needs.route.outputs.mode == 'full'
     runs-on: ubuntu-24.04
     timeout-minutes: 5
+    outputs:
+      attempt: ${{ steps.completed.outputs.attempt }}
     steps:
       - uses: actions/dependency-review-action@a1d282b36b6f3519aa1f3fc636f609c47dddb294 # v5.0.0
         with:
@@ -62,6 +67,9 @@ jobs:
           vulnerability-check: true
           license-check: false
           show-patched-versions: true
+      - name: Stamp completed dependency review
+        id: completed
+        run: echo "attempt=$GITHUB_RUN_ID:$GITHUB_RUN_ATTEMPT:$GITHUB_SHA" >> "$GITHUB_OUTPUT"
 
   browser-e2e:
     name: Browser E2E Chromium (informational)
@@ -167,6 +175,9 @@ jobs:
           GITHUB_TOKEN: ${{ github.token }}
           ROUTE_RESULT: ${{ needs.route.result }}
           VALIDATION_MODE: ${{ needs.route.outputs.mode }}
+          ROUTE_ATTEMPT: ${{ needs.route.outputs.attempt }}
+          DEPENDENCY_ATTEMPT: ${{ needs.dependency-review.outputs.attempt }}
+          VALIDATION_RECEIPT: ${{ needs.validate.outputs.receipt }}
           VALIDATION_RESULT: ${{ needs.validate.result }}
           DEPENDENCY_REVIEW_RESULT: ${{ needs.dependency-review.result }}
         run: node scripts/quality-gate.ts
@@ -214,16 +225,34 @@ jobs:
           fetch-depth: 0
           persist-credentials: false
 
+      - name: Require exact current-attempt analyzer inputs
+        if: steps.config.outputs.enabled == 'true'
+        env:
+          TYPE_ID: ${{ needs.validate.outputs.type_id }}
+          LCOV_ID: ${{ needs.validate.outputs.lcov_id }}
+          RECEIPT: ${{ needs.validate.outputs.receipt }}
+        run: |
+          set -euo pipefail
+          [[ "$TYPE_ID" =~ ^[1-9][0-9]*$ && "$LCOV_ID" =~ ^[1-9][0-9]*$ && "$TYPE_ID" != "$LCOV_ID" ]]
+          test "$RECEIPT" = "$GITHUB_RUN_ID:$GITHUB_RUN_ATTEMPT:$GITHUB_SHA:$GITHUB_WORKFLOW_SHA"
+
       - name: Import the validated type context from this workflow run
         if: steps.config.outputs.enabled == 'true'
         uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8
         with:
-          name: sonar-type-context
+          artifact-ids: ${{ needs.validate.outputs.type_id }}
+          merge-multiple: true
+          digest-mismatch: error
           path: ${{ runner.temp }}/sonar-type-context
 
       - name: Restore analysis dependencies without executing candidate code
         if: steps.config.outputs.enabled == 'true'
-        run: tar --extract --gzip --file="${RUNNER_TEMP}/sonar-type-context/sonar-type-context.tar.gz" --no-same-owner --no-same-permissions
+        env:
+          EXPECTED_TYPE: ${{ needs.validate.outputs.type_content }}
+        run: |
+          set -euo pipefail
+          printf '%s  %s\n' "$EXPECTED_TYPE" "$RUNNER_TEMP/sonar-type-context/sonar-type-context.tar.gz" | sha256sum --check --status
+          tar --extract --gzip --file="${RUNNER_TEMP}/sonar-type-context/sonar-type-context.tar.gz" --no-same-owner --no-same-permissions
 
       - name: Verify workspace declaration layout
         if: steps.config.outputs.enabled == 'true'
@@ -236,8 +265,16 @@ jobs:
         if: steps.config.outputs.enabled == 'true'
         uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8
         with:
-          name: sonar-coverage
+          artifact-ids: ${{ needs.validate.outputs.lcov_id }}
+          merge-multiple: true
+          digest-mismatch: error
           path: coverage
+
+      - name: Verify the assembled coverage fingerprint
+        if: steps.config.outputs.enabled == 'true'
+        env:
+          EXPECTED_LCOV: ${{ needs.validate.outputs.lcov_content }}
+        run: printf '%s  %s\n' "$EXPECTED_LCOV" coverage/lcov.info | sha256sum --check --status
 
       - name: Analyze and wait for the informational Quality Gate
         id: scan
