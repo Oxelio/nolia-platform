@@ -190,9 +190,12 @@ interface ApiResponse<T, TMeta = never> {
 export class ApiRequestError extends Error {
   readonly code: string;
 
-  constructor(code: string) {
+  readonly status?: number;
+
+  constructor(code: string, status?: number) {
     super(code);
     this.code = code;
+    this.status = status;
   }
 }
 
@@ -331,7 +334,7 @@ async function requestEnvelope<T, TMeta = never>(
   if (!response.ok) {
     const code = (body as { error?: { code?: unknown } } | null)?.error?.code;
     if (typeof code === "string" && code.length > 0) {
-      throw new ApiRequestError(code);
+      throw new ApiRequestError(code, response.status);
     }
     throw new Error(`HTTP_${response.status}`);
   }
@@ -648,18 +651,22 @@ export async function signOut() {
   });
 }
 
-export async function getCurrentUser() {
+export function isSessionRefusal(error: unknown): boolean {
+  return (
+    error instanceof ApiRequestError &&
+    error.status === 401 &&
+    error.code === "authentication.unauthorized"
+  );
+}
+
+export async function getCurrentUser(signal?: AbortSignal) {
   try {
     return await request<CurrentUser>("/iam/me", {
       method: "GET",
+      signal,
     });
   } catch (error) {
-    if (
-      error instanceof Error &&
-      ["authentication.unauthorized", "authorization.forbidden"].includes(
-        error.message,
-      )
-    ) {
+    if (isSessionRefusal(error)) {
       return null;
     }
     throw error;

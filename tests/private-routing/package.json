@@ -1,0 +1,13 @@
+{
+  "name": "@nolia/integrated-routing-qualification",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "typecheck": "tsc --noEmit -p tsconfig.json",
+    "lint": "eslint .",
+    "lint:fix": "eslint . --fix"
+  },
+  "devDependencies": {
+    "@playwright/test": "1.65.1"
+  }
+}

@@ -1,5 +1,6 @@
 packages:
   - "tests/e2e"
+  - "tests/private-routing"
   - "apps/*"
   - "packages/contexts/*"
   - "packages/adapters/*/*"

@@ -40,6 +40,7 @@ and [backend operations](../development/backend-runtime-operations.md).
 ```mermaid
 flowchart LR
     Web[Web ingress and React client] --> HTTP[API HTTP]
+    Web -->|private local assessment| Routing[AI Workspace routing]
     Web --> OAuth[OAuth issuer]
     Web --> Gateway[MCP Gateway]
     Gateway -->|Projected request| MCP[Isolated MCP protocol runtime]
@@ -199,3 +200,5 @@ deployment. The [CI guide](../development/continuous-integration.md#entry-points
 describes the workflow boundaries. The
 [former integration control plane](ci-driven-work-integration.md) records historical
 rationale.
+
+The authenticated `/ai/router` route uses the ordinary Web shell and image. Its local assessment adds no routing endpoint, service or MCP tool. [ADR-0020](decisions/0020-integrate-private-routing-in-nolia-web.md) owns the reasoning; the [qualification runbook](../../tests/private-routing/README.md) distinguishes installed and test-only evidence.

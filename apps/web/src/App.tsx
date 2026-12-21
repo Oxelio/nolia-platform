@@ -1,16 +1,20 @@
 // @file apps/web/src/App.tsx
 
-import { useQuery } from "@tanstack/react-query";
 import { Bell } from "lucide-react";
 import { lazy, Suspense } from "react";
 import { useTranslation } from "react-i18next";
 import { Link, Navigate, Route, Routes, useLocation } from "react-router-dom";
 
 import { LanguageSwitcher } from "./components/LanguageSwitcher";
-import { useCurrentUser } from "./hooks/useCurrentUser";
+import { useShellSession } from "./hooks/useShellSession";
 import { cn } from "./lib/cn";
-import { oauthContinuation } from "./lib/oauth-continuation";
-import { getUnreadNotificationCount } from "./services/api";
+import {
+  routerPath,
+  routerSignIn,
+  signInDestination,
+} from "./lib/sign-in-destination";
+
+const RouterPage = lazy(() => import("./features/agent-routing/RouterPage"));
 
 const HomePage = lazy(() =>
   import("./pages/HomePage").then((mod) => ({ default: mod.HomePage })),
@@ -65,15 +69,10 @@ const ConnectedApplications = lazy(() =>
 
 function App() {
   const location = useLocation();
-  const { data: user, isLoading, isPending } = useCurrentUser();
+  const { identity, user, unread, suspended, lifetime } =
+    useShellSession(location);
+  const { isLoading, isPending } = identity;
   const { t } = useTranslation();
-  const unread = useQuery({
-    queryKey: ["notification-unread"],
-    queryFn: getUnreadNotificationCount,
-    enabled: Boolean(user),
-    refetchInterval: 15_000,
-  });
-
   return (
     <div className="min-h-screen bg-slate-950 text-slate-100">
       {renderHeader()}
@@ -106,7 +105,7 @@ function App() {
               element={
                 user ? (
                   <Navigate
-                    to={oauthContinuation(location.search) ?? "/profile"}
+                    to={signInDestination(location.search, location.hash)}
                     replace
                   />
                 ) : (
@@ -114,6 +113,7 @@ function App() {
                 )
               }
             />
+            <Route path={routerPath} element={renderRouter()} />
             <Route path="/oauth/consent/:uid" element={<OAuthConsentPage />} />
             <Route
               path="/signup"
@@ -175,6 +175,21 @@ function App() {
       </main>
     </div>
   );
+  function renderRouter() {
+    if (suspended || identity.isPending || identity.fetchStatus === "paused") {
+      return <p role="status">{t("common.loading")}</p>;
+    }
+    if (identity.isError) {
+      return <p role="alert">{t("router.identityUnavailable")}</p>;
+    }
+    if (!user) {
+      return <Navigate to={routerSignIn} replace />;
+    }
+    if (location.search || location.hash) {
+      return <Navigate to={routerPath} replace />;
+    }
+    return <RouterPage key={user.userId + ":" + lifetime} />;
+  }
   function renderHeader() {
     return (
       <header className="border-b border-slate-800 bg-slate-950/95 backdrop-blur-md">
@@ -227,6 +242,15 @@ function App() {
                       {unread.data?.count}
                     </span>
                   ) : null}
+                </Link>
+                <Link
+                  to={routerPath}
+                  className={cn(
+                    "rounded-full px-4 py-2 text-sm font-medium transition hover:bg-slate-800/80",
+                    activeNavigationClass(routerPath),
+                  )}
+                >
+                  {t("router.title")}
                 </Link>
                 {user.role === "admin" ? (
                   <Link
