@@ -14,6 +14,7 @@ import { fileURLToPath } from "node:url";
 import { isDeepStrictEqual } from "node:util";
 
 import { readConsumption } from "./ci-consumption.ts";
+import { evidenceGitExecutable } from "./ci-run-stamp.ts";
 
 type JsonRecord = Record<string, unknown>;
 
@@ -118,11 +119,7 @@ export const EVIDENCE_DAYS = 7;
 const lifetime = EVIDENCE_DAYS * 86400000;
 const caller = ".github/workflows/delivery-automation-validation.yml";
 const reusable = ".github/workflows/repository-validation.yml";
-// CI uses Ubuntu system tools. Local Windows verification uses Git for Windows.
-const git =
-  process.platform === "win32"
-    ? "C:/Program Files/Git/cmd/git.exe"
-    : "/usr/bin/git";
+const git = evidenceGitExecutable(process.platform);
 const unzip =
   process.platform === "win32"
     ? "C:/Program Files/Git/usr/bin/unzip.exe"

@@ -20,7 +20,13 @@ import {
   successfulVitestExecution,
   workspaceCoverage,
 } from "./ci-lane-coverage.ts";
-import { digest, encode, type RunStamp, runStamp } from "./ci-run-stamp.ts";
+import {
+  digest,
+  encode,
+  evidenceGitExecutable,
+  type RunStamp,
+  runStamp,
+} from "./ci-run-stamp.ts";
 import { ciValidation, completionKey, fullReceipt } from "./ci-validation.ts";
 import { runIntegrationTests } from "./run-integration-tests.ts";
 
@@ -431,6 +437,14 @@ test("all four exact-attempt jobs and unique consumed IDs are required even when
   bad.coverage.outputs.lcov_id = bad.validate.outputs.type_id;
   assert.throws(() => fullReceipt(bad, nominal));
 });
+test("evidence uses the system Git executable on Linux and Git for Windows", () => {
+  assert.equal(evidenceGitExecutable("linux"), "/usr/bin/git");
+  assert.equal(
+    evidenceGitExecutable("win32"),
+    "C:/Program Files/Git/cmd/git.exe",
+  );
+});
+
 test("an older immutable release S is checked out intact and C identifies itself; applying PR metadata cannot qualify it", async (t) => {
   const root = scratch(t);
   const git = (...args: string[]) =>
@@ -474,6 +488,8 @@ test("an older immutable release S is checked out intact and C identifies itself
   assert.equal(s.candidate, old);
   assert.equal(s.control, control);
   assert.deepEqual(s.parents, []);
+  assert.equal(git("cat-file", "-t", s.comparisonBase), "tree");
+  assert.equal(git("cat-file", "-s", s.comparisonBase), "0");
   assert.equal(s.tree, git("rev-parse", "HEAD^{tree}"));
   assert(!existsSync(join(root, "control")));
   await ciValidation("identity", root, { ...env, VALIDATION_JOB: "primary" });

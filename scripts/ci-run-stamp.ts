@@ -3,6 +3,14 @@ import { execFileSync } from "node:child_process";
 import { createHash } from "node:crypto";
 import { readFileSync } from "node:fs";
 
+// CI uses Ubuntu system tools; local Windows verification uses Git for Windows.
+export function evidenceGitExecutable(platform: NodeJS.Platform) {
+  return platform === "win32"
+    ? "C:/Program Files/Git/cmd/git.exe"
+    : "/usr/bin/git";
+}
+const gitExecutable = evidenceGitExecutable(process.platform);
+
 const oid = /^[a-f0-9]{40}$/u;
 export const digest = (data: string | Buffer) =>
   createHash("sha256").update(data).digest("hex");
@@ -31,7 +39,9 @@ export function artifactRef(id: unknown, fingerprint: unknown) {
 }
 export function runStamp(root: string, env: NodeJS.ProcessEnv) {
   const git = (...args: string[]) =>
-    execFileSync("git", ["-C", root, ...args], { encoding: "utf8" }).trim();
+    execFileSync(gitExecutable, ["-C", root, ...args], {
+      encoding: "utf8",
+    }).trim();
   const candidate = git("rev-parse", "HEAD");
   assert(
     oid.test(candidate) && candidate === env.CANDIDATE_SHA,
@@ -50,7 +60,7 @@ export function runStamp(root: string, env: NodeJS.ProcessEnv) {
       ? env.COMPARISON_BASE
       : (parents[0] ??
         execFileSync(
-          "git",
+          gitExecutable,
           ["-C", root, "hash-object", "-w", "-t", "tree", "--stdin"],
           { input: "", encoding: "utf8" },
         ).trim());
