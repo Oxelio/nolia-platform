@@ -1,5 +1,7 @@
 import type { BrowserContext } from "@playwright/test";
 
+import { installShellMatcher, shellRules } from "./shell-policy.ts";
+
 export interface Receipt {
   surface: string;
   marks: boolean[];
@@ -26,9 +28,39 @@ export async function installObservers(
   context: BrowserContext,
   markers: string[],
 ) {
+  await context.addInitScript(installShellMatcher, shellRules);
   await context.addInitScript((marks: string[]) => {
     const rows: Receipt[] = [];
     const args: unknown[][] = [];
+    const pending = new Set<Promise<void>>();
+    let broken = false;
+    function track<T>(promise: Promise<T>): Promise<T> {
+      const settled = promise.then(
+        () => undefined,
+        () => undefined,
+      );
+      pending.add(settled);
+      void settled.then(() => pending.delete(settled));
+      return promise;
+    }
+    function observe(event: string) {
+      void track(
+        window.__qaObservation(event).catch(() => {
+          broken = true;
+        }),
+      );
+    }
+    Object.defineProperty(window, "__noliaQaFlush", {
+      value: async () => {
+        while (pending.size) {
+          await Promise.all([...pending]);
+        }
+        if (broken) {
+          throw new Error("Observation delivery failed");
+        }
+      },
+    });
+
     Object.defineProperty(window, "__qaArgumentList", { value: args });
     Object.defineProperty(window, "__qaObserveArguments", {
       value: (a: unknown[]) => args.push(structuredClone(a)),
@@ -41,7 +73,7 @@ export async function installObservers(
           Array.from(document.querySelectorAll("textarea,input"))
             .map((x) => (x as HTMLInputElement).value)
             .join("");
-        void window.__qaObservation(
+        observe(
           phase +
             ":persisted=" +
             String(persisted) +
@@ -50,7 +82,14 @@ export async function installObservers(
         );
       }
       snapshot("pageshow");
-      requestAnimationFrame(() => snapshot("first-frame"));
+      void track(
+        new Promise<void>((done) =>
+          requestAnimationFrame(() => {
+            snapshot("first-frame");
+            done();
+          }),
+        ),
+      );
     });
     addEventListener("error", (e) => note("error", [e.message]));
     addEventListener("unhandledrejection", (e) =>
@@ -108,13 +147,13 @@ export async function installObservers(
       const body = args.map(material).join(" ");
       const target = receiver(destination);
       if (marks.some((m) => body.includes(m))) {
-        void window.__qaObservation("marked:" + surface);
+        observe("marked:" + surface);
       }
       if (destination !== undefined && surface !== "fetch") {
-        void window.__qaObservation("unexpected-contact:" + surface);
+        observe("unexpected-contact:" + surface);
       }
       if (surface !== "fetch" && destination === undefined) {
-        void window.__qaObservation("sink:" + surface);
+        observe("sink:" + surface);
       }
       rows.push({
         surface,
@@ -189,7 +228,7 @@ export async function installObservers(
     }
     // Authorize the sender before any delivery. Neither argument values nor headers leave the page in receipts.
     const realFetch = window.fetch;
-    window.fetch = async (input, init) => {
+    const observedFetch: typeof window.fetch = async (input, init) => {
       const stack =
         (new Error().stack ?? "")
           .match(/assets\/[A-Za-z0-9._-]+\.js:\d+:\d+/gu)
@@ -199,61 +238,18 @@ export async function installObservers(
         url = new URL(req.url);
       const body = await req.clone().text();
       note("fetch", [req.url, [...req.headers], body], req.url);
-      let fields = false;
-      try {
-        const x = JSON.parse(body) as Record<string, unknown>,
-          login = x.login as Record<string, unknown> | null;
-        const keys = (v: Record<string, unknown>, want: string) =>
-          Object.keys(v).sort().join(",") === want;
-        fields =
-          url.pathname === "/v1/iam/signin"
-            ? keys(x, "login,password") &&
-              !!login &&
-              keys(login, "kind,value") &&
-              ["username", "email"].includes(String(login.kind)) &&
-              typeof login.value === "string" &&
-              typeof x.password === "string"
-            : url.pathname === "/v1/iam/mfa/challenge/verify" &&
-              keys(x, "challengeId,code") &&
-              typeof x.code === "string" &&
-              typeof x.challengeId === "string";
-      } catch {
-        /* an absent body or invalid JSON is distinguished below */
-      }
-      const known = [
-        "/v1/iam/me",
-        "/v1/notifications/unread-count",
-        "/v1/iam/capabilities",
-        "/v1/iam/signin",
-        "/v1/iam/mfa/challenge/verify",
-        "/v1/iam/signout",
-        "/v1/iam/me/sessions",
-        "/v1/iam/password-policy",
-      ];
-      const hasBody = req.body !== null,
-        isBodyRoute = known.slice(3, 5).includes(url.pathname);
-      const method = known.slice(3, 6).includes(url.pathname) ? "POST" : "GET";
-      const shape =
-        known.includes(url.pathname) &&
-        url.origin === location.origin &&
-        !url.search &&
-        !url.hash &&
-        req.credentials === "include" &&
-        req.mode === "cors" &&
-        req.method === method &&
-        (isBodyRoute
-          ? hasBody &&
-            fields &&
-            [...req.headers].length === 1 &&
-            req.headers.get("content-type") === "application/json"
-          : !hasBody && [...req.headers].length === 0);
+      const { rule, exact: shape } = window.__qaShellMatch.sender(
+        req,
+        location.origin,
+        body,
+      );
       const last = rows.at(-1);
       if (!last) {
         throw new Error("Missing sender receipt");
       }
       if (
         !(await window.__qaAuthorize({
-          slot: known.includes(url.pathname) ? url.pathname : "unknown",
+          slot: rule?.path ?? "unknown",
           shape,
           marked: last.marks.some(Boolean),
           stack,
@@ -262,7 +258,7 @@ export async function installObservers(
         throw new TypeError("Blocked by isolated qualification");
       }
       const res = await realFetch.call(window, input, init);
-      if (url.pathname === known[0] || url.pathname === known[1]) {
+      if (rule?.slot === "me" || rule?.slot === "unread") {
         let refused = false;
         if (res.status === 401) {
           try {
@@ -285,6 +281,7 @@ export async function installObservers(
       }
       return res;
     };
+    window.fetch = (input, init) => track(observedFetch(input, init));
     method(WebSocket.prototype, "send", "websocket-send");
     setter(HTMLImageElement.prototype, "src", "element-url", true);
     addEventListener("securitypolicyviolation", (e) =>
@@ -316,10 +313,6 @@ export async function installObservers(
     method(IDBFactory.prototype, "open", "indexed-db");
     method(IDBObjectStore.prototype, "put", "indexed-db-value");
     method(IDBObjectStore.prototype, "add", "indexed-db-value");
-    const pending = new Set<Promise<void>>();
-    Object.defineProperty(window, "__noliaQaFlush", {
-      value: () => Promise.all([...pending]).then(() => undefined),
-    });
     if (typeof Cache !== "undefined") {
       const put = Cache.prototype.put;
       Cache.prototype.put = function (request, response) {
@@ -330,8 +323,7 @@ export async function installObservers(
             .text()
             .then((text) => note("cache-response-body", [text]))
             .catch(() => note("observer-error", []));
-          pending.add(body);
-          void body.then(() => pending.delete(body));
+          void track(body);
         } catch {
           note("observer-error", []);
         }

@@ -5,7 +5,12 @@ import { join } from "node:path";
 import { createInterface } from "node:readline/promises";
 import { isDeepStrictEqual } from "node:util";
 
-import { chromium, type Page } from "@playwright/test";
+import {
+  chromium,
+  type Frame,
+  type Page,
+  type Request as WireRequest,
+} from "@playwright/test";
 
 import { requireIsolatedBrowserHost } from "./confinement.ts";
 import { controls } from "./controls.ts";
@@ -16,8 +21,10 @@ import {
   type Scenario,
 } from "./fixtures/controlled-inputs.ts";
 import { installObservers } from "./observers.ts";
+import { newPhase, type Phase, RunEvidence } from "./phase-evidence.ts";
 import { checkRevision } from "./revision.ts";
-import { paths, type Slot } from "./shell-policy.ts";
+import { type Sender, ShellGate } from "./sender-gate.ts";
+import { phaseBudget } from "./shell-policy.ts";
 
 const [lane, candidate, base, head, origin, assets] = process.argv.slice(2);
 assert.ok(lane === "installed" || lane === "controlled");
@@ -58,27 +65,8 @@ const browser = await chromium.launch({
   ignoreDefaultArgs: ["--disable-back-forward-cache"],
 });
 const io = createInterface({ input: process.stdin, output: process.stdout });
-type Budget = Map<string, number>;
-interface Phase {
-  name: string;
-  remaining: Budget;
-  seen: Budget;
-  errors: string[];
-  mode: "learn" | "compare" | "entry";
-  events: string[];
-  doc: string | null;
-  armed: boolean;
-}
-const fresh = (): Phase => ({
-  name: "",
-  remaining: new Map(),
-  seen: new Map(),
-  errors: [],
-  mode: "entry",
-  events: [],
-  doc: null,
-  armed: false,
-});
+const run = new RunEvidence();
+let serial = 0;
 try {
   const sandbox = await browser.newPage();
   const cdp = await sandbox.context().newCDPSession(sandbox);
@@ -111,71 +99,38 @@ try {
     }),
     pages = new Map<string, Page>(),
     phases = new Map<Page, Phase>();
-  const stacks = new Map<string, Set<string>>(),
+  const gate = new ShellGate(),
     fixed = new Map<string, Map<string, number>>();
-  const phaseFor = (p: Page | null) => p && phases.get(p);
-  await context.exposeBinding("__qaObservation", ({ page }, event: string) => {
-    const s = phaseFor(page);
-    if (!s) {
-      return;
-    }
-    s.events.push(event);
-    if (s.mode !== "entry" && event.startsWith("sink:")) {
-      s.errors.push(event);
-    }
-    if (
-      /^(?:marked|unexpected-contact):/u.test(event) ||
-      event.endsWith("old=true")
-    ) {
-      s.errors.push(event);
-    }
+  const assetsInFlight = new WeakMap<
+    WireRequest,
+    { digest: string; finish: (error?: string) => void }
+  >();
+  const sourceOf = (page: Page, frame: Frame) => ({
+    tab: [...pages].find(([, known]) => known === page)?.[0] ?? "unattached",
+    main: frame === page.mainFrame(),
+    profile: frame.url() === origin + "/profile",
   });
   await context.exposeBinding(
-    "__qaAuthorize",
-    (
-      { page },
-      v: { slot: string; shape: boolean; marked: boolean; stack: string },
-    ) => {
-      const s = phaseFor(page);
-      if (!s) {
-        return false;
+    "__qaObservation",
+    ({ page, frame }, event: string) => {
+      // Bootstrap of a new, empty tab has no product document or operator phase yet.
+      if (
+        frame.url() === "about:blank" &&
+        /^(?:pageshow|first-frame):persisted=false:old=false$/u.test(event)
+      ) {
+        return;
       }
-      const remain = s.remaining.get(v.slot) ?? 0;
-      const key =
-        (Array.from(pages).find(([, p]) => p === page)?.[0] ?? "unknown") +
-        ":" +
-        s.name +
-        ":" +
-        v.slot;
-      let reason = "";
-      if (!s.armed || !remain) {
-        reason = "excess";
-      } else if (!v.shape || v.marked) {
-        reason = "shape-or-marker";
-      } else if (s.mode === "compare" && !stacks.get(key)?.has(v.stack)) {
-        reason = "initiator";
-      }
-      if (reason) {
-        s.errors.push(
-          "fetch:" +
-            reason +
-            ":" +
-            (v.shape ? "normal" : "altered") +
-            ":" +
-            v.slot,
-        );
-        return false;
-      }
-      if (s.mode === "learn") {
-        const set = stacks.get(key) ?? new Set<string>();
-        set.add(v.stack);
-        stacks.set(key, set);
-      }
-      s.remaining.set(v.slot, remain - 1);
-      s.seen.set(v.slot, (s.seen.get(v.slot) ?? 0) + 1);
-      return true;
+      run.observe(phases.get(page), event);
     },
   );
+  await context.exposeBinding("__qaAuthorize", ({ page, frame }, v: Sender) => {
+    const s = phases.get(page);
+    const reason = gate.authorize(s, sourceOf(page, frame), v);
+    if (reason) {
+      run.fail(s, "fetch:" + reason);
+    }
+    return reason === null;
+  });
   await installObservers(context, marks);
   await context.routeWebSocket("**/*", (route) => route.close());
   await context.route("**/*", async (route) => {
@@ -184,12 +139,14 @@ try {
     const p = req.frame().page(),
       s = phases.get(p);
     const deny = async () => {
-      if (s) {
-        s.errors.push("blocked-egress");
-      }
+      run.fail(s, "blocked-egress");
       await route.abort();
     };
-    if (!s || u.origin !== origin || marks.some((m) => req.url().includes(m))) {
+    if (
+      !s?.armed ||
+      u.origin !== origin ||
+      marks.some((m) => req.url().includes(m))
+    ) {
       await deny();
       return;
     }
@@ -216,32 +173,26 @@ try {
       inventory.has(u.pathname) &&
       s.mode === "entry"
     ) {
+      const digest = inventory.get(u.pathname);
+      assert.ok(digest);
       s.events.push("asset:" + u.pathname);
+      assetsInFlight.set(req, { digest, finish: run.beginCheck(s) });
       await route.continue();
       return;
     }
     if (
       req.resourceType() === "fetch" &&
-      !u.search &&
-      Object.values(paths).includes(u.pathname) &&
-      s.armed &&
-      (s.seen.get(u.pathname) ?? 0) > 0
+      gate.deliver(s, sourceOf(p, req.frame()), u, origin, req.method())
     ) {
-      // A separate credit is consumed at the network layer. A previous allowance never admits a second matching request.
-      const wire = "wire:" + u.pathname,
-        n = s.seen.get(wire) ?? 0;
-      if (n < (s.seen.get(u.pathname) ?? 0)) {
-        s.seen.set(wire, n + 1);
-        await route.continue();
-        return;
-      }
+      await route.continue();
+      return;
     }
     await deny();
   });
   const attach = async (label: string) => {
     const p = await context.newPage();
     pages.set(label, p);
-    phases.set(p, fresh());
+    phases.set(p, newPhase(label));
     const c = await context.newCDPSession(p);
     await c.send("DOMStorage.enable");
     const checkStorage = (e: { key: string; newValue: string }) => {
@@ -249,29 +200,28 @@ try {
         const s = phases.get(p);
         assert.ok(s);
         s.events.push("marked:storage-property");
-        s.errors.push("marked:storage-property");
+        run.fail(s, "marked:storage-property");
       }
     };
     c.on("DOMStorage.domStorageItemAdded", checkStorage);
     c.on("DOMStorage.domStorageItemUpdated", checkStorage);
-    p.on("popup", () => phases.get(p)?.errors.push("popup"));
-    p.on("pageerror", () => phases.get(p)?.errors.push("page-error"));
+    p.on("popup", () => run.fail(phases.get(p), "popup"));
+    p.on("pageerror", () => run.fail(phases.get(p), "page-error"));
+    p.on("requestfailed", (req) =>
+      assetsInFlight.get(req)?.finish("asset-unreadable"),
+    );
     p.on("response", async (res) => {
-      const u = new URL(res.url());
-      const f = inventory.get(u.pathname);
-      if (u.origin !== origin || !f) {
+      const tracked = assetsInFlight.get(res.request());
+      if (!tracked) {
         return;
       }
       try {
-        if (
-          createHash("sha256")
-            .update(await res.body())
-            .digest("hex") !== f
-        ) {
-          phases.get(p)?.errors.push("asset-digest");
-        }
+        const digest = createHash("sha256")
+          .update(await res.body())
+          .digest("hex");
+        tracked.finish(digest === tracked.digest ? undefined : "asset-digest");
       } catch {
-        phases.get(p)?.errors.push("asset-unreadable");
+        tracked.finish("asset-unreadable");
       }
     });
     return p;
@@ -296,9 +246,33 @@ try {
     const line = await io.question("qualification> "),
       [cmd, id, ...rest] = line.trim().split(/\s+/u);
     if (cmd === "quit") {
+      for (const [page, s] of phases) {
+        if (s.armed) {
+          run.fail(s, "unreported-phase");
+        }
+        if (page.url() !== "about:blank") {
+          await run.settle(s, () =>
+            page.evaluate(() => window.__noliaQaFlush()),
+          );
+        }
+      }
+      await context.close();
+      assert.equal(
+        run.failures.length,
+        0,
+        "Run not demonstrated; see the redacted failure ledger",
+      );
+      console.log(
+        "No recorded driver failures. Evaluate the required witnesses separately.",
+      );
       break;
     }
     if (cmd === "controls") {
+      assert.ok(
+        [...pages.values()].every((page) => page.url() === "about:blank") &&
+          [...phases.values()].every((s) => !s.armed && s.serial === 0),
+        "Run the isolated controls before beginning either product tab",
+      );
       await controls(browser, origin, marks);
       console.log(
         "Both independent marker controls and unmarked controls observed in fresh contexts; no unknown target delivered.",
@@ -316,24 +290,26 @@ try {
       assert.ok(!s.armed, "Report previous phase before arming another");
       const [mode, label, ...values] = rest;
       assert.ok(mode === "entry" || mode === "learn" || mode === "compare");
+      assert.match(label ?? "", /^[a-z][a-z0-9-]{0,40}$/u);
       assert.ok(label);
-      const budget = new Map<string, number>();
-      for (const v of values) {
-        const [k, n] = v.split("=");
-        assert.ok(k && Object.hasOwn(paths, k) && n && /^\d+$/u.test(n));
-        budget.set(paths[k as Slot], Number(n));
-      }
+      assert.equal(
+        run.failures.length,
+        0,
+        "Previous or between-phase failure; see the run ledger",
+      );
+      const budget = phaseBudget(s.tab, mode, label, values);
       if (mode === "compare") {
         assert.ok(
           isDeepStrictEqual(budget, fixed.get(id + ":" + label)),
           "Replay requires the exact recorded baseline budget, in the same lane",
         );
       }
-      Object.assign(s, fresh(), {
+      phases.set(p, {
+        ...newPhase(s.tab, ++serial),
         name: label,
         mode,
         remaining: budget,
-        doc: budget.get(paths.signout) === 1 ? "/signin" : null,
+        doc: budget.get("/v1/iam/signout") === 1 ? "/signin" : null,
         armed: true,
       });
       continue;
@@ -352,6 +328,7 @@ try {
             "/__qa_control",
           ].includes(path),
       );
+      assert.ok(s.armed, "A document action needs an armed phase");
       s.doc = path;
       if (cmd === "back") {
         await p.goBack({ waitUntil: "commit" });
@@ -362,19 +339,13 @@ try {
       continue;
     }
     if (cmd === "report") {
-      await p.evaluate(async () => window.__noliaQaFlush());
-      s.armed = false;
-      for (const [k, n] of s.remaining) {
-        if (n || s.seen.get(k) !== s.seen.get("wire:" + k)) {
-          s.errors.push("budget:" + k);
-        }
-      }
+      await run.close(s, () => p.evaluate(() => window.__noliaQaFlush()));
       console.log(
         id,
         s.name,
-        JSON.stringify({ results: s.errors, events: s.events }),
+        JSON.stringify({ results: run.failures, events: s.events }),
       );
-      assert.equal(s.errors.length, 0, "Phase not demonstrated");
+      assert.equal(run.failures.length, 0, "Run/phase not demonstrated");
       if (s.mode === "learn") {
         fixed.set(
           id + ":" + s.name,
@@ -447,4 +418,7 @@ try {
 } finally {
   io.close();
   await browser.close();
+  if (run.failures.length) {
+    console.log("Redacted run failures:", JSON.stringify(run.failures));
+  }
 }

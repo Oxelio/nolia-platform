@@ -1,6 +1,7 @@
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useLayoutEffect, useRef, useState } from "react";
 import { flushSync } from "react-dom";
+import { useMatch } from "react-router-dom";
 
 import { routerPath, routerSignIn } from "#app/lib/sign-in-destination";
 import {
@@ -17,8 +18,8 @@ export function useShellSession(location: {
   search: string;
 }) {
   const client = useQueryClient();
-  const onRouter =
-    location.pathname.replace(/\/$/u, "").toLowerCase() === routerPath;
+  // The route that can mount the editor is also the route that owns its session lifetime.
+  const onRouter = useMatch(routerPath) !== null;
   const [suspended, setSuspended] = useState(false);
   const [lifetime, setLifetime] = useState(0);
   const identity = useCurrentUser(

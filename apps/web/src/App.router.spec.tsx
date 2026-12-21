@@ -6,7 +6,7 @@ import {
 } from "@tanstack/react-query";
 import { act } from "react";
 import { createRoot, type Root } from "react-dom/client";
-import { BrowserRouter } from "react-router-dom";
+import { BrowserRouter, Router } from "react-router-dom";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import App from "./App";
@@ -225,6 +225,52 @@ describe("integrated private router in the ordinary shell", () => {
     await waitEditor();
     expect(editor()?.value).toBe("");
   });
+  it.each(["/ai/router", "/AI/Router/", "/ai/router///"])(
+    "clears a matched route before navigation or identity revalidation completes (%s)",
+    async (path) => {
+      const delayed = deferred<Response>();
+      let identityReads = 0;
+      let signedOut = false;
+      stub((p) => {
+        if (p === me) {
+          return ++identityReads === 1
+            ? response(account("ordinary"))
+            : delayed.promise;
+        }
+        return signedOut ? refuse() : response({ count: 0 });
+      });
+      // This ordinary in-memory navigator records redirects but never commits them.
+      const navigator = {
+        createHref: () => "/",
+        go: vi.fn(),
+        push: vi.fn(),
+        replace: vi.fn(),
+      };
+      await act(async () =>
+        root.render(
+          <QueryClientProvider client={client}>
+            <Router location={path} navigator={navigator}>
+              <App />
+            </Router>
+          </QueryClientProvider>,
+        ),
+      );
+      await waitEditor();
+      await input(editor(), "synthetic interaction");
+      void client.invalidateQueries({ queryKey: ["currentUser"] });
+      await vi.waitUntil(() => identityReads === 2);
+      signedOut = true;
+      await act(async () => {
+        await client.invalidateQueries({ queryKey: ["notification-unread"] });
+      });
+      expect(navigator.replace).toHaveBeenCalled();
+      expect(editor()).toBeNull();
+      expect(client.getQueryData(["currentUser"])).toBeNull();
+      await act(async () => delayed.resolve(response(account("ordinary"))));
+      expect(editor()).toBeNull();
+      expect(client.getQueryData(["currentUser"])).toBeNull();
+    },
+  );
   it("discards the form synchronously on pagehide, and a persisted pageshow uses a new ordinary IAM read before displaying anything", async () => {
     const pending = deferred<Response>();
     let reads = 0;

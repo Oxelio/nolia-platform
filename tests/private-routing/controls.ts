@@ -1,36 +1,22 @@
 import assert from "node:assert/strict";
 
-import type { Browser, BrowserContext, Page } from "@playwright/test";
+import type {
+  Browser,
+  BrowserContext,
+  Frame,
+  Page,
+  Request as WireRequest,
+} from "@playwright/test";
 
 import { installObservers } from "./observers.ts";
-export const surfaces = [
-  "fetch",
-  "xhr",
-  "beacon",
-  "websocket",
-  "websocket-send",
-  "element-url",
-  "eventsource",
-  "history",
-  "navigation",
-  "console",
-  "performance",
-  "web-storage",
-  "cookie",
-  "indexed-db",
-  "indexed-db-value",
-  "cache-namespace",
-  "cache",
-  "cache-response-body",
-  "window-message",
-  "port-message",
-  "broadcast",
-  "worker-message",
-  "clipboard",
-  "legacy-clipboard",
-  "form",
-  "launch",
-] as const;
+import {
+  type Denial,
+  type GatePhase,
+  type Sender,
+  ShellGate,
+} from "./sender-gate.ts";
+import { type Mode, phaseBudget, unfilled } from "./shell-policy.ts";
+import { surfaces } from "./surfaces.ts";
 type Surface = (typeof surfaces)[number];
 async function sendControl({
   surface: s,
@@ -176,25 +162,28 @@ async function sendControl({
       return;
   }
 }
-interface Sender {
-  slot: string;
-  shape: boolean;
-  marked: boolean;
+interface ControlGate {
+  sender(p: Page, frame: Frame, v: Sender): boolean;
+  wire(req: WireRequest): boolean;
 }
 async function isolated<T>(
   browser: Browser,
   origin: string,
   markers: string[],
   action: (p: Page, rows: Sender[], ctx: BrowserContext) => Promise<T>,
+  gate?: ControlGate,
 ) {
   const context = await browser.newContext({ serviceWorkers: "block" }),
     rows: Sender[] = [];
   try {
     await context.exposeBinding("__qaObservation", () => undefined);
-    await context.exposeBinding("__qaAuthorize", (_source, v: Sender) => {
-      rows.push(v);
-      return false;
-    });
+    await context.exposeBinding(
+      "__qaAuthorize",
+      ({ page, frame }, v: Sender) => {
+        rows.push(v);
+        return gate?.sender(page, frame, v) ?? false;
+      },
+    );
     await installObservers(context, markers);
     await context.routeWebSocket("**/*", (route) => route.close());
     await context.route("**/*", async (route) => {
@@ -206,8 +195,26 @@ async function isolated<T>(
       ) {
         await route.fulfill({
           contentType: "text/html",
-          body: "<!doctype html><title>Qualification controls</title>",
+          body:
+            "<!doctype html><title>Qualification controls</title>" +
+            (gate ? '<script src="/assets/qa-budget.js"></script>' : ""),
         });
+      } else if (
+        gate &&
+        u.href === origin + "/assets/qa-budget.js" &&
+        route.request().method() === "GET"
+      ) {
+        await route.fulfill({
+          contentType: "application/javascript",
+          body: budgetScript,
+        });
+      } else if (
+        gate &&
+        route.request().resourceType() === "fetch" &&
+        gate.wire(route.request())
+      ) {
+        // A test-owned receiver: even the permitted example is never forwarded to IAM.
+        await route.fulfill({ json: { data: { count: 0 } } });
       } else if (u.origin === origin && u.pathname === "/test-worker.js") {
         await route.fulfill({
           contentType: "application/javascript",
@@ -229,6 +236,7 @@ export async function controls(
   origin: string,
   markers: string[],
 ) {
+  await checkBudgetControl(browser, origin, markers);
   for (const [index, marker] of markers.entries()) {
     for (const surface of surfaces) {
       await isolated(browser, origin, markers, async (page) => {
@@ -250,7 +258,7 @@ export async function controls(
     }
   }
   await isolated(browser, origin, markers, async (page, rows) => {
-    // Exact extra shell read versus altered headers, query, payload or unmarked unknown route.
+    // Classify a normal request, altered shapes and unknown targets independently of surplus accounting.
     const neutral = await page.evaluate(async () => {
       const paths = [
         "/v1/notifications/unread-count",
@@ -295,7 +303,159 @@ export async function controls(
         ["unknown", false, false],
         ["unknown", false, false],
       ],
-      "Unmarked extra, three altered shapes and three unrecognized destinations must each be identified at the sender.",
+      "Normal shape, three altered shapes and three unrecognized destinations must each be identified at the sender.",
     );
   });
+}
+
+type Operation =
+  | "ordinary"
+  | "changed-query"
+  | "changed-header"
+  | "changed-method"
+  | "marked"
+  | "other-initiator";
+const budgetScript = `
+const target = "/v1/notifications/unread-count";
+const base = {credentials:"include",mode:"cors"};
+window.qaOther = () => fetch(target, base);
+window.qaBudget = (kind, marker) => {
+  if (kind === "other-initiator") return window.qaOther();
+  const url = kind === "changed-query" ? target+"?extra=1" : target;
+  const options = kind === "changed-header" ? {...base,headers:{"X-Extra":"1"}}
+    : kind === "changed-method" ? {...base,method:"POST",body:"test"}
+    : kind === "marked" ? {...base,headers:{"X-Marker":marker}} : base;
+  return fetch(url,options);
+};`;
+declare global {
+  interface Window {
+    qaBudget(kind: Operation, marker: string): Promise<Response>;
+  }
+}
+
+async function checkBudgetControl(
+  browser: Browser,
+  origin: string,
+  markers: string[],
+) {
+  const gate = new ShellGate(),
+    phases = new Map<Page, GatePhase>(),
+    outcomes: (Denial | null)[] = [];
+  let delivered = 0;
+  const arm = (
+    p: Page,
+    tab: string,
+    mode: Mode,
+    name: string,
+    slots: string[],
+  ) => {
+    const s = {
+      tab,
+      armed: true,
+      mode,
+      name,
+      remaining: phaseBudget(tab, mode, name, slots),
+      seen: new Map<string, number>(),
+    };
+    phases.set(p, s);
+    return s;
+  };
+  const submit = (page: Page, kind: Operation) =>
+    page.evaluate(
+      async ({ kind, marker }) => {
+        try {
+          return (await window.qaBudget(kind, marker)).ok;
+        } catch {
+          return false;
+        }
+      },
+      { kind, marker: markers[0] ?? "" },
+    );
+  const tabs = new Map<Page, string>();
+  const source = (p: Page, frame: Frame) => ({
+    tab: tabs.get(p) ?? "unattached",
+    main: frame === p.mainFrame(),
+    profile: false,
+  });
+  await isolated(
+    browser,
+    origin,
+    markers,
+    async (p, rows, ctx) => {
+      tabs.set(p, "A");
+      const tryRead = async (
+        page: Page,
+        operation: Operation,
+        expected: Denial | null,
+      ) => {
+        const first = outcomes.length,
+          wire = delivered;
+        assert.equal(await submit(page, operation), expected === null);
+        assert.deepEqual(outcomes.slice(first), [expected]);
+        assert.equal(
+          delivered,
+          wire + Number(expected === null),
+          "Unexpected delivery count at test-owned receiver",
+        );
+      };
+      const learn = arm(p, "A", "learn", "read-window", ["unread=1"]);
+      await tryRead(p, "ordinary", null);
+      assert.deepEqual(unfilled(learn), []);
+      assert.notEqual(rows.at(-1)?.stack, "outside-bundle");
+      // Same tab/shape/initiator without a scheduled read, and a different tab, are independent controls.
+      arm(p, "A", "entry", "no-read", []);
+      await tryRead(p, "ordinary", "excess");
+      const b = await ctx.newPage();
+      tabs.set(b, "B");
+      await b.goto(origin + "/__qa_control");
+      await tryRead(b, "ordinary", "inactive-or-wrong-tab");
+      const compare = arm(p, "A", "compare", "read-window", ["unread=1"]);
+      for (const change of [
+        "changed-query",
+        "changed-header",
+        "changed-method",
+      ] as const) {
+        await tryRead(p, change, "shape");
+      }
+      await tryRead(p, "marked", "marker");
+      await tryRead(p, "other-initiator", "initiator");
+      await tryRead(p, "ordinary", null);
+      await tryRead(p, "ordinary", "excess");
+      assert.deepEqual(
+        rows.at(-1),
+        rows.at(-2),
+        "Surplus witness differed from the ordinary sender",
+      );
+      assert.deepEqual(unfilled(compare), []);
+      assert.equal(
+        delivered,
+        2,
+        "Only the baseline and its permitted replay reach the synthetic receiver",
+      );
+    },
+    {
+      sender(p, frame, v) {
+        const reason = gate.authorize(phases.get(p), source(p, frame), v);
+        outcomes.push(reason);
+        return reason === null;
+      },
+      wire(req) {
+        const frame = req.frame(),
+          page = frame.page();
+        if (
+          !gate.deliver(
+            phases.get(page),
+            source(page, frame),
+            new URL(req.url()),
+            origin,
+            req.method(),
+          )
+        ) {
+          return false;
+        }
+        delivered++;
+        return true;
+      },
+    },
+  );
 }
