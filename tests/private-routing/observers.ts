@@ -1,5 +1,6 @@
 import type { BrowserContext } from "@playwright/test";
 
+import type { FetchTerminal } from "./fetch-evidence.ts";
 import { installShellMatcher, shellRules } from "./shell-policy.ts";
 
 export interface Receipt {
@@ -11,12 +12,17 @@ export interface Receipt {
 declare global {
   interface Window {
     __noliaQaReceipts: Receipt[];
-    __qaAuthorize(v: {
-      slot: string;
-      shape: boolean;
-      marked: boolean;
-      stack: string;
-    }): Promise<boolean>;
+    __qaBeginFetch(): Promise<number | null>;
+    __qaAuthorize(
+      ticket: number,
+      v: {
+        slot: string;
+        shape: boolean;
+        marked: boolean;
+        stack: string;
+      },
+    ): Promise<boolean>;
+    __qaFinishFetch(ticket: number, terminal: FetchTerminal): Promise<void>;
     __qaObservation(event: string): Promise<void>;
     __qaObserveArguments(args: unknown[]): void;
     __qaArgumentList: unknown[][];
@@ -146,7 +152,7 @@ export async function installObservers(
     function note(surface: string, args: unknown[], destination?: unknown) {
       const body = args.map(material).join(" ");
       const target = receiver(destination);
-      if (marks.some((m) => body.includes(m))) {
+      if (surface !== "fetch" && marks.some((m) => body.includes(m))) {
         observe("marked:" + surface);
       }
       if (destination !== undefined && surface !== "fetch") {
@@ -155,12 +161,14 @@ export async function installObservers(
       if (surface !== "fetch" && destination === undefined) {
         observe("sink:" + surface);
       }
-      rows.push({
+      const receipt = {
         surface,
         marks: marks.map((m) => body.includes(m)),
         target,
         contact: destination !== undefined,
-      });
+      };
+      rows.push(receipt);
+      return receipt;
     }
     // Observe at the sending API, prior to permission checks, network blocking or delivery.
     function method(
@@ -234,52 +242,64 @@ export async function installObservers(
           .match(/assets\/[A-Za-z0-9._-]+\.js:\d+:\d+/gu)
           ?.slice(0, 4)
           .join("|") ?? "outside-bundle";
-      const req = new Request(input, init),
-        url = new URL(req.url);
-      const body = await req.clone().text();
-      note("fetch", [req.url, [...req.headers], body], req.url);
-      const { rule, exact: shape } = window.__qaShellMatch.sender(
-        req,
-        location.origin,
-        body,
-      );
-      const last = rows.at(-1);
-      if (!last) {
-        throw new Error("Missing sender receipt");
+      // Capture the origin before the first asynchronous body read. Only a ticket
+      // and the redacted terminal outcome cross the binding.
+      const ticket = await window.__qaBeginFetch().catch(() => {
+        broken = true;
+        throw new Error("Could not register the qualification sender");
+      });
+      if (ticket === null) {
+        throw new TypeError("Qualification phase is not accepting senders");
       }
-      if (
-        !(await window.__qaAuthorize({
-          slot: rule?.path ?? "unknown",
-          shape,
-          marked: last.marks.some(Boolean),
-          stack,
-        }))
-      ) {
-        throw new TypeError("Blocked by isolated qualification");
-      }
-      const res = await realFetch.call(window, input, init);
-      if (rule?.slot === "me" || rule?.slot === "unread") {
+      let terminal: FetchTerminal = { kind: "observer-error" };
+      try {
+        const req = new Request(input, init);
+        const body = await req.clone().text();
+        const receipt = note(
+          "fetch",
+          [req.url, [...req.headers], body],
+          req.url,
+        );
+        const { rule, exact: shape } = window.__qaShellMatch.sender(
+          req,
+          location.origin,
+          body,
+        );
+        if (
+          !(await window.__qaAuthorize(ticket, {
+            slot: rule?.path ?? "unknown",
+            shape,
+            marked: receipt.marks.some(Boolean),
+            stack,
+          }))
+        ) {
+          terminal = { kind: "denied" };
+          throw new TypeError("Blocked by isolated qualification");
+        }
+        terminal = { kind: "network-error" };
+        const res = await realFetch.call(window, input, init);
+        terminal = { kind: "observer-error" };
         let refused = false;
-        if (res.status === 401) {
+        if (
+          (rule?.slot === "me" || rule?.slot === "unread") &&
+          res.status === 401
+        ) {
           try {
             const e = (await res.clone().json()) as {
               error?: { code?: unknown };
             };
             refused = e.error?.code === "authentication.unauthorized";
           } catch {
-            /* no classification */
+            /* No structured refusal. */
           }
         }
-        await window.__qaObservation(
-          "shell-response:" +
-            url.pathname +
-            ":" +
-            String(res.status) +
-            ":" +
-            String(refused),
-        );
+        terminal = { kind: "response", status: res.status, refused };
+        return res;
+      } finally {
+        await window.__qaFinishFetch(ticket, terminal).catch(() => {
+          broken = true;
+        });
       }
-      return res;
     };
     window.fetch = (input, init) => track(observedFetch(input, init));
     method(WebSocket.prototype, "send", "websocket-send");

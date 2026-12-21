@@ -41,9 +41,6 @@ export function safeObservation(event: string) {
   if (
     /^(?:pageshow|first-frame):persisted=(?:true|false):old=(?:true|false)$/u.test(
       event,
-    ) ||
-    /^shell-response:\/v1\/(?:iam\/me|notifications\/unread-count):[1-5]\d{2}:(?:true|false)$/u.test(
-      event,
     )
   ) {
     return true;

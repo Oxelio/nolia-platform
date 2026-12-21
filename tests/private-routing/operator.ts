@@ -14,6 +14,7 @@ import {
 
 import { requireIsolatedBrowserHost } from "./confinement.ts";
 import { controls } from "./controls.ts";
+import { FetchEvidence, type FetchTerminal } from "./fetch-evidence.ts";
 import {
   factMarker,
   fixture,
@@ -100,11 +101,23 @@ try {
     pages = new Map<string, Page>(),
     phases = new Map<Page, Phase>();
   const gate = new ShellGate(),
+    fetches = new FetchEvidence<Frame>(run, gate),
     fixed = new Map<string, Map<string, number>>();
-  const assetsInFlight = new WeakMap<
+  const wires = new WeakMap<
     WireRequest,
-    { digest: string; finish: (error?: string) => void }
+    {
+      digest: string | undefined;
+      finish: (error?: string) => void;
+    }
   >();
+  function wireDone(req: WireRequest, error?: string) {
+    const tracked = wires.get(req);
+    if (!tracked) {
+      return;
+    }
+    wires.delete(req);
+    tracked.finish(error);
+  }
   const sourceOf = (page: Page, frame: Frame) => ({
     tab: [...pages].find(([, known]) => known === page)?.[0] ?? "unattached",
     main: frame === page.mainFrame(),
@@ -123,14 +136,25 @@ try {
       run.observe(phases.get(page), event);
     },
   );
-  await context.exposeBinding("__qaAuthorize", ({ page, frame }, v: Sender) => {
-    const s = phases.get(page);
-    const reason = gate.authorize(s, sourceOf(page, frame), v);
-    if (reason) {
-      run.fail(s, "fetch:" + reason);
-    }
-    return reason === null;
-  });
+  await context.exposeBinding("__qaBeginFetch", ({ page, frame }) =>
+    fetches.begin(phases.get(page), frame),
+  );
+  await context.exposeBinding(
+    "__qaAuthorize",
+    ({ page, frame }, ticket: number, v: Sender) =>
+      fetches.authorize(
+        phases.get(page),
+        frame,
+        sourceOf(page, frame),
+        ticket,
+        v,
+      ),
+  );
+  await context.exposeBinding(
+    "__qaFinishFetch",
+    ({ page, frame }, ticket: number, terminal: FetchTerminal) =>
+      fetches.finish(phases.get(page), frame, ticket, terminal),
+  );
   await installObservers(context, marks);
   await context.routeWebSocket("**/*", (route) => route.close());
   await context.route("**/*", async (route) => {
@@ -138,8 +162,8 @@ try {
       u = new URL(req.url());
     const p = req.frame().page(),
       s = phases.get(p);
-    const deny = async () => {
-      run.fail(s, "blocked-egress");
+    const deny = async (reason = "blocked-egress") => {
+      run.fail(s, reason);
       await route.abort();
     };
     if (
@@ -150,21 +174,43 @@ try {
       await deny();
       return;
     }
+    if (s.draining) {
+      await deny("request-during-drain:wire");
+      return;
+    }
+    function reserve(digest?: string) {
+      const finish = run.beginCheck(s);
+      // The boundary has already been checked and no async step can intervene.
+      assert.ok(finish);
+      wires.set(req, { digest, finish });
+    }
+    async function deliver() {
+      try {
+        await route.continue();
+      } catch {
+        wireDone(req, "wire-continuation-failed");
+      }
+    }
     if (req.isNavigationRequest()) {
       if (s.doc !== u.pathname + u.search || req.method() !== "GET") {
         await deny();
         return;
       }
       s.doc = null;
+      reserve();
       if (["/__qa_history", "/__qa_history2"].includes(u.pathname)) {
-        await route.fulfill({
-          contentType: "text/html",
-          headers: { "cache-control": "private, max-age=600" },
-          body: "<!doctype html><title>Local history witness</title>",
-        });
+        try {
+          await route.fulfill({
+            contentType: "text/html",
+            headers: { "cache-control": "private, max-age=600" },
+            body: "<!doctype html><title>Local history witness</title>",
+          });
+        } catch {
+          wireDone(req, "wire-continuation-failed");
+        }
         return;
       }
-      await route.continue();
+      await deliver();
       return;
     }
     if (
@@ -176,15 +222,16 @@ try {
       const digest = inventory.get(u.pathname);
       assert.ok(digest);
       s.events.push("asset:" + u.pathname);
-      assetsInFlight.set(req, { digest, finish: run.beginCheck(s) });
-      await route.continue();
+      reserve(digest);
+      await deliver();
       return;
     }
     if (
       req.resourceType() === "fetch" &&
       gate.deliver(s, sourceOf(p, req.frame()), u, origin, req.method())
     ) {
-      await route.continue();
+      reserve();
+      await deliver();
       return;
     }
     await deny();
@@ -208,20 +255,29 @@ try {
     p.on("popup", () => run.fail(phases.get(p), "popup"));
     p.on("pageerror", () => run.fail(phases.get(p), "page-error"));
     p.on("requestfailed", (req) =>
-      assetsInFlight.get(req)?.finish("asset-unreadable"),
+      wireDone(
+        req,
+        wires.get(req)?.digest ? "asset-unreadable" : "wire-request-failed",
+      ),
     );
+    p.on("requestfinished", (req) => {
+      if (!wires.get(req)?.digest) {
+        wireDone(req);
+      }
+    });
     p.on("response", async (res) => {
-      const tracked = assetsInFlight.get(res.request());
-      if (!tracked) {
+      const req = res.request(),
+        expected = wires.get(req)?.digest;
+      if (!expected) {
         return;
       }
       try {
         const digest = createHash("sha256")
           .update(await res.body())
           .digest("hex");
-        tracked.finish(digest === tracked.digest ? undefined : "asset-digest");
+        wireDone(req, digest === expected ? undefined : "asset-digest");
       } catch {
-        tracked.finish("asset-unreadable");
+        wireDone(req, "asset-unreadable");
       }
     });
     return p;

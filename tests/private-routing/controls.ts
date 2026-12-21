@@ -177,9 +177,12 @@ async function isolated<T>(
     rows: Sender[] = [];
   try {
     await context.exposeBinding("__qaObservation", () => undefined);
+    let tickets = 0;
+    await context.exposeBinding("__qaBeginFetch", () => ++tickets);
+    await context.exposeBinding("__qaFinishFetch", () => undefined);
     await context.exposeBinding(
       "__qaAuthorize",
-      ({ page, frame }, v: Sender) => {
+      ({ page, frame }, _ticket: number, v: Sender) => {
         rows.push(v);
         return gate?.sender(page, frame, v) ?? false;
       },

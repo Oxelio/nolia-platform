@@ -3,7 +3,8 @@ import { unfilled } from "./shell-policy.ts";
 import { safeObservation } from "./surfaces.ts";
 
 export interface Phase extends GatePhase {
-  serial: number;
+  readonly serial: number;
+  draining: boolean;
   events: string[];
   doc: string | null;
 }
@@ -11,6 +12,7 @@ export function newPhase(tab: string, serial = 0): Phase {
   return {
     tab,
     serial,
+    draining: false,
     name: "",
     mode: "entry",
     armed: false,
@@ -30,7 +32,7 @@ export interface Failure {
 /** Append-only for the complete run. Originating phases are never reused for another window. */
 export class RunEvidence {
   readonly failures: Failure[] = [];
-  private readonly waiting = new Set<Promise<void>>();
+  private readonly waiting = new Map<Phase, Set<Promise<void>>>();
 
   fail(s: Phase | undefined, reason: string) {
     this.failures.push({
@@ -61,19 +63,59 @@ export class RunEvidence {
     }
   }
 
-  /** Reserve before network delivery, not only after a response event has arrived. */
-  beginCheck(s: Phase) {
+  shellResponse(
+    s: Phase,
+    slot: "me" | "unread",
+    status: number,
+    refused: boolean,
+  ) {
+    if (!s.armed) {
+      this.fail(s, "late-fetch-response");
+      return;
+    }
+    if (
+      !Number.isInteger(status) ||
+      status < 100 ||
+      status > 599 ||
+      typeof refused !== "boolean" ||
+      (refused && status !== 401)
+    ) {
+      this.fail(s, "invalid-shell-response");
+      return;
+    }
+    const route =
+      slot === "me" ? "/v1/iam/me" : "/v1/notifications/unread-count";
+    s.events.push(
+      "shell-response:" + route + ":" + String(status) + ":" + String(refused),
+    );
+  }
+
+  /** Reserve against an immutable origin, before request inspection or network delivery. */
+  beginCheck(s: Phase | undefined, kind: "fetch" | "wire" = "wire") {
+    if (!s?.armed || s.draining) {
+      this.fail(
+        s,
+        (s?.draining ? "request-during-drain:" : "request-outside-phase:") +
+          kind,
+      );
+      return null;
+    }
     let finish!: () => void;
     const done = new Promise<void>((complete) => {
       finish = complete;
     });
-    this.waiting.add(done);
+    const waiting = this.waiting.get(s) ?? new Set<Promise<void>>();
+    this.waiting.set(s, waiting);
+    waiting.add(done);
     return (error?: string) => {
-      if (!this.waiting.delete(done)) {
+      if (!waiting.delete(done)) {
         return;
       }
-      if (error) {
-        this.fail(s, error);
+      if (!waiting.size) {
+        this.waiting.delete(s);
+      }
+      if (error || !s.armed) {
+        this.fail(s, error ?? "late-terminal:" + kind);
       }
       finish();
     };
@@ -85,6 +127,7 @@ export class RunEvidence {
     timeoutMs = 15000,
   ) {
     let timer: ReturnType<typeof setTimeout> | undefined;
+    let released = false;
     const deadline = new Promise<void>((_, reject) => {
       timer = setTimeout(
         () => reject(new Error("Observer deadline")),
@@ -96,27 +139,35 @@ export class RunEvidence {
         deadline,
         (async () => {
           await flush();
-          while (this.waiting.size) {
-            await Promise.all([...this.waiting]);
+          const pending = s && this.waiting.get(s);
+          if (pending?.size) {
+            await Promise.all([...pending]);
+            // Catch queued sender bindings without starting a stale flush after a timeout.
+            if (!released) {
+              await flush();
+            }
           }
         })(),
       ]);
     } catch {
       this.fail(s, "observer-not-settled");
     } finally {
+      released = true;
       clearTimeout(timer);
     }
   }
 
-  async close(s: Phase, flush: () => Promise<void>) {
-    if (!s.armed) {
+  async close(s: Phase, flush: () => Promise<void>, timeoutMs?: number) {
+    if (!s.armed || s.draining) {
       this.fail(s, "unarmed-report");
       return;
     }
-    await this.settle(s, flush);
+    s.draining = true;
+    await this.settle(s, flush, timeoutMs);
     for (const path of unfilled(s)) {
       this.fail(s, "budget:" + path);
     }
     s.armed = false;
+    s.draining = false;
   }
 }
