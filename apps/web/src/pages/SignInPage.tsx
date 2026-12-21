@@ -14,7 +14,7 @@ import {
   errorMessage,
   fieldErrorMessage,
 } from "#app/lib/error-feedback";
-import { oauthContinuation } from "#app/lib/oauth-continuation";
+import { signInDestination } from "#app/lib/sign-in-destination";
 import { LoginIdentifierField } from "#components/LoginIdentifierField";
 import {
   getPublicCapabilities,
@@ -45,12 +45,12 @@ export function SignInPage() {
   const [challengeId, setChallengeId] = useState<string | null>(null);
   const [mfaCode, setMfaCode] = useState("");
   const navigate = useNavigate();
-  const { search } = useLocation();
+  const { search, hash } = useLocation();
   const queryClient = useQueryClient();
   async function finishSignIn() {
-    const continuation = oauthContinuation(search);
+    const continuation = signInDestination(search, hash);
     await queryClient.invalidateQueries({ queryKey: ["currentUser"] });
-    navigate(continuation ?? "/profile", { replace: true });
+    navigate(continuation, { replace: true });
   }
   const {
     register,

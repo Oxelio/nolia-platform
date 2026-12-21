@@ -6,11 +6,11 @@ import {
   writeFileSync,
 } from "node:fs";
 import { tmpdir } from "node:os";
-import { join, resolve } from "node:path";
+import { join, posix, resolve } from "node:path";
 
 import { x } from "tar";
 import { afterEach, describe, expect, it } from "vitest";
-import { parse } from "yaml";
+import { parse, parseAllDocuments } from "yaml";
 
 import {
   generateArtifacts,
@@ -193,7 +193,19 @@ describe("release source pipeline", () => {
     const manifests = workspaceManifests(
       resolve(import.meta.dirname, "../../../../.."),
     );
-    expect(manifests).toHaveLength(34);
+    const root = resolve(import.meta.dirname, "../../../../..");
+    const expected = new Set(
+      parseAllDocuments(readFileSync(join(root, "pnpm-lock.yaml"), "utf8"))
+        .flatMap((doc) => {
+          expect(doc.errors).toEqual([]);
+          return Object.keys(
+            (doc.toJS() as { importers: Record<string, unknown> }).importers,
+          );
+        })
+        .map((path) => posix.join(path, "package.json")),
+    );
+    expect(new Set(manifests)).toEqual(expected);
+    expect(manifests).toHaveLength(expected.size);
     expect(manifests).toEqual(
       expect.arrayContaining([
         "packages/adapters/audit/sha256/package.json",
@@ -207,6 +219,8 @@ describe("release source pipeline", () => {
         "apps/oauth/package.json",
         "apps/worker/package.json",
         "tests/e2e/package.json",
+        "packages/contexts/agent-routing/package.json",
+        "tests/private-routing/package.json",
       ]),
     );
     const f = fixture();

@@ -62,6 +62,8 @@ flowchart LR
     worker --> messagingKysely
     worker --> auditKysely
     worker --> notificationsInfra
+    routing["@nolia/agent-routing"]
+    web -->|feature adapter only| routing
     web -. HTTP .-> api
     web -. HTTP .-> oauth
     web -. HTTP .-> gateway
@@ -286,3 +288,5 @@ also enter the shared Outbox as versioned IAM application projections.
 These source-contract replacements have no compatibility facade. Schemas include
 claim tokens at creation; the selected fresh-database target requires no upgrade
 of existing outbox/delivery rows. See [Event reliability](iam-events-reliability.md).
+
+The private [agent-routing context](../../packages/contexts/agent-routing/package.json) exports a single root entry: the stateless assessment and its typed contract. Web declares that workspace dependency and builds it before Vite; no source alias or synthetic catalogue is part of the production composition.

@@ -19,7 +19,7 @@ RUN pnpm install --frozen-lockfile
 
 COPY . .
 
-RUN pnpm --filter web run build
+RUN pnpm --filter web... run build
 
 # ADR-0017 D21 limits this official Caddy 2.11.9 Alpine artifact to the qualified development scope.
 FROM caddy@sha256:003a97808e781aa9f7e75cc2f43d34d461099031faf5e20faefb9f61126836f0 AS production

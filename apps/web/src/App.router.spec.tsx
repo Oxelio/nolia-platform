@@ -1,0 +1,408 @@
+// @vitest-environment jsdom
+import {
+  onlineManager,
+  QueryClient,
+  QueryClientProvider,
+} from "@tanstack/react-query";
+import { act } from "react";
+import { createRoot, type Root } from "react-dom/client";
+import { BrowserRouter, Router } from "react-router-dom";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+
+import App from "./App";
+import i18n from "./i18n";
+import type { CurrentUser } from "./services/api";
+
+const account = (id: string): CurrentUser => ({
+  userId: id,
+  email: null,
+  createdAt: "2026-01-01",
+  updatedAt: "2026-01-01",
+  role: "user",
+  isEmailVerified: false,
+  loginIdentifiers: [],
+});
+const me = "/v1/iam/me",
+  unread = "/v1/notifications/unread-count",
+  signin = "/v1/iam/signin",
+  mfa = "/v1/iam/mfa/challenge/verify",
+  caps = "/v1/iam/capabilities";
+const response = (data: unknown) => Response.json({ data });
+const error = (status: number, code: string) =>
+  Response.json({ error: { code } }, { status });
+const refuse = () => error(401, "authentication.unauthorized");
+function deferred<T>() {
+  let resolve!: (x: T) => void;
+  const promise = new Promise<T>((ok) => {
+    resolve = ok;
+  });
+  return { promise, resolve };
+}
+let client: QueryClient, root: Root, host: HTMLDivElement;
+beforeEach(async () => {
+  vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
+  await i18n.changeLanguage("en");
+  host = document.createElement("div");
+  document.body.append(host);
+  root = createRoot(host);
+  client = new QueryClient({
+    defaultOptions: { queries: { retry: false, refetchOnWindowFocus: false } },
+  });
+  window.history.replaceState(null, "", "/ai/router");
+});
+afterEach(async () => {
+  await act(async () => root.unmount());
+  client.clear();
+  host.remove();
+  onlineManager.setOnline(true);
+  vi.unstubAllGlobals();
+});
+async function mount() {
+  await act(async () =>
+    root.render(
+      <QueryClientProvider client={client}>
+        <BrowserRouter>
+          <App />
+        </BrowserRouter>
+      </QueryClientProvider>,
+    ),
+  );
+}
+const editor = () => host.querySelector<HTMLTextAreaElement>("#routing-editor");
+async function waitEditor() {
+  await vi.waitFor(() => expect(editor()).not.toBeNull());
+}
+async function settle() {
+  await act(async () => {
+    await vi.dynamicImportSettled();
+  });
+}
+async function input(
+  el: HTMLInputElement | HTMLTextAreaElement | null,
+  value: string,
+) {
+  if (!el) {
+    throw new Error("Missing input");
+  }
+  const set = Object.getOwnPropertyDescriptor(
+    Object.getPrototypeOf(el),
+    "value",
+  )?.set;
+  await act(async () => {
+    set?.call(el, value);
+    el.dispatchEvent(new Event("input", { bubbles: true }));
+  });
+}
+async function click(el: HTMLElement | null | undefined) {
+  if (!el) {
+    throw new Error("Missing shell control");
+  }
+  await act(async () => el.click());
+}
+function stub(
+  handle: (path: string, init: RequestInit) => Response | Promise<Response>,
+) {
+  const f = vi.fn(async (path: string, init: RequestInit) =>
+    handle(path, init),
+  );
+  vi.stubGlobal("fetch", f);
+  return f;
+}
+const publicCaps = () => response({ allowedLoginIdentifiers: ["email"] });
+describe("integrated private router in the ordinary shell", () => {
+  it("preserves a paused/pending deep link, waits for IAM, permits an ordinary user and adds no fetch on editing or assessment", async () => {
+    onlineManager.setOnline(false);
+    const pending = deferred<Response>();
+    const f = stub((p) =>
+      p === me ? pending.promise : response({ count: 0 }),
+    );
+    await mount();
+    expect(f).not.toHaveBeenCalled();
+    expect(host.querySelector("main output")?.textContent).toBe(
+      i18n.t("common.loading"),
+    );
+    expect(editor()).toBeNull();
+    expect(location.pathname).toBe("/ai/router");
+    await act(async () => onlineManager.setOnline(true));
+    expect(editor()).toBeNull();
+    await act(async () => pending.resolve(response(account("one"))));
+    await waitEditor();
+    expect(host.querySelector("main output")).toBeNull();
+    expect(
+      Array.from(host.querySelectorAll("nav a")).some(
+        (a) => a.textContent === "AI Router",
+      ),
+    ).toBe(true);
+    await input(editor(), "not-for-transport");
+    await click(
+      Array.from(host.querySelectorAll("button")).find(
+        (b) => b.textContent === "Assess this request",
+      ),
+    );
+    expect(host.textContent).toContain("No verified match");
+    expect(f.mock.calls.map(([p]) => p)).toEqual([me, unread]);
+    for (const [, init] of f.mock.calls) {
+      expect(init).toMatchObject({
+        method: "GET",
+        credentials: "include",
+        headers: {},
+      });
+      expect(init.body).toBeUndefined();
+    }
+    await act(async () => {
+      client.setQueryData(["currentUser"], account("two"));
+    });
+    await vi.waitFor(() => expect(editor()?.value).toBe(""));
+    expect(host.textContent).not.toContain("No verified match");
+  });
+  it.each([
+    [503, "authentication.unauthorized"],
+    [401, "authorization.forbidden"],
+    [403, "authorization.forbidden"],
+  ])(
+    "does not mistake unavailable IAM resolution (%i/%s) for confirmed sign-out",
+    async (status, code) => {
+      stub(() => error(status, code));
+      await mount();
+      await vi.waitFor(() =>
+        expect(host.querySelector('[role="alert"]')).not.toBeNull(),
+      );
+      expect(location.pathname).toBe("/ai/router");
+      expect(editor()).toBeNull();
+    },
+  );
+  it("retires the cached identity and the mounted interaction on the real HTTP adapter's specific shell refusal; ignores a late previous identity response", async () => {
+    const pendingMe = deferred<Response>();
+    let reads = 0,
+      mode = "ok";
+    const f = stub((p) => {
+      if (p === me) {
+        return ++reads === 1 ? response(account("one")) : pendingMe.promise;
+      }
+      if (p === caps) {
+        return publicCaps();
+      }
+      if (p === unread) {
+        if (mode === "network") {
+          throw new TypeError("offline");
+        }
+        if (mode === "500") {
+          return error(500, "authentication.unauthorized");
+        }
+        if (mode === "resource") {
+          return error(403, "authorization.forbidden");
+        }
+        return mode === "refused" ? refuse() : response({ count: 0 });
+      }
+      throw new Error("Unscheduled test request");
+    });
+    await mount();
+    await waitEditor();
+    await input(editor(), "private-current");
+    for (mode of ["500", "resource", "network"]) {
+      await act(async () => {
+        await client.invalidateQueries({ queryKey: ["notification-unread"] });
+      });
+      expect(editor()?.value).toBe("private-current");
+    }
+    // Keep the existing IAM read pending until after the protected count has refused the session.
+    void client.invalidateQueries({ queryKey: ["currentUser"] });
+    await vi.waitUntil(() => reads === 2);
+    mode = "refused";
+    await act(async () => {
+      await client.invalidateQueries({ queryKey: ["notification-unread"] });
+    });
+    expect(client.getQueryData(["currentUser"])).toBeNull();
+    expect(editor()).toBeNull();
+    await act(async () => pendingMe.resolve(response(account("one"))));
+    await vi.waitFor(() =>
+      expect(location.pathname + location.search).toBe(
+        "/signin?destination=ai-router",
+      ),
+    );
+    expect(client.getQueryData(["currentUser"])).toBeNull();
+    expect(f.mock.calls.filter(([p]) => p === me)).toHaveLength(2);
+    mode = "ok";
+    await act(async () => {
+      client.setQueryData(["currentUser"], account("one"));
+    });
+    await waitEditor();
+    expect(editor()?.value).toBe("");
+  });
+  it.each(["/ai/router", "/AI/Router/", "/ai/router///"])(
+    "clears a matched route before navigation or identity revalidation completes (%s)",
+    async (path) => {
+      const delayed = deferred<Response>();
+      let identityReads = 0;
+      let signedOut = false;
+      stub((p) => {
+        if (p === me) {
+          return ++identityReads === 1
+            ? response(account("ordinary"))
+            : delayed.promise;
+        }
+        return signedOut ? refuse() : response({ count: 0 });
+      });
+      // This ordinary in-memory navigator records redirects but never commits them.
+      const navigator = {
+        createHref: () => "/",
+        go: vi.fn(),
+        push: vi.fn(),
+        replace: vi.fn(),
+      };
+      await act(async () =>
+        root.render(
+          <QueryClientProvider client={client}>
+            <Router location={path} navigator={navigator}>
+              <App />
+            </Router>
+          </QueryClientProvider>,
+        ),
+      );
+      await waitEditor();
+      await input(editor(), "synthetic interaction");
+      void client.invalidateQueries({ queryKey: ["currentUser"] });
+      await vi.waitUntil(() => identityReads === 2);
+      signedOut = true;
+      await act(async () => {
+        await client.invalidateQueries({ queryKey: ["notification-unread"] });
+      });
+      expect(navigator.replace).toHaveBeenCalled();
+      expect(editor()).toBeNull();
+      expect(client.getQueryData(["currentUser"])).toBeNull();
+      await act(async () => delayed.resolve(response(account("ordinary"))));
+      expect(editor()).toBeNull();
+      expect(client.getQueryData(["currentUser"])).toBeNull();
+    },
+  );
+  it("discards the form synchronously on pagehide, and a persisted pageshow uses a new ordinary IAM read before displaying anything", async () => {
+    const pending = deferred<Response>();
+    let reads = 0;
+    stub((p) =>
+      p === me
+        ? ++reads === 1
+          ? response(account("one"))
+          : pending.promise
+        : response({ count: 0 }),
+    );
+    await mount();
+    await waitEditor();
+    await input(editor(), "before-freeze");
+    await act(async () => {
+      window.dispatchEvent(
+        new PageTransitionEvent("pagehide", { persisted: true }),
+      );
+    });
+    expect(editor()).toBeNull();
+    expect(client.getQueryData(["currentUser"])).toBeUndefined();
+    expect(reads).toBe(1);
+    await act(async () => {
+      window.dispatchEvent(
+        new PageTransitionEvent("pageshow", { persisted: true }),
+      );
+    });
+    expect(editor()).toBeNull();
+    await act(async () => pending.resolve(response(account("one"))));
+    await waitEditor();
+    expect(editor()?.value).toBe("");
+    expect(reads).toBe(2);
+  });
+  it.each([false, true])(
+    "continues after password or MFA (MFA=%s), without including incoming router query or fragment",
+    async (challenged) => {
+      window.history.replaceState(
+        null,
+        "",
+        "/ai/router?untrusted=value#discard",
+      );
+      let authenticated = false;
+      const f = stub((p) => {
+        if (p === me) {
+          return authenticated ? response(account("ordinary")) : refuse();
+        }
+        if (p === caps) {
+          return publicCaps();
+        }
+        if (p === signin) {
+          if (challenged) {
+            return response({
+              mfaRequired: true,
+              challengeId: "controlled",
+              expiresAt: "2099",
+            });
+          }
+          authenticated = true;
+          return new Response(null, { status: 204 });
+        }
+        if (p === mfa) {
+          authenticated = true;
+          return new Response(null, { status: 204 });
+        }
+        return response({ count: 0 });
+      });
+      await mount();
+      await vi.waitUntil(() => location.pathname === "/signin");
+      await settle();
+      await vi.waitFor(() =>
+        expect(host.querySelector('input[type="password"]')).not.toBeNull(),
+      );
+      expect(location.search).toBe("?destination=ai-router");
+      expect(location.hash).toBe("");
+      const login = host.querySelector<HTMLInputElement>(
+        'input[name="loginValue"]',
+      );
+      await input(login, "qa@example.invalid");
+      await input(
+        host.querySelector<HTMLInputElement>('input[type="password"]'),
+        "synthetic-password",
+      );
+      await act(async () => {
+        host
+          .querySelector("form")
+          ?.dispatchEvent(
+            new Event("submit", { bubbles: true, cancelable: true }),
+          );
+      });
+      if (challenged) {
+        await vi.waitFor(() =>
+          expect(
+            host.querySelector('input[autocomplete="one-time-code"]'),
+          ).not.toBeNull(),
+        );
+        await input(
+          host.querySelector<HTMLInputElement>(
+            'input[autocomplete="one-time-code"]',
+          ),
+          "123456",
+        );
+        await click(
+          Array.from(host.querySelectorAll("button")).find(
+            (b) => b.textContent === i18n.t("auth.verifySecondFactor"),
+          ),
+        );
+      }
+      await waitEditor();
+      expect(location.pathname + location.search + location.hash).toBe(
+        "/ai/router",
+      );
+      expect(f.mock.calls.filter(([p]) => p === signin)).toHaveLength(1);
+      expect(f.mock.calls.filter(([p]) => p === mfa)).toHaveLength(
+        Number(challenged),
+      );
+    },
+  );
+  it("withdraws on SPA exit and opens a blank form on return", async () => {
+    stub((p) => (p === me ? response(account("one")) : response({ count: 0 })));
+    await mount();
+    await waitEditor();
+    await input(editor(), "private");
+    const home = host.querySelector<HTMLAnchorElement>('nav a[href="/"]');
+    await click(home);
+    await vi.waitFor(() => expect(editor()).toBeNull());
+    await click(
+      host.querySelector<HTMLAnchorElement>('nav a[href="/ai/router"]'),
+    );
+    await waitEditor();
+    expect(editor()?.value).toBe("");
+  });
+});
