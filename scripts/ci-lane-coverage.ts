@@ -176,10 +176,12 @@ export async function workspaceCoverage(
     sourceContracts(root));
   const items = inventory(root, { runner, integration, ...rest }),
     captured: Entry[] = [];
+  const attempts = items.entries();
   mkdirSync(dir);
   const observe: CommandRunner = (cmd, args, options) => {
-    const item = items[captured.length];
-    assert(item, "Unexpected workspace invocation");
+    const attempt = attempts.next();
+    assert(!attempt.done, "Unexpected workspace invocation");
+    const [index, item] = attempt.value;
     assert.equal(
       resolve(options.cwd, "coverage/lcov.info"),
       resolve(root, item.path),
@@ -197,13 +199,19 @@ export async function workspaceCoverage(
     if (result !== 0) {
       return result;
     }
-    const counters = successfulVitestExecution(
-      JSON.parse(
-        readFileSync(expected[0].slice("--outputFile.json=".length), "utf8"),
-      ),
-    );
-    captured.push(capture(root, dir, captured.length, item, counters));
-    return 0;
+    try {
+      const counters = successfulVitestExecution(
+        JSON.parse(
+          readFileSync(expected[0].slice("--outputFile.json=".length), "utf8"),
+        ),
+      );
+      captured.push(capture(root, dir, index, item, counters));
+      return 0;
+    } catch {
+      // Let the source runner label this workspace FAIL and finish its summary.
+      console.error(`Missing or invalid coverage evidence for ${item.name}`);
+      return 1;
+    }
   };
   const result = integration.runIntegrationTests({
     root,

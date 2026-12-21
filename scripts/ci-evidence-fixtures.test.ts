@@ -10,7 +10,7 @@ import {
   writeFileSync,
 } from "node:fs";
 import { tmpdir } from "node:os";
-import { dirname, join, relative } from "node:path";
+import { dirname, join, relative, sep } from "node:path";
 import { test, type TestContext } from "node:test";
 
 import {
@@ -95,13 +95,44 @@ function fixture(folder: string, name: string) {
   }
   return root;
 }
+type ExecuteWorkspace = Awaited<
+  ReturnType<typeof sourceContracts>
+>["runner"]["execute"];
+
+async function withWorkspaceCommands(
+  root: string,
+  execute: ExecuteWorkspace,
+  onCompose?: (args: string[]) => void,
+) {
+  const contracts = await sourceContracts(root);
+  return {
+    ...contracts,
+    runner: { ...contracts.runner, execute },
+    integration: {
+      runIntegrationTests: (opts: Parameters<typeof runIntegrationTests>[0]) =>
+        runIntegrationTests({
+          ...opts,
+          run: (_cmd, args) => {
+            onCompose?.(args);
+            return 0;
+          },
+        }),
+    },
+  };
+}
+
+function reportPath(args: string[]) {
+  const flag = args.find((x) => x.startsWith("--outputFile.json="));
+  assert.ok(flag);
+  return flag.slice("--outputFile.json=".length);
+}
+
 async function produce(t: TestContext) {
   const folder = scratch(t),
     producer = fixture(folder, "producer"),
     consumer = fixture(folder, "consumer"),
     workspace = join(folder, "workspace"),
     native = join(folder, "native");
-  const contracts = await sourceContracts(producer);
   const reportPaths: string[] = [];
   const calls: string[] = [];
   await workspaceCoverage(
@@ -109,44 +140,30 @@ async function produce(t: TestContext) {
     workspace,
     nominal,
     { CI: "true" },
-    {
-      ...contracts,
-      runner: {
-        ...contracts.runner,
-        execute: (_cmd, args, opts) => {
-          const flag = args.find((x) => x.startsWith("--outputFile.json="));
-          assert.ok(flag);
-          const path = flag.slice("--outputFile.json=".length);
-          reportPaths.push(path);
-          assert.equal(
-            opts.env.IAM_INTEGRATION_REDIS_URL,
-            "redis://127.0.0.1:56379/15",
-          );
-          file(
-            path,
-            encode({
-              success: true,
-              numTotalTests: 2,
-              numPassedTests: 1,
-              numFailedTests: 0,
-              testResults: [{}],
-            }),
-          );
-          file(join(opts.cwd, "coverage/lcov.info"), lcov("src/entry.ts"));
-          return 0;
-        },
-      },
-      integration: {
-        runIntegrationTests: (opts) =>
-          runIntegrationTests({
-            ...opts,
-            run: (_cmd, args) => {
-              calls.push(args.includes("up") ? "up" : "down");
-              return 0;
-            },
+    await withWorkspaceCommands(
+      producer,
+      (_cmd, args, opts) => {
+        const path = reportPath(args);
+        reportPaths.push(path);
+        assert.equal(
+          opts.env.IAM_INTEGRATION_REDIS_URL,
+          "redis://127.0.0.1:56379/15",
+        );
+        file(
+          path,
+          encode({
+            success: true,
+            numTotalTests: 2,
+            numPassedTests: 1,
+            numFailedTests: 0,
+            testResults: [{}],
           }),
+        );
+        file(join(opts.cwd, "coverage/lcov.info"), lcov("src/entry.ts"));
+        return 0;
       },
-    },
+      (args) => calls.push(args.includes("up") ? "up" : "down"),
+    ),
   );
   assert.deepEqual(calls, ["up", "down"]);
   assert.equal(reportPaths.length, 2);
@@ -174,6 +191,79 @@ test("source S owns its integration hook and native merger even when C has anoth
   assert.equal(a.lcov, digest(serial));
   assert.match(a.inventory, /^[a-f0-9]{64}$/u);
 });
+for (const fault of [
+  "failed command",
+  "missing JSON report",
+  "inconsistent pass counts",
+  "missing LCOV",
+] as const) {
+  test(`workspace coverage continues and withholds the manifest: ${fault}`, async (t) => {
+    const folder = scratch(t),
+      root = fixture(folder, "producer"),
+      pack = join(folder, "pack"),
+      summary = join(folder, "summary.md");
+    file(
+      join(root, "packages/last/package.json"),
+      encode({
+        name: "last",
+        scripts: { test: "vitest", "test:coverage": "vitest --coverage" },
+      }),
+    );
+    const calls: string[] = [];
+    const contracts = await withWorkspaceCommands(
+      root,
+      (_cmd, args, { cwd }) => {
+        const current = relative(root, cwd).split(sep).join("/");
+        calls.push(current);
+        const problem = current === "apps/api" ? fault : undefined;
+        const failed = problem === "failed command";
+        if (problem !== "missing JSON report") {
+          file(
+            reportPath(args),
+            encode({
+              success: !failed,
+              numTotalTests: 1,
+              numPassedTests:
+                problem === "inconsistent pass counts" ? 2 : Number(!failed),
+              numFailedTests: Number(failed),
+              testResults: [{}],
+            }),
+          );
+        }
+        if (problem !== "missing LCOV") {
+          file(join(cwd, "coverage/lcov.info"), lcov("src/entry.ts"));
+        }
+        return failed ? 7 : 0;
+      },
+    );
+
+    await assert.rejects(
+      workspaceCoverage(
+        root,
+        pack,
+        nominal,
+        { GITHUB_STEP_SUMMARY: summary },
+        contracts,
+      ),
+      /Integration or cleanup failed/u,
+    );
+    assert.deepEqual(calls, ["apps/api", "packages/example", "packages/last"]);
+    const rows = readFileSync(summary, "utf8").split(sep).join("/").split("\n");
+    assert.ok(rows.includes("Overall result: FAIL"));
+    assert.ok(
+      rows.some(
+        (row) =>
+          row.startsWith("| `api` | `apps/api` |") && row.endsWith("| FAIL |"),
+      ),
+    );
+    assert.ok(
+      rows.includes("| `library` | `packages/example` | 1 | 1 | PASS |"),
+    );
+    assert.ok(rows.includes("| `last` | `packages/last` | 1 | 1 | PASS |"));
+    assert.equal(existsSync(join(pack, "manifest.json")), false);
+  });
+}
+
 test("assembly refuses altered, missing, duplicate, stale and mixed-lane inputs before staging any source file", async (t) => {
   const { consumer, workspace, native } = await produce(t);
   const manifest = join(workspace, "manifest.json"),
