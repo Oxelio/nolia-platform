@@ -82,6 +82,7 @@ function record(job = "primary") {
     env: { ...env, VALIDATION_JOB: job },
     payload,
     checkout: sha("c"),
+    tree: sha("e"),
     parents: [sha("b"), sha("a")],
     now: now - 60000,
   });
@@ -148,6 +149,10 @@ function fixture() {
   const names = [
     "validate / Validate repository and delivery tooling",
     "validate / Node 24 compatibility",
+    "validate / Docker runtime and installation",
+    "validate / Coverage assembly",
+    "validate / Required validation complete",
+    "Select validation route",
     "Dependency review",
     "Quality checks",
   ];
@@ -159,13 +164,16 @@ function fixture() {
     status: "completed",
     conclusion: "success",
     check_run_url: `https://api.github.com/repos/${repo}/check-runs/${100 + index}`,
-    steps: [
-      { name: "Record PR validation identity", conclusion: "success" },
-      { name: "Publish PR validation identity", conclusion: "success" },
-      { name: "Install locked dependencies", conclusion: "success" },
-    ],
+    steps:
+      name === "Select validation route"
+        ? [{ name: "Selected validation route (full)", conclusion: "success" }]
+        : [
+            { name: "Record PR validation identity", conclusion: "success" },
+            { name: "Publish PR validation identity", conclusion: "success" },
+            { name: "Install locked dependencies", conclusion: "success" },
+          ],
   }));
-  const artifacts = ["primary", "node24"].map((job, index) => ({
+  const artifacts = ["primary", "node24", "runtime"].map((job, index) => ({
     id: index + 20,
     name: `pr-validation-identity-2-${job}`,
     size_in_bytes: 500,
@@ -180,7 +188,46 @@ function fixture() {
       head_sha: sha("a"),
     },
   }));
-  const records = [record(), record("node24")];
+  const records = [record(), record("node24"), record("runtime")];
+  const stamp = {
+    version: 2,
+    repository: repo,
+    repositoryId: 1,
+    workflow: env.GITHUB_WORKFLOW_REF,
+    control: sha("c"),
+    reusable: ".github/workflows/repository-validation.yml",
+    candidate: sha("c"),
+    tree: sha("e"),
+    parents: [sha("b"), sha("a")],
+    comparisonBase: sha("b"),
+    pr: { number: 90, head: sha("a"), base: sha("b") },
+    run: 10,
+    attempt: 2,
+  };
+  const reference = (id: number) => ({ id, digest: "a".repeat(64) });
+  const consumption = {
+    version: 2,
+    stamp,
+    identities: {
+      primary: reference(20),
+      runtime: reference(22),
+      node24: reference(21),
+    },
+    consumed: {
+      native: reference(40),
+      workspace: reference(41),
+      type: reference(42),
+      lcov: reference(43),
+    },
+    inventory: "b".repeat(64),
+    type: "c".repeat(64),
+    lcov: "d".repeat(64),
+  };
+  artifacts.push({
+    ...structuredClone(first(artifacts)),
+    name: "validation-consumption-2",
+    id: 23,
+  });
   const runs = [source];
   const checks = jobs.map((job) => ({
     name: job.name,
@@ -207,6 +254,7 @@ function fixture() {
     jobs,
     artifacts,
     records,
+    consumption,
     runs,
     checks,
     live,
@@ -216,6 +264,13 @@ function fixture() {
   const api: EvidenceApi = {
     async request(path) {
       state.reads.push(path);
+      if (path === "/git/commits/" + sha("c")) {
+        return {
+          sha: sha("c"),
+          tree: { sha: sha("e") },
+          parents: [{ sha: sha("b") }, { sha: sha("a") }],
+        };
+      }
       if (path === "/actions/runs/99") {
         return { workflow_id: 5 };
       }
@@ -247,7 +302,7 @@ function fixture() {
       throw new Error(`Unexpected pages: ${path}`);
     },
     async artifact(id) {
-      return state.records[id - 20];
+      return id === 23 ? state.consumption : state.records[id - 20];
     },
   };
   return {
@@ -320,6 +375,7 @@ test("identity records actual inputs, checkout and merge parents rather than inf
         env,
         payload,
         checkout: sha("c"),
+        tree: sha("e"),
         parents: [sha("b"), sha("a")],
         ...replacement,
       }),
@@ -385,6 +441,10 @@ test("run markers, successful head checks and older green runs cannot substitute
     },
     (f) => {
       f.source.display_title = "Repository CI [metadata] PR #90";
+      const route = f.jobs.find((j) => j.name === "Select validation route");
+      if (route) {
+        route.steps = [];
+      }
     },
     (f) => {
       f.source.repository = { id: 2, full_name: "other/repo" };
@@ -493,6 +553,7 @@ test("retention is bounded by original evidence age and actual platform expirati
         identity,
         source: f.source,
         job: "primary",
+        tree: sha("e"),
         artifact: a,
         now,
       }),
@@ -535,16 +596,6 @@ test("newer metadata-named full validations cannot hide behind an older green ru
   const f = fixture();
   f.runs.push({ ...f.source, id: 9, run_number: 9 });
   f.source.display_title = "Repository CI [metadata] PR #90";
-  f.jobs.push({
-    name: "Select validation route",
-    run_id: 10,
-    head_sha: sha("a"),
-    status: "completed",
-    conclusion: "success",
-    steps: [
-      { name: "Selected validation route (full)", conclusion: "success" },
-    ],
-  });
   assert.equal((await f.resolve()).runId, 10);
 });
 
@@ -737,7 +788,11 @@ test("full validation finishing after a lightweight failure validates the live i
         api: f.api,
         identity,
         mode,
-        results: { validation: "success", dependencyReview: "success" },
+        results: {
+          validation: "success",
+          dependencyReview: "success",
+          currentAttempt: true,
+        },
         lint: (title) => title.startsWith("ci:"),
         runId: 99,
         accept: qualityGate,
@@ -755,7 +810,11 @@ test("title correction passes with complete evidence; shell text is passed as ti
     api: f.api,
     identity,
     mode: "full",
-    results: { validation: "success", dependencyReview: "success" },
+    results: {
+      validation: "success",
+      dependencyReview: "success",
+      currentAttempt: true,
+    },
     lint: (title) => {
       seen = title;
       return true;
@@ -797,7 +856,11 @@ test("a title or candidate change during final verification fails closed", async
         api: f.api,
         identity,
         mode: "full",
-        results: { validation: "success", dependencyReview: "success" },
+        results: {
+          validation: "success",
+          dependencyReview: "success",
+          currentAttempt: true,
+        },
         lint: () => {
           change(f.live);
           return true;
@@ -854,7 +917,11 @@ test("REST without merge_commit_sha uses the live merge ref and rejects stale or
       api: f.api,
       identity,
       mode: "full",
-      results: { validation: "success", dependencyReview: "success" },
+      results: {
+        validation: "success",
+        dependencyReview: "success",
+        currentAttempt: true,
+      },
       lint,
       runId: 99,
       accept: qualityGate,
@@ -987,6 +1054,9 @@ test("CLI routing is explicit and a failed route cannot publish a green aggregat
     {
       GITHUB_EVENT_NAME: "push",
       ROUTE_RESULT: "success",
+      ...env,
+      ROUTE_ATTEMPT: "10:2:" + sha("c"),
+      VALIDATION_RECEIPT: "10:2:" + sha("c") + ":" + sha("c"),
       VALIDATION_MODE: "full",
       VALIDATION_RESULT: "success",
       DEPENDENCY_REVIEW_RESULT: "skipped",
@@ -998,6 +1068,7 @@ test("CLI routing is explicit and a failed route cannot publish a green aggregat
 test("quality gate rejects failed, cancelled, missing and unexpectedly skipped required checks", () => {
   const good = {
     event: "pull_request",
+    currentAttempt: true,
     validation: "success",
     dependencyReview: "success",
     commitlint: "success",
@@ -1012,6 +1083,7 @@ test("quality gate rejects failed, cancelled, missing and unexpectedly skipped r
     assert.equal(
       qualityGate({
         event,
+        currentAttempt: true,
         validation: "success",
         dependencyReview: "skipped",
         commitlint: "skipped",
@@ -1036,4 +1108,45 @@ test("quality gate rejects failed, cancelled, missing and unexpectedly skipped r
     },
   );
   assert.equal(child.status, 1);
+});
+
+test("consumption receipt rejects altered run, same-tree different candidate, stale attempt or artifact mismatch", async () => {
+  for (const change of [
+    (f) => {
+      f.consumption.stamp.run++;
+    },
+    (f) => {
+      f.consumption.stamp.attempt++;
+    },
+    (f) => {
+      f.consumption.stamp.candidate = sha("f");
+    },
+    (f) => {
+      f.consumption.stamp.parents.reverse();
+    },
+    (f) => {
+      f.consumption.identities.runtime.id++;
+    },
+    (f) => {
+      f.consumption.consumed.type.id = f.consumption.consumed.lcov.id;
+    },
+    (f) => {
+      f.consumption.lcov = "";
+    },
+  ] satisfies ((f: ReturnType<typeof fixture>) => void)[]) {
+    const f = fixture();
+    change(f);
+    await assert.rejects(f.resolve());
+  }
+});
+test("required full validation never accepts partial reruns or absent receipts", () => {
+  const valid = {
+    event: "push",
+    mode: "full",
+    validation: "success",
+    dependencyReview: "skipped",
+    commitlint: "skipped",
+  };
+  assert.equal(qualityGate(valid), false);
+  assert.equal(qualityGate({ ...valid, currentAttempt: false }), false);
 });

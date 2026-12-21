@@ -32,6 +32,7 @@ jobs:
     outputs:
       version: ${{ steps.plan.outputs.version }}
       source_sha: ${{ steps.plan.outputs.source_sha }}
+      receipt: ${{ steps.plan_receipt.outputs.receipt }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -52,10 +53,15 @@ jobs:
           RELEASE_LEVEL: ${{ inputs.release_level || 'auto' }}
           EXPECTED_SHA: ${{ inputs.expected_sha }}
         run: pnpm --filter @architecture/delivery-automation release:ci-plan
+      - name: Stamp release plan for this attempt
+        id: plan_receipt
+        env:
+          SOURCE_SHA: ${{ steps.plan.outputs.source_sha }}
+        run: echo "receipt=$GITHUB_RUN_ID:$GITHUB_RUN_ATTEMPT:$SOURCE_SHA:$GITHUB_WORKFLOW_SHA" >> "$GITHUB_OUTPUT"
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         if: steps.plan.outputs.version != ''
         with:
-          name: release-plan
+          name: release-plan-${{ github.run_attempt }}
           path: release-plan.json
           if-no-files-found: error
           retention-days: 14
@@ -73,7 +79,18 @@ jobs:
     if: needs.plan.outputs.version != ''
     runs-on: ubuntu-24.04
     timeout-minutes: 40
+    outputs:
+      receipt: ${{ steps.stamp.outputs.receipt }}
     steps:
+      - name: Require current source, workflow and attempt for validation
+        env:
+          SOURCE_SHA: ${{ needs.plan.outputs.source_sha }}
+          PLAN_RECEIPT: ${{ needs.plan.outputs.receipt }}
+          VALIDATED: ${{ needs.validate.outputs.receipt }}
+        run: |
+          set -euo pipefail
+          test "$PLAN_RECEIPT" = "$GITHUB_RUN_ID:$GITHUB_RUN_ATTEMPT:$SOURCE_SHA:$GITHUB_WORKFLOW_SHA"
+          test "$VALIDATED" = "$PLAN_RECEIPT"
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           ref: ${{ needs.plan.outputs.source_sha }}
@@ -89,15 +106,20 @@ jobs:
       - run: pnpm install --frozen-lockfile
       - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
         with:
-          name: release-plan
+          name: release-plan-${{ github.run_attempt }}
       - name: Generate versioned source archive without modifying the checkout
         run: pnpm --filter @architecture/delivery-automation release:generate "${GITHUB_WORKSPACE}/release-output" "${GITHUB_WORKSPACE}/release-plan.json"
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         with:
-          name: release-assets
+          name: release-assets-${{ github.run_attempt }}
           path: ${{ github.workspace }}/release-output/*
           if-no-files-found: error
           retention-days: 14
+      - name: Stamp generated assets
+        id: stamp
+        env:
+          RECEIPT: ${{ needs.validate.outputs.receipt }}
+        run: echo "receipt=$RECEIPT" >> "$GITHUB_OUTPUT"
 
   publish:
     needs: [plan, validate, generate]
@@ -107,6 +129,17 @@ jobs:
       contents: write
       actions: read
     steps:
+      - name: Require current source, workflow and attempt for validation and assets
+        env:
+          SOURCE_SHA: ${{ needs.plan.outputs.source_sha }}
+          PLAN_RECEIPT: ${{ needs.plan.outputs.receipt }}
+          VALIDATED: ${{ needs.validate.outputs.receipt }}
+          GENERATED: ${{ needs.generate.outputs.receipt }}
+        run: |
+          set -euo pipefail
+          test "$PLAN_RECEIPT" = "$GITHUB_RUN_ID:$GITHUB_RUN_ATTEMPT:$SOURCE_SHA:$GITHUB_WORKFLOW_SHA"
+          test "$VALIDATED" = "$PLAN_RECEIPT"
+          test "$GENERATED" = "$PLAN_RECEIPT"
       - name: Checkout trusted control revision
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -122,7 +155,7 @@ jobs:
       - run: pnpm install --frozen-lockfile --ignore-scripts
       - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
         with:
-          name: release-assets
+          name: release-assets-${{ github.run_attempt }}
           path: ${{ github.workspace }}/release-output
       - name: Verify immutable metadata and publish tag and release only
         env:

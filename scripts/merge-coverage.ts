@@ -6,6 +6,10 @@ import { testWorkspaces } from "./run-workspace-tests.ts";
 
 export const CI_SOURCES = [
   "scripts/check-markdown-links.ts",
+  "scripts/ci-run-stamp.ts",
+  "scripts/ci-consumption.ts",
+  "scripts/ci-lane-coverage.ts",
+  "scripts/ci-validation.ts",
   "scripts/merge-coverage.ts",
   "scripts/quality-gate.ts",
   "scripts/pr-validation-evidence.ts",

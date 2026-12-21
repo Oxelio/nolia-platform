@@ -11,6 +11,9 @@ import {
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
+import { isDeepStrictEqual } from "node:util";
+
+import { readConsumption } from "./ci-consumption.ts";
 
 type JsonRecord = Record<string, unknown>;
 
@@ -19,12 +22,16 @@ export interface QualityInputs {
   validation: string | undefined;
   dependencyReview: string | undefined;
   commitlint: string | undefined;
+  currentAttempt?: boolean | undefined;
   mode?: string | undefined;
   evidence?: { verified: boolean } | undefined;
 }
 
 type AcceptQuality = (inputs: QualityInputs) => boolean;
-type ValidationResults = Pick<QualityInputs, "validation" | "dependencyReview">;
+type ValidationResults = Pick<
+  QualityInputs,
+  "validation" | "dependencyReview" | "currentAttempt"
+>;
 type Route = "full" | "metadata";
 
 export interface EvidenceApi {
@@ -50,6 +57,7 @@ interface IdentityOptions {
   payload: unknown;
   checkout: string;
   parents: string[];
+  tree: string;
   now?: number;
 }
 
@@ -64,6 +72,7 @@ interface VerifyIdentityOptions {
   identity: CandidateIdentity;
   source: unknown;
   job: string;
+  tree: string;
   artifact: unknown;
   now: number;
 }
@@ -124,6 +133,7 @@ const commitlint = fileURLToPath(
 const validationJobs = {
   primary: "validate / Validate repository and delivery tooling",
   node24: "validate / Node 24 compatibility",
+  runtime: "validate / Docker runtime and installation",
 };
 function check(condition: unknown, message: string): asserts condition {
   if (!condition) {
@@ -185,6 +195,7 @@ export function createIdentity({
   payload,
   checkout,
   parents,
+  tree,
   now = Date.now(),
 }: IdentityOptions) {
   const identity = candidateIdentity(payload, env.CANDIDATE_SHA);
@@ -199,13 +210,11 @@ export function createIdentity({
       Object.hasOwn(validationJobs, env.VALIDATION_JOB),
     "Actual inputs/checkout do not match the PR candidate",
   );
-  if (env.VALIDATION_JOB === "primary") {
-    check(
-      JSON.stringify(parents) ===
-        JSON.stringify([identity.base, identity.head]),
-      "Merge candidate parents do not match base and head",
-    );
-  }
+  check(isSha(tree), "Invalid candidate tree");
+  check(
+    isDeepStrictEqual(parents, [identity.base, identity.head]),
+    "Merge candidate parents do not match base and head",
+  );
   const runId = Number(env.GITHUB_RUN_ID),
     attempt = Number(env.GITHUB_RUN_ATTEMPT);
   check(
@@ -213,7 +222,9 @@ export function createIdentity({
     "Invalid run/attempt identity",
   );
   return {
-    version: 1,
+    version: 2,
+    tree,
+    parents,
     identity,
     candidateInput: env.CANDIDATE_SHA,
     comparisonBaseInput: env.COMPARISON_BASE,
@@ -350,6 +361,7 @@ export function verifyIdentity(
     identity,
     source: sourceInput,
     job,
+    tree,
     artifact: artifactInput,
     now,
   }: VerifyIdentityOptions,
@@ -359,7 +371,10 @@ export function verifyIdentity(
   const artifact = object(artifactInput);
   const workflowRun = optionalObject(artifact.workflow_run);
   check(
-    record.version === 1 &&
+    record.version === 2 &&
+      isSha(tree) &&
+      record.tree === tree &&
+      isDeepStrictEqual(record.parents, [identity.base, identity.head]) &&
       JSON.stringify(record.identity) === JSON.stringify(identity) &&
       record.candidateInput === identity.candidate &&
       record.comparisonBaseInput === identity.base &&
@@ -507,9 +522,36 @@ export async function resolveEvidence({
   const artifacts = (
     await api.pages(`/actions/runs/${source.id}/artifacts`, "artifacts")
   ).map(object);
+  const commit = object(
+    await api.request(`/git/commits/${identity.candidate}`),
+  );
+  const tree = object(commit.tree).sha;
+  check(
+    commit.sha === identity.candidate &&
+      isSha(tree) &&
+      isDeepStrictEqual(
+        objects(commit.parents).map((parent) => parent.sha),
+        [identity.base, identity.head],
+      ),
+    "Immutable PR candidate tree or parents mismatch",
+  );
+  const successfulRoute = jobs.find(
+    (job) => job.name === "Select validation route",
+  );
+  check(
+    objects(successfulRoute?.steps ?? []).some(
+      (step) =>
+        step.name === "Selected validation route (full)" &&
+        step.conclusion === "success",
+    ),
+    "Full route did not execute",
+  );
   await Promise.all(
     [
       ...Object.values(validationJobs),
+      "validate / Coverage assembly",
+      "validate / Required validation complete",
+      "Select validation route",
       "Dependency review",
       "Quality checks",
     ].map(async (name) => {
@@ -543,7 +585,7 @@ export async function resolveEvidence({
       );
     }),
   );
-  await Promise.all(
+  const proven = await Promise.all(
     Object.entries(validationJobs).map(async ([job, name]) => {
       const steps = objects(
         jobs.find((item) => item.name === name)?.steps ?? [],
@@ -588,10 +630,58 @@ export async function resolveEvidence({
         identity,
         source,
         job,
+        tree,
         artifact,
         now,
       });
+      return [
+        job,
+        { id: artifact.id, digest: digest?.replace(/^sha256:/u, "") },
+      ];
     }),
+  );
+  const consumed = artifacts.filter(
+    (item) => item.name === `validation-consumption-${sourceAttempt}`,
+  );
+  const cert = consumed[0];
+  check(
+    consumed.length === 1 &&
+      cert &&
+      positiveInteger(cert.id) &&
+      typeof cert.digest === "string" &&
+      cert.expired === false &&
+      fresh(cert.created_at, now) &&
+      typeof cert.expires_at === "string" &&
+      Date.parse(cert.expires_at) > now &&
+      positiveInteger(cert.size_in_bytes) &&
+      cert.size_in_bytes <= 65536 &&
+      optionalObject(cert.workflow_run).id === source.id &&
+      optionalObject(cert.workflow_run).repository_id ===
+        identity.repositoryId &&
+      optionalObject(cert.workflow_run).head_repository_id ===
+        identity.headRepositoryId &&
+      optionalObject(cert.workflow_run).head_sha === identity.head,
+    "Missing or expired consumption receipt",
+  );
+  const stamp = {
+    version: 2,
+    repository: identity.repository,
+    repositoryId: identity.repositoryId,
+    workflow: `${identity.repository}/${caller}@refs/pull/${identity.pr}/merge`,
+    control: identity.candidate,
+    reusable,
+    candidate: identity.candidate,
+    tree,
+    parents: [identity.base, identity.head],
+    comparisonBase: identity.base,
+    pr: { number: identity.pr, head: identity.head, base: identity.base },
+    run: source.id,
+    attempt: sourceAttempt,
+  };
+  readConsumption(
+    await api.artifact(cert.id, cert.digest),
+    stamp,
+    Object.fromEntries(proven),
   );
   const latest = object(await api.request(`/actions/runs/${source.id}`));
   check(
@@ -732,6 +822,9 @@ export async function runQualityCli(
       checkout: execFileSync(git, ["rev-parse", "HEAD"], {
         encoding: "utf8",
       }).trim(),
+      tree: execFileSync(git, ["rev-parse", "HEAD^{tree}"], {
+        encoding: "utf8",
+      }).trim(),
       parents: execFileSync(git, ["show", "-s", "--format=%P", "HEAD"], {
         encoding: "utf8",
       })
@@ -748,7 +841,27 @@ export async function runQualityCli(
       env.VALIDATION_MODE === validationRoute(env.GITHUB_EVENT_NAME, payload),
     "Validation routing failed or changed",
   );
+  const clock = [
+    env.GITHUB_RUN_ID,
+    env.GITHUB_RUN_ATTEMPT,
+    env.GITHUB_SHA,
+  ].join(":");
+  const freshRoute =
+    positiveInteger(Number(env.GITHUB_RUN_ID)) &&
+    positiveInteger(Number(env.GITHUB_RUN_ATTEMPT)) &&
+    isSha(env.GITHUB_SHA) &&
+    isSha(env.GITHUB_WORKFLOW_SHA) &&
+    env.ROUTE_ATTEMPT === clock;
+  check(
+    freshRoute,
+    "Routing result belongs to an incomplete or different attempt",
+  );
+  const currentAttempt =
+    env.VALIDATION_RECEIPT === clock + ":" + env.GITHUB_WORKFLOW_SHA &&
+    (env.GITHUB_EVENT_NAME !== "pull_request" ||
+      env.DEPENDENCY_ATTEMPT === clock);
   const results = {
+    currentAttempt,
     validation: env.VALIDATION_RESULT,
     dependencyReview: env.DEPENDENCY_REVIEW_RESULT,
   };

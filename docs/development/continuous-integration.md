@@ -41,19 +41,24 @@ uses the empty tree. PRs supply their base SHA, pushes supply their previous SHA
 and manual/release calls use the first parent. Whitespace is checked over this
 explicit range, rather than over an already-clean working tree.
 
-The primary job uses `.nvmrc` (Node 26) and the exact pnpm `packageManager`
-version. After the frozen install and Build, it runs ESLint (`pnpm lint`),
-then Prettier (`pnpm format:check`), before the first Docker image check.
-This surfaces style errors earlier; it does not reduce the work on a green run.
+The shared validator starts three independent jobs. The Node 26 quality lane
+installs locked dependencies, builds, and runs unchanged ESLint then Prettier
+immediately after Build; only on success does it preview the version, check types,
+and run the IAM and workspace tests. The parallel Node 26 Docker/installation
+lane uses one runner and one Docker engine for all six images, the OAuth/MCP
+smokes, the native tooling and the full installation/reconfiguration/restart
+rehearsal. Neither lane cancels the other on a style failure. An in-progress
+Docker run is intentional; a missing result is not a pass. The independent
+Node 24 compatibility lane does not supply coverage for Sonar.
 
-If ESLint fails, Prettier does not run. If either check fails, the primary job
-stops before image and runtime checks, the release preview, typechecks,
-integration tests with disposable PostgreSQL/Redis, coverage transfer, and
-documentation and whitespace checks. These steps are **not run**, not passed.
-The job does not produce its `sonar-coverage` or `sonar-type-context`
-artifacts. A PR identity recorded before Build is not proof of success:
-failed validation blocks `Quality checks` and, on the release route, asset
-generation and publication.
+Coverage assembly requires both Node 26 lanes. It verifies the real Vitest
+result of each declared test workspace before its temporary execution report is
+removed, and accepts precisely the native LCOV from the full tooling lane.
+It stages only the exact, digest-checked artifacts for this attempt; output from
+the source's serial merger must match byte for byte. The read-only completion
+job requires all three lanes and successful assembly/download verification.
+These changes target overlap; no hosted speedup is claimed without comparable
+measurements.
 
 The separate Node 24 job still builds, checks application, test and root
 tooling types, and runs unit tests on the minimum supported version. Its
@@ -80,7 +85,7 @@ for merge into `main`, under the strict policy owned by the
 
 The release workflow independently selects an immutable source SHA, calls the
 same validation, then generates source assets and invokes its isolated trusted
-publisher. Both Node validation jobs must succeed. Revalidation is deliberate:
+publisher. All three validation lanes and coverage assembly must succeed in this attempt. Revalidation is deliberate:
 recovery can select a different SHA from the triggering commit. No cross-run
 reuse is added to releases. See [releases](releases.md).
 
@@ -91,14 +96,14 @@ trust boundaries. Run-name markers are discovery hints, never proof. Run APIs
 are not assumed to reveal effective workflow_call inputs. Before candidate
 installation, each reusable PR job records actual inputs, verified checkout,
 PR/repository/head/base/candidate, workflow ref/SHA and run/attempt/job in a small
-immutable identity artifact. The primary job verifies merge base/head parents.
-Both reusable jobs configure the pinned Node runtime with automatic package-manager
+immutable identity artifact. Every producer verifies the immutable candidate's tree and ordered parents.
+All three producer jobs configure the pinned Node runtime with automatic package-manager
 caching disabled before recording and publishing identity. Native TypeScript
 identity generation requires no installed packages; pnpm setup and candidate
 dependency installation follow identity publication.
 
 The resolver requires the newest full PR run's latest attempt to succeed, with
-the expected immutable workflow/reusable revision, both validation jobs,
+the expected immutable workflow/reusable revision, all three independent lanes, coverage assembly, completion, the selected full route,
 Dependency Review and Quality checks. It verifies provider and check-suite
 association, then downloads the exact source run/attempt's identity artifacts.
 Archive digests and JSON identities must match. Contents are never executed.
@@ -110,8 +115,11 @@ exact selected-route step. An edit with an unknown field can execute full
 validation despite that name; its pending, failed or cancelled result must not
 be ignored. Missing route proof fails closed.
 
-Identity artifacts request seven days of retention, separately from the existing
-one-day coverage/type-context artifacts. Evidence older than seven days or
+All three pre-install identities and the completion receipt request seven days
+of retention. The latter ties artifact IDs/digests, both source-pack inventories,
+merged LCOV and type-context digests to the exact candidate, control revision,
+tree, parents, run and attempt. Bulk packs, type context and LCOV last one day:
+metadata proof can outlive that bulk data but never the original receipts. Evidence older than seven days or
 actually expired/deleted is rejected. Actual platform retention may shorten this
 window. Metadata runs never extend source evidence lifetime. Older runs without
 manifests and partial attempts without matching identities are ineligible.
@@ -199,7 +207,7 @@ node scripts/merge-coverage.ts
 Required native sources are declared by `CI_SOURCES` in
 `scripts/merge-coverage.ts`, including the metadata evidence resolver.
 `scripts/quality-gate.test.ts` is explicitly included in `ci:test:tooling`,
-executed in both primary and Node 24 validation.
+executed in both the Docker/installation and Node 24 compatibility jobs.
 Local V8 percentages describe the executed test suite; Sonar's new-code coverage
 is a separate server-side measure over the PR diff and its coverable conditions.
 A successful local report does not prove its remote import or Quality Gate.
@@ -238,7 +246,7 @@ for local prerequisites and evidence limits.
 ## SonarQube Cloud: informational job and required external check
 
 `SonarQube Cloud analysis` is a separate read-only Actions job with
-`continue-on-error: true`. It imports the primary job's coverage from the same
+`continue-on-error: true`. It imports the assembled coverage and primary type context by exact artifact ID from the same
 workflow run, waits for the remote Quality Gate and reports scan/gate errors
 through warnings and a job summary. Transfer or scanner failures stay visible.
 Neither the `Quality checks` aggregate nor the source-release publisher depends

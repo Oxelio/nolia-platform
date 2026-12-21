@@ -10,6 +10,7 @@ export function qualityGate({
   commitlint,
   mode = "full",
   evidence,
+  currentAttempt,
 }: QualityInputs) {
   const pr = event === "pull_request";
   if (mode === "metadata") {
@@ -23,6 +24,7 @@ export function qualityGate({
   }
   return (
     mode === "full" &&
+    currentAttempt === true &&
     event !== undefined &&
     ["pull_request", "push", "workflow_dispatch"].includes(event) &&
     validation === "success" &&

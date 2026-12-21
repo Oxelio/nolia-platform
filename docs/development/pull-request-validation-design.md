@@ -24,7 +24,7 @@ Specification, ADR, or human governance acceptance is required by this target.
 The existing Repository CI workflow owns event routing. Only a pull_request
 edited event whose nonempty changes contain exclusively title and/or body uses
 the metadata route. Other events, base edits, and unknown changes use full
-validation. The reusable workflow retains both validation jobs. Dependency
+validation. The reusable workflow runs three independent producer jobs: Node 26 code/workspaces, Node 26 Docker/installation, and Node 24 compatibility. A dependent assembly and final required completion verify their exact inputs. Dependency
 Review and the eligible Sonar job execute only on the full route.
 
 Quality checks remains an always-running GitHub Actions job. It validates the
@@ -44,25 +44,28 @@ full run must validate the current title rather than its event's historical titl
 ## Evidence identity and provenance
 
 The GitHub run API is not assumed to expose effective workflow_call inputs.
-Each reusable PR job verifies its actual checkout against candidate_sha and
-records its actual candidate_sha and comparison_base inputs before candidate
-dependency installation or build execution. The primary job also verifies the
-synthetic merge commit's base/head parents. Both publish one immutable JSON
-identity artifact per job and run attempt using the pinned upload action.
+Each of the three installing jobs verifies its checkout against candidate_sha.
+Before candidate installation or build, each records its candidate_sha and
+comparison_base inputs, Git tree and ordered base/head parents, and publishes
+one immutable JSON identity for its role and attempt. The two consumer jobs do
+not install dependencies or impersonate an installing lane.
 
 The versioned record contains repository ID/name, PR number, head repository
 ID/name and SHA, base ref/SHA, candidate and comparison-base inputs, checked-out
-SHA, caller workflow ref/SHA, run ID/attempt, and job identity. The record asserts
+SHA and tree, ordered parents, caller workflow ref/SHA, run ID/attempt,
+and job identity. The record asserts
 identity, not successful validation; successful GitHub job results are required
 separately. PR bodies, run-name markers, arbitrary artifact names, and a green
 check on the head SHA alone are never trusted evidence.
 
 The consumer discovers the newest full run for this PR/head, excluding itself,
 then verifies its workflow identity, pull_request event, repository, latest
-attempt, referenced reusable workflow revision, successful overall result, both
-successful validation jobs, Dependency Review and Quality checks. Check-run
-provider and suite/run association are checked. It downloads only the two exact
-identity artifact IDs belonging to that run/attempt and compares every identity
+attempt, referenced reusable workflow revision, successful overall result, the three
+producer jobs, coverage assembly, completion, selected full route, Dependency Review
+and Quality checks. Check-run
+provider and suite/run association are checked. It downloads only the three exact
+pre-install identity artifacts and the consumed-artifact receipt belonging to that
+run/attempt, and compares each identity
 with the live candidate and the source metadata. Missing/ambiguous associations
 or incomplete pagination are errors. Reuse never searches past a newer full
 failure/cancellation/pending run and never chains through metadata runs.
@@ -80,7 +83,7 @@ check-writing permission is introduced.
 
 ## Retention, recovery, and compatibility
 
-Identity artifacts request seven days of retention. They are small and distinct
+Pre-install identities plus the receipt that binds the consumed artifact IDs, digests and execution inventory request seven days of retention. They are small and distinct
 from the one-day coverage/type-context artifacts, whose transfer remains within
 the same run. Reuse also rejects source evidence older than seven days. The
 consumer honors actual expiration/deletion and never refreshes original evidence
@@ -125,7 +128,7 @@ or governance policy may be weakened to claim success.
 Removing edited loses title validation; a non-required title workflow cannot
 invalidate required Quality checks; treating skipped jobs as successful evidence
 is unsafe. Effective inputs are recorded rather than guessed from run APIs.
-Only small identity artifacts cross runs; build outputs and coverage do not.
+Only three small pre-install identities and a consumption receipt (seven days) cross runs; build outputs and coverage do not.
 
 Implementation, tests and documentation form one bounded execution unit under
 one implementer, so no artificial Task Sub-issues are required. Code Review and

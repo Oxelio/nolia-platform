@@ -422,7 +422,12 @@ describe("release source pipeline", () => {
         {
           permissions?: { contents: string };
           needs?: string[];
-          steps: { run?: string }[];
+          if?: string;
+          steps: {
+            run?: string;
+            env?: Record<string, string>;
+            with?: Record<string, string>;
+          }[];
         }
       >;
     };
@@ -448,9 +453,35 @@ describe("release source pipeline", () => {
     ).toEqual(
       expect.arrayContaining([
         "pnpm build",
-        "pnpm ci:test:integration",
+        expect.stringContaining('ci-validation.ts" workspace'),
         "pnpm docs:links",
       ]),
     );
+
+    for (const id of ["validate", "generate"]) {
+      expect(required(workflow.jobs[id]).if).toBe(
+        "needs.plan.outputs.version != ''",
+      );
+    }
+    for (const id of ["generate", "publish"]) {
+      const guard = required(required(workflow.jobs[id]).steps[0]);
+      expect(guard.env?.["SOURCE_SHA"]).toBe(
+        "${{ needs.plan.outputs.source_sha }}",
+      );
+      expect(guard.env?.["VALIDATED"]).toBe(
+        "${{ needs.validate.outputs.receipt }}",
+      );
+      expect(guard.run).toContain(
+        'test "$PLAN_RECEIPT" = "$GITHUB_RUN_ID:$GITHUB_RUN_ATTEMPT:$SOURCE_SHA:$GITHUB_WORKFLOW_SHA"',
+      );
+      expect(guard.run).toContain('test "$VALIDATED" = "$PLAN_RECEIPT"');
+    }
+    const publish = required(workflow.jobs["publish"]).steps;
+    expect(publish[0]?.run).toContain('test "$GENERATED" = "$PLAN_RECEIPT"');
+    expect(
+      publish.some(
+        (s) => s.with?.["name"] === "release-assets-${{ github.run_attempt }}",
+      ),
+    ).toBe(true);
   });
 });
