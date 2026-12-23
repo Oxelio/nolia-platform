@@ -204,6 +204,14 @@ pnpm infra reconfigure --dir .nolia/local --settings <requested-settings.json> \
 pnpm infra update --dir .nolia/local --build
 ```
 
+An optional non-secret `desiredAnalyzer` in the requested settings records
+which local Ollama model the operator would prefer. For example:
+`"desiredAnalyzer": { "kind": "ollama", "model": "kev:4b-q4_K_M" }`.
+Use a local model name with an optional tag, not a URL, path or command.
+Only the managed `web.env` receives `NOLIA_DESIRED_ANALYZER_KIND` and
+`NOLIA_DESIRED_ANALYZER_MODEL`. This does not install a model, expose its
+settings to the browser or enable analysis. Omit the preference to remove it.
+
 For a never-configured issuer in an installation initialized by this tool,
 explicitly add `--initialize-issuer`; its saved
 keys survive later enable/disable operations. MCP additionally requires verified

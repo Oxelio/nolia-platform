@@ -9,9 +9,17 @@ import { useTranslation } from "react-i18next";
 
 import { AdvicePanel, buttonStyle } from "./AdvicePanel";
 import { initialFacts, Interaction, readCatalogue } from "./interaction";
+import { InterpretationControls } from "./InterpretationControls";
 import type { TaskFacts } from "./routing-adapter";
 import { type RoutingInputs, routingInputs } from "./routing-inputs";
 import { controlStyle, TaskDetails } from "./TaskDetails";
+
+const emptyView = {
+  result: null as Interaction["result"],
+  pending: false,
+  attempted: false,
+  recheckAt: null as number | null,
+};
 
 /** Instances are mounted only for a confirmed IAM session, keyed by its lifetime. */
 export default function RouterPage({
@@ -27,13 +35,14 @@ export default function RouterPage({
       initialFacts(i18n.language.startsWith("fr") ? "fr" : "en"),
     );
   const [notice, setNotice] = useState("");
-  const [view, setView] = useState<{ result: Interaction["result"] }>({
-    result: null,
-  });
+  const [view, setView] = useState(emptyView);
   const redraw = useCallback(
     () =>
       setView({
         result: interaction.result ? { ...interaction.result } : null,
+        pending: interaction.pending,
+        attempted: interaction.attempted,
+        recheckAt: interaction.recheckAt,
       }),
     [interaction],
   );
@@ -43,6 +52,26 @@ export default function RouterPage({
     details = useRef<HTMLDetailsElement>(null);
   const focus = useRef<string | null>(null);
   const r = view.result;
+  const interpreter = inputs.interpreter;
+  const descriptor = interpreter?.descriptor;
+  const [binding, setBinding] = useState({ inputs, interpreter, descriptor });
+  if (
+    binding.inputs !== inputs ||
+    binding.interpreter !== interpreter ||
+    binding.descriptor !== descriptor
+  ) {
+    // Drop the old presentation before rendering this composition. Keep the person's original.
+    setBinding({ inputs, interpreter, descriptor });
+    setCatalogue(readCatalogue(inputs));
+    setNotice("");
+    setView(emptyView);
+  }
+  useLayoutEffect(
+    () => () => {
+      interaction.invalidate();
+    },
+    [inputs, interpreter, descriptor, interaction],
+  );
   useLayoutEffect(() => {
     if (!focus.current) {
       return;
@@ -68,7 +97,7 @@ export default function RouterPage({
       redraw();
     }
     function recheck() {
-      if (interaction.result && !interaction.current(inputs)) {
+      if (interaction.withdrawObsolete(inputs)) {
         setNotice("expired");
         redraw();
       }
@@ -80,11 +109,10 @@ export default function RouterPage({
       stop?.();
       window.removeEventListener("focus", recheck);
       document.removeEventListener("visibilitychange", recheck);
-      interaction.invalidate();
     };
   }, [inputs, interaction, redraw]);
   useEffect(() => {
-    const at = r?.decision.recheckAt;
+    const at = view.recheckAt;
     if (at === null || at === undefined) {
       return;
     }
@@ -92,7 +120,7 @@ export default function RouterPage({
     const schedule = () => {
       timer = setTimeout(
         () => {
-          if (!interaction.current(inputs)) {
+          if (interaction.withdrawObsolete(inputs)) {
             setNotice("expired");
             redraw();
           } else {
@@ -104,12 +132,38 @@ export default function RouterPage({
     };
     schedule();
     return () => clearTimeout(timer);
-  }, [inputs, interaction, r, redraw]);
+  }, [inputs, interaction, view, redraw]);
   function changed() {
     const shown = Boolean(interaction.result);
     interaction.invalidate();
     setNotice(shown ? "withdrawn" : "");
     redraw();
+  }
+  function showAssessment() {
+    const decision = interaction.result?.decision;
+    focus.current = decision?.kind === "clarify" ? decision.question : "result";
+    redraw();
+  }
+  function interpret(selectedText: string) {
+    const request = interaction.interpret(selectedText, draft, facts, inputs);
+    if (request === null) {
+      return;
+    }
+    setNotice("");
+    redraw();
+    void request.then((hint) => {
+      if (hint === "discarded") {
+        return;
+      }
+      if (hint === "unavailable") {
+        setNotice("interpretationUnavailable");
+      } else if (hint === "expired") {
+        setNotice("expired");
+      } else {
+        setNotice("");
+      }
+      showAssessment();
+    });
   }
   function assess() {
     setNotice("");
@@ -118,9 +172,7 @@ export default function RouterPage({
       return;
     }
     interaction.assess(draft, facts, inputs);
-    const decision = interaction.result?.decision;
-    focus.current = decision?.kind === "clarify" ? decision.question : "result";
-    redraw();
+    showAssessment();
   }
   function checkAction(fn: () => void) {
     if (!interaction.current(inputs)) {
@@ -168,6 +220,19 @@ export default function RouterPage({
           setDraft(e.target.value);
         }}
       />
+      {interpreter && (
+        <InterpretationControls
+          key={descriptor}
+          available={Boolean(draft.trim()) && !view.attempted}
+          pending={view.pending}
+          changed={changed}
+          request={interpret}
+          cancel={() => {
+            changed();
+            setNotice("interpretationCancelled");
+          }}
+        />
+      )}
       <details ref={details} className="rounded-xl border border-slate-700 p-4">
         <summary className="cursor-pointer font-medium">
           {t("router.details")}

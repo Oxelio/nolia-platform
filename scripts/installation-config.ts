@@ -42,6 +42,7 @@ export interface Settings {
   context: string;
   mode: "local" | "private";
   hostname?: string;
+  desiredAnalyzer?: { kind: "ollama"; model: string };
   issuer: boolean;
   mcp: boolean;
   ports: {
@@ -171,6 +172,29 @@ export function newSettings(name: string, context: string): Settings {
     },
   });
 }
+// A local name[:tag], not a registry, path, command or availability claim.
+function validateDesiredAnalyzer(settings: Record<string, unknown>): void {
+  if (!Object.hasOwn(settings, "desiredAnalyzer")) {
+    return;
+  }
+  const code = "INVALID_DESIRED_ANALYZER";
+  const descriptor = object(
+    settings["desiredAnalyzer"],
+    ["kind", "model"],
+    code,
+  );
+  const model = descriptor["model"];
+  requireCondition(
+    descriptor["kind"] === "ollama" &&
+      typeof model === "string" &&
+      model.length <= 128 &&
+      /^[A-Za-z0-9][A-Za-z0-9._-]*(?::[A-Za-z0-9][A-Za-z0-9._-]*)?$/u.test(
+        model,
+      ),
+    code,
+  );
+}
+
 export function validateSettings(value: unknown): Settings {
   const s = object(
     value,
@@ -180,6 +204,7 @@ export function validateSettings(value: unknown): Settings {
       "context",
       "mode",
       "hostname",
+      "desiredAnalyzer",
       "issuer",
       "mcp",
       "ports",
@@ -193,6 +218,7 @@ export function validateSettings(value: unknown): Settings {
     "INVALID_SETTINGS",
   );
   requireCondition(s["version"] === 1, "UNSUPPORTED_SETTINGS_VERSION");
+  validateDesiredAnalyzer(s);
   composeProjectName(s["project"]);
   dockerContextName(s["context"]);
   requireCondition(
@@ -526,6 +552,26 @@ function nativeDatabaseEndpoint(settings: Settings) {
 function composeDatabaseEndpoint() {
   return { host: "postgres", port: "5432" };
 }
+function projectWebEnvironment(
+  settings: Settings,
+  webOrigin: string,
+  native: boolean,
+): Environment {
+  return {
+    ...(!native && settings.desiredAnalyzer
+      ? {
+          NOLIA_DESIRED_ANALYZER_KIND: settings.desiredAnalyzer.kind,
+          NOLIA_DESIRED_ANALYZER_MODEL: settings.desiredAnalyzer.model,
+        }
+      : {}),
+    NOLIA_WEB_MODE: settings.mode,
+    NOLIA_WEB_PORT: String(settings.ports.web),
+    NOLIA_WEB_ORIGIN: webOrigin,
+    NOLIA_LOCAL_SWAGGER: String(settings.mode === "local"),
+    ...(settings.hostname ? { NOLIA_PRIVATE_HOSTNAME: settings.hostname } : {}),
+  };
+}
+
 // Installation tooling has no runtime authority. Each process still validates its own contract.
 export function projectEnvironment(
   settings: Settings,
@@ -625,13 +671,6 @@ export function projectEnvironment(
     migrate[prefix + "_DATABASE_USER"] = settings.users[login];
     migrate[prefix + "_DATABASE_PASSWORD"] = secrets.passwords[login];
   }
-  const web: Environment = {
-    NOLIA_WEB_MODE: settings.mode,
-    NOLIA_WEB_PORT: String(settings.ports.web),
-    NOLIA_WEB_ORIGIN: webOrigin,
-    NOLIA_LOCAL_SWAGGER: String(settings.mode === "local"),
-    ...(settings.hostname ? { NOLIA_PRIVATE_HOSTNAME: settings.hostname } : {}),
-  };
   const result: RuntimeEnvironments = {
     postgres: {
       POSTGRES_DB: settings.database,
@@ -642,7 +681,7 @@ export function projectEnvironment(
     oauth,
     worker,
     migrate,
-    web,
+    web: projectWebEnvironment(settings, webOrigin, native),
     "mcp-gateway": {},
     mcp: {},
   };

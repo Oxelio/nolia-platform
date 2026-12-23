@@ -454,3 +454,85 @@ test(
     }
   },
 );
+
+test("desired local analyzer is optional, strictly shaped and confined to the managed Web env", () => {
+  const directory = mkdtempSync(join(tmpdir(), "nolia-analyzer-"));
+  try {
+    const initial = initializeInstallation(
+      directory,
+      newSettings("fixture", "default"),
+    );
+    const legacy = publishGeneration(directory, initial, source);
+    const file = (id: string, name: string) =>
+      privateRead(join(directory, "generations", id, name));
+    const keys = [
+      "NOLIA_DESIRED_ANALYZER_KIND",
+      "NOLIA_DESIRED_ANALYZER_MODEL",
+    ] as const;
+    for (const name of Object.keys(legacy.files)) {
+      for (const key of keys) {
+        assert.equal(file(legacy.id, name).includes(key), false);
+      }
+    }
+    for (const model of ["example:2b-q4_K_M", "second.model"]) {
+      const desiredAnalyzer = { kind: "ollama" as const, model };
+      const settings = validateSettings({
+        ...initial.settings,
+        desiredAnalyzer,
+      });
+      const generation = publishGeneration(
+        directory,
+        { ...initial, settings },
+        source,
+      );
+      for (const name of Object.keys(legacy.files)) {
+        const rendered = file(generation.id, name);
+        if (name === "web.env") {
+          assert.ok(rendered.split("\n").includes(keys[0] + "=ollama"));
+          assert.ok(rendered.split("\n").includes(keys[1] + "=" + model));
+        } else {
+          assert.equal(
+            rendered,
+            file(legacy.id, name),
+            "unexpected change to " + name,
+          );
+        }
+      }
+    }
+    for (const descriptor of [
+      null,
+      undefined,
+      [],
+      {},
+      "ollama",
+      { kind: "ollama" },
+      { model: "example" },
+      { kind: "remote", model: "example" },
+      { kind: "ollama", model: "example", endpoint: "fixture" },
+      ...[
+        "",
+        "https://example.invalid",
+        "a::b",
+        ":b",
+        "a:",
+        "../a",
+        "a/b",
+        "a b",
+        "a\n",
+        "-a",
+        "a".repeat(129),
+      ].map((model) => ({ kind: "ollama", model })),
+    ]) {
+      assert.throws(
+        () =>
+          validateSettings({
+            ...initial.settings,
+            desiredAnalyzer: descriptor,
+          }),
+        /INVALID_DESIRED_ANALYZER/u,
+      );
+    }
+  } finally {
+    rmSync(directory, { recursive: true, force: true });
+  }
+});
