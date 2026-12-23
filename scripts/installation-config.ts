@@ -42,6 +42,7 @@ export interface Settings {
   context: string;
   mode: "local" | "private";
   hostname?: string;
+  desiredAnalyzer?: { kind: "ollama"; model: string };
   issuer: boolean;
   mcp: boolean;
   ports: {
@@ -171,6 +172,29 @@ export function newSettings(name: string, context: string): Settings {
     },
   });
 }
+// A local name[:tag], not a registry, path, command or availability claim.
+function validateDesiredAnalyzer(settings: Record<string, unknown>): void {
+  if (!Object.hasOwn(settings, "desiredAnalyzer")) {
+    return;
+  }
+  const code = "INVALID_DESIRED_ANALYZER";
+  const descriptor = object(
+    settings["desiredAnalyzer"],
+    ["kind", "model"],
+    code,
+  );
+  const model = descriptor["model"];
+  requireCondition(
+    descriptor["kind"] === "ollama" &&
+      typeof model === "string" &&
+      model.length <= 128 &&
+      /^[A-Za-z0-9][A-Za-z0-9._-]*(?::[A-Za-z0-9][A-Za-z0-9._-]*)?$/u.test(
+        model,
+      ),
+    code,
+  );
+}
+
 export function validateSettings(value: unknown): Settings {
   const s = object(
     value,
@@ -180,6 +204,7 @@ export function validateSettings(value: unknown): Settings {
       "context",
       "mode",
       "hostname",
+      "desiredAnalyzer",
       "issuer",
       "mcp",
       "ports",
@@ -193,6 +218,7 @@ export function validateSettings(value: unknown): Settings {
     "INVALID_SETTINGS",
   );
   requireCondition(s["version"] === 1, "UNSUPPORTED_SETTINGS_VERSION");
+  validateDesiredAnalyzer(s);
   composeProjectName(s["project"]);
   dockerContextName(s["context"]);
   requireCondition(
@@ -626,6 +652,12 @@ export function projectEnvironment(
     migrate[prefix + "_DATABASE_PASSWORD"] = secrets.passwords[login];
   }
   const web: Environment = {
+    ...(!native && settings.desiredAnalyzer
+      ? {
+          NOLIA_DESIRED_ANALYZER_KIND: settings.desiredAnalyzer.kind,
+          NOLIA_DESIRED_ANALYZER_MODEL: settings.desiredAnalyzer.model,
+        }
+      : {}),
     NOLIA_WEB_MODE: settings.mode,
     NOLIA_WEB_PORT: String(settings.ports.web),
     NOLIA_WEB_ORIGIN: webOrigin,

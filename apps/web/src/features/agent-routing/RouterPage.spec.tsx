@@ -102,12 +102,16 @@ const sample = () => {
   );
   return { profiles, evidence, revision: "test" } satisfies RoutingCatalogue;
 };
-async function mount(inputs?: RoutingInputs) {
-  await act(async () => root.render(<RouterPage inputs={inputs} />));
+async function mount(inputs?: RoutingInputs, lifetime = "first") {
+  await act(async () =>
+    root.render(<RouterPage key={lifetime} inputs={inputs} />),
+  );
 }
 it("does not assess on entry or invent a profile; localized editor offers only an honest empty result", async () => {
   await mount();
   expect(get<HTMLTextAreaElement>("textarea").value).toBe("");
+  expect(host.querySelector("#routing-brief")).toBeNull();
+  expect(btn("Interpret selected text")).toBeUndefined();
   expect(host.querySelector("[aria-live]")?.textContent).toBe("");
   await edit("private");
   await press(btn("Assess this request"));
@@ -298,4 +302,250 @@ it("withdraws a current refusal on focus at the exact boundary and observes name
   advice("fixture steward");
   advice("no verifier");
   expect(host.querySelector("#routing-original")).toBeNull();
+});
+
+const originalText =
+  "Nous avons choisi l’exposition « Cerf-volant ».\n\n\tPrépare trois étapes pour son pilote.  \nNote réservée à l’atelier : ORIGINAL-234.\n";
+const planBrief = "Planifie le pilote d’une exposition fictive. CHOIX-234-A.";
+const exploreBrief = "Compare deux idées d’exposition fictive. CHOIX-234-B.";
+
+function fictionalInterpreter(
+  reply: (text: string, signal: AbortSignal) => Promise<unknown>,
+) {
+  return {
+    interpreter: { descriptor: "synthetic:A", interpret: vi.fn(reply) },
+    read: sample,
+    now: () => 150,
+  };
+}
+async function setUpInterpretation(
+  inputs: RoutingInputs,
+  brief: string,
+  permit = true,
+) {
+  await mount(inputs);
+  await edit(originalText);
+  await input(get("#routing-brief"), brief);
+  if (permit) {
+    await press(
+      Array.from(host.querySelectorAll("label"))
+        .find((l) => l.textContent?.trim() === "fixture")
+        ?.querySelector("input"),
+    );
+  }
+}
+function deferred() {
+  let complete!: (value: unknown) => void;
+  const promise = new Promise<unknown>((resolve) => {
+    complete = resolve;
+  });
+  return { promise, complete };
+}
+
+it.each([
+  [planBrief, "planifier", "project-planner"],
+  [exploreBrief, "explorer", "idea-analyst"],
+])(
+  "routes the selected brief %s once; only the unchanged original is offered for manual handoff",
+  async (brief, intent, persona) => {
+    const inputs = fictionalInterpreter(async () => ({ intent }));
+    const fetch = vi.fn();
+    const open = vi.spyOn(window, "open");
+    const submit = vi.spyOn(HTMLFormElement.prototype, "submit");
+    const writeText = vi.fn();
+    const descriptor = Object.getOwnPropertyDescriptor(navigator, "clipboard");
+    Object.defineProperty(navigator, "clipboard", {
+      value: { writeText },
+      configurable: true,
+    });
+    vi.stubGlobal("fetch", fetch);
+    try {
+      await setUpInterpretation(inputs, brief);
+      expect(inputs.interpreter.interpret).not.toHaveBeenCalled();
+      await press(btn("Interpret selected text"));
+      await press(btn("Interpret selected text"));
+      expect(inputs.interpreter.interpret).toHaveBeenCalledTimes(1);
+      expect(inputs.interpreter.interpret.mock.calls[0]?.[0]).toBe(brief);
+      expect(
+        Array.from(get("article").querySelectorAll("dd"), (x) => x.textContent),
+      ).toEqual(["Fixture shell", "Fixture model", "measured", persona]);
+      advice("Matched preferences: Role fit");
+      await press(btn("Show original for manual handoff"));
+      expect(get<HTMLTextAreaElement>("#routing-original").value).toBe(
+        originalText,
+      );
+      for (const spy of [fetch, open, submit, writeText]) {
+        expect(spy).not.toHaveBeenCalled();
+      }
+    } finally {
+      open.mockRestore();
+      submit.mockRestore();
+      if (descriptor) {
+        Object.defineProperty(navigator, "clipboard", descriptor);
+      } else {
+        Reflect.deleteProperty(navigator, "clipboard");
+      }
+    }
+  },
+);
+
+it("retains explicit intent even when the interpreted hint disagrees", async () => {
+  await setUpInterpretation(
+    fictionalInterpreter(async () => ({ intent: "planifier" })),
+    planBrief,
+  );
+  await input(get("#routing-intent"), "explore");
+  await press(btn("Interpret selected text"));
+  advice("idea-analyst");
+  expect(host.textContent).not.toContain("project-planner");
+});
+it.each([
+  ["ambigu", "Je ne sais pas encore.", "What do you want"],
+  ["autre", "Quelle est la météo ?", "Equally suitable"],
+])(
+  "distinguishes %s; the policy, not the interpreter, decides whether intent is material",
+  async (intent, brief, expected) => {
+    await setUpInterpretation(
+      fictionalInterpreter(async () => ({ intent })),
+      brief,
+    );
+    await press(btn("Interpret selected text"));
+    advice(expected);
+    expect(btn("Show original for manual handoff")).toBeUndefined();
+  },
+);
+it.each([
+  ["extra field", async () => ({ intent: "planifier", permission: true })],
+  ["malformed", async () => ({ intent: "unknown" })],
+  [
+    "unavailable",
+    async () => {
+      throw new Error("fictional failure");
+    },
+  ],
+] as const)(
+  "gives a separate %s interpretation error, no retry and working manual questions",
+  async (_reason, reply) => {
+    const inputs = fictionalInterpreter(reply);
+    await setUpInterpretation(inputs, planBrief);
+    await press(btn("Interpret selected text"));
+    advice("Interpretation unavailable");
+    expect(host.textContent).not.toContain("No verified match");
+    await press(btn("Assess this request"));
+    advice("What do you want");
+    await input(get("#routing-intent"), "plan");
+    await press(btn("Assess this request"));
+    advice("project-planner");
+    expect(inputs.interpreter.interpret).toHaveBeenCalledTimes(1);
+  },
+);
+it("a hint never admits profiles or supplies missing authority", async () => {
+  const fixture = fictionalInterpreter(async () => ({ intent: "planifier" }));
+  const catalog = sample();
+  const empty = { revision: "empty", profiles: [], evidence: [] };
+  const insufficient = {
+    ...catalog,
+    evidence: catalog.evidence.filter((e) => e.facet !== "authority"),
+  };
+  await setUpInterpretation(
+    { ...fixture, read: () => empty },
+    planBrief,
+    false,
+  );
+  await press(btn("Interpret selected text"));
+  advice("No verified match: no profiles have been admitted");
+  expect(btn("Show original for manual handoff")).toBeUndefined();
+  await setUpInterpretation(
+    { ...fixture, read: () => insufficient },
+    planBrief,
+  );
+  await press(btn("Interpret selected text"));
+  expect(host.querySelector("article")).toBeNull();
+  expect(btn("Show original for manual handoff")).toBeUndefined();
+  expect(host.textContent).not.toContain("no profiles have been admitted");
+});
+it.each([
+  "undo",
+  "cancel",
+  "account",
+  "descriptor",
+  "expiry",
+  "manual",
+] as const)(
+  "rejects a deferred reply after %s without restoring advice, sending again or exposing handoff",
+  async (change) => {
+    let now = 150;
+    const deferredReply = deferred();
+    const port = fictionalInterpreter(() => deferredReply.promise);
+    const inputs = { ...port, now: () => now };
+    await setUpInterpretation(inputs, planBrief);
+    await press(btn("Interpret selected text"));
+    expect(btn("Cancel interpretation")).toBeTruthy();
+    await press(btn("Interpret selected text"));
+    if (change === "undo") {
+      await edit(originalText + "x");
+      await edit(originalText);
+    }
+    if (change === "cancel") {
+      await press(btn("Cancel interpretation"));
+    }
+    if (change === "account") {
+      await mount(inputs, "second");
+    }
+    if (change === "descriptor") {
+      port.interpreter.descriptor = "synthetic:B";
+    }
+    if (change === "expiry") {
+      now += 30_000;
+    }
+    if (change === "manual") {
+      await press(btn("Assess this request"));
+    }
+    await act(async () => deferredReply.complete({ intent: "planifier" }));
+    expect(host.querySelector("article")).toBeNull();
+    expect(btn("Show original for manual handoff")).toBeUndefined();
+    expect(port.interpreter.interpret).toHaveBeenCalledTimes(1);
+    if (change === "account") {
+      expect(get<HTMLTextAreaElement>("#routing-editor").value).toBe("");
+    }
+  },
+);
+it("times out even if no reply arrives; late completion cannot replace fallback", async () => {
+  vi.useFakeTimers();
+  try {
+    const start = Date.now();
+    const deferredReply = deferred();
+    const inputs = {
+      ...fictionalInterpreter(() => deferredReply.promise),
+      now: () => 150 + Date.now() - start,
+    };
+    await setUpInterpretation(inputs, planBrief);
+    await press(btn("Interpret selected text"));
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(30_000);
+    });
+    advice("no longer current");
+    expect(btn("Cancel interpretation")).toBeUndefined();
+    const signal = inputs.interpreter.interpret.mock.calls[0]?.[1];
+    expect(signal?.aborted).toBe(true);
+    await act(async () => deferredReply.complete({ intent: "planifier" }));
+    expect(host.querySelector("article")).toBeNull();
+    expect(inputs.interpreter.interpret).toHaveBeenCalledTimes(1);
+  } finally {
+    vi.useRealTimers();
+  }
+});
+
+it("replacing the interpreter or the configuration withdraws an accepted handoff without losing the original", async () => {
+  const first = fictionalInterpreter(async () => ({ intent: "planifier" }));
+  await setUpInterpretation(first, planBrief);
+  await press(btn("Interpret selected text"));
+  await press(btn("Show original for manual handoff"));
+  expect(get<HTMLTextAreaElement>("#routing-original").value).toBe(
+    originalText,
+  );
+  await mount(fictionalInterpreter(async () => ({ intent: "explorer" })));
+  expect(host.querySelector("#routing-original")).toBeNull();
+  expect(host.querySelector("article")).toBeNull();
+  expect(get<HTMLTextAreaElement>("#routing-editor").value).toBe(originalText);
 });

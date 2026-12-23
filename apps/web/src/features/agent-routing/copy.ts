@@ -10,6 +10,21 @@ export const routerCopy = {
     "Your identity could not be confirmed. The editor remains closed.",
   ],
   editor: ["Votre demande originale", "Your original request"],
+  interpretation: ["Indication d’intention", "Intent hint"],
+  brief: [
+    "Texte choisi pour préciser l’intention",
+    "Selected text for the intent hint",
+  ],
+  interpret: ["Interpréter ce texte", "Interpret selected text"],
+  cancelInterpretation: ["Annuler l’interprétation", "Cancel interpretation"],
+  interpretationUnavailable: [
+    "Interprétation indisponible. Vous pouvez utiliser les questions privées.",
+    "Interpretation unavailable. You can still use the private questions.",
+  ],
+  interpretationCancelled: [
+    "Interprétation annulée. Les questions privées restent disponibles.",
+    "Interpretation cancelled. Private questions remain available.",
+  ],
   details: ["Détails de la tâche", "Task details"],
   assess: ["Évaluer la demande", "Assess this request"],
   result: ["Conseil", "Advice"],

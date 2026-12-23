@@ -1,3 +1,4 @@
+import { type Hint, IntentAttempt } from "./analysis";
 import {
   type Advice,
   assessTask,
@@ -47,8 +48,26 @@ interface Result {
 /** Per mounted interaction. Generation is unrelated to the draft, including undo to identical text. */
 export class Interaction {
   #revision = 0;
+  #attempt: IntentAttempt | null = null;
+  get attempted() {
+    return this.#attempt !== null;
+  }
+  get pending() {
+    return this.#attempt?.pending ?? false;
+  }
+  get recheckAt(): number | null {
+    const evidence = this.result?.decision.recheckAt ?? null;
+    if (!this.#attempt) {
+      return evidence;
+    }
+    return evidence === null
+      ? this.#attempt.expiresAt
+      : Math.min(this.#attempt.expiresAt, evidence);
+  }
   result: Result | null = null;
   invalidate() {
+    this.#attempt?.cancel();
+    this.#attempt = null;
     this.result = null;
     return ++this.#revision;
   }
@@ -70,8 +89,15 @@ export class Interaction {
     };
   }
   assess(original: string, facts: TaskFacts, inputs: RoutingInputs) {
-    const ticket = this.invalidate(),
-      catalogue = readCatalogue(inputs);
+    this.#assessRevision(this.invalidate(), original, facts, inputs);
+  }
+  #assessRevision(
+    ticket: number,
+    original: string,
+    facts: TaskFacts,
+    inputs: RoutingInputs,
+  ) {
+    const catalogue = readCatalogue(inputs);
     let decision: Advice;
     try {
       decision = assessTask(facts, catalogue, inputs.now());
@@ -80,20 +106,53 @@ export class Interaction {
     }
     this.accept(ticket, decision, catalogue, original);
   }
-  current(inputs: RoutingInputs) {
-    const result = this.result;
-    if (!result) {
-      return false;
-    }
+  interpret(
+    selectedText: string,
+    original: string,
+    facts: TaskFacts,
+    inputs: RoutingInputs,
+  ) {
     if (
-      result.basis !== stamp(readCatalogue(inputs)) ||
-      (result.decision.recheckAt !== null &&
-        inputs.now() >= result.decision.recheckAt)
+      this.#attempt ||
+      !inputs.interpreter ||
+      !selectedText.trim() ||
+      !original.trim()
+    ) {
+      return null;
+    }
+    const ticket = this.invalidate();
+    const attempt = new IntentAttempt(inputs.interpreter, inputs.now());
+    this.#attempt = attempt;
+    return attempt.read(selectedText).then((hint) => {
+      if (ticket !== this.#revision) {
+        return "discarded" as const;
+      }
+      if (this.withdrawObsolete(inputs)) {
+        return "expired" as const;
+      }
+      if (hint !== "unavailable") {
+        this.#assessRevision(ticket, original, withHint(facts, hint), inputs);
+      }
+      return hint;
+    });
+  }
+  withdrawObsolete(inputs: RoutingInputs): boolean {
+    const result = this.result;
+    if (
+      (this.#attempt &&
+        !this.#attempt.current(inputs.interpreter, inputs.now())) ||
+      (result &&
+        (result.basis !== stamp(readCatalogue(inputs)) ||
+          (result.decision.recheckAt !== null &&
+            inputs.now() >= result.decision.recheckAt)))
     ) {
       this.invalidate();
-      return false;
+      return true;
     }
-    return true;
+    return false;
+  }
+  current(inputs: RoutingInputs) {
+    return !this.withdrawObsolete(inputs) && this.result !== null;
   }
   choose(id: string, inputs: RoutingInputs) {
     if (!this.current(inputs)) {
@@ -120,4 +179,15 @@ export class Interaction {
       r.visible = true;
     }
   }
+}
+
+/** A hint fills only missing intent. Eligibility and authority remain with assessment. */
+function withHint(
+  facts: TaskFacts,
+  hint: Exclude<Hint, "unavailable">,
+): TaskFacts {
+  if (facts.intent !== null || hint === "ambiguous") {
+    return facts;
+  }
+  return { ...facts, intent: hint };
 }
