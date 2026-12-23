@@ -146,7 +146,7 @@ export default function RouterPage({
   }
   function interpret(selectedText: string) {
     const request = interaction.interpret(selectedText, draft, facts, inputs);
-    if (!request) {
+    if (request === null) {
       return;
     }
     setNotice("");

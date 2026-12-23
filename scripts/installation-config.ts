@@ -552,6 +552,26 @@ function nativeDatabaseEndpoint(settings: Settings) {
 function composeDatabaseEndpoint() {
   return { host: "postgres", port: "5432" };
 }
+function projectWebEnvironment(
+  settings: Settings,
+  webOrigin: string,
+  native: boolean,
+): Environment {
+  return {
+    ...(!native && settings.desiredAnalyzer
+      ? {
+          NOLIA_DESIRED_ANALYZER_KIND: settings.desiredAnalyzer.kind,
+          NOLIA_DESIRED_ANALYZER_MODEL: settings.desiredAnalyzer.model,
+        }
+      : {}),
+    NOLIA_WEB_MODE: settings.mode,
+    NOLIA_WEB_PORT: String(settings.ports.web),
+    NOLIA_WEB_ORIGIN: webOrigin,
+    NOLIA_LOCAL_SWAGGER: String(settings.mode === "local"),
+    ...(settings.hostname ? { NOLIA_PRIVATE_HOSTNAME: settings.hostname } : {}),
+  };
+}
+
 // Installation tooling has no runtime authority. Each process still validates its own contract.
 export function projectEnvironment(
   settings: Settings,
@@ -651,19 +671,6 @@ export function projectEnvironment(
     migrate[prefix + "_DATABASE_USER"] = settings.users[login];
     migrate[prefix + "_DATABASE_PASSWORD"] = secrets.passwords[login];
   }
-  const web: Environment = {
-    ...(!native && settings.desiredAnalyzer
-      ? {
-          NOLIA_DESIRED_ANALYZER_KIND: settings.desiredAnalyzer.kind,
-          NOLIA_DESIRED_ANALYZER_MODEL: settings.desiredAnalyzer.model,
-        }
-      : {}),
-    NOLIA_WEB_MODE: settings.mode,
-    NOLIA_WEB_PORT: String(settings.ports.web),
-    NOLIA_WEB_ORIGIN: webOrigin,
-    NOLIA_LOCAL_SWAGGER: String(settings.mode === "local"),
-    ...(settings.hostname ? { NOLIA_PRIVATE_HOSTNAME: settings.hostname } : {}),
-  };
   const result: RuntimeEnvironments = {
     postgres: {
       POSTGRES_DB: settings.database,
@@ -674,7 +681,7 @@ export function projectEnvironment(
     oauth,
     worker,
     migrate,
-    web,
+    web: projectWebEnvironment(settings, webOrigin, native),
     "mcp-gateway": {},
     mcp: {},
   };
