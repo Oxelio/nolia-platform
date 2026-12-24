@@ -5,29 +5,27 @@ import type { ManagedDecision } from "./decision.js";
 
 const unavailable = { error: { code: "analysis.unavailable" } };
 function unavailableReply(reply: FastifyReply) {
-  if (!reply.sent) {
+  if (!reply.sent && !reply.raw.destroyed) {
     return reply.code(503).send(unavailable);
   }
   return reply;
 }
 /** Budget starts before parsing or IAM; aborting a disconnected tab never initiates a call. */
-function budget(req: FastifyRequest, reply: FastifyReply): AbortSignal {
+function budget(reply: FastifyReply): AbortSignal {
   const ctl = new AbortController();
   const close = () => {
     clearTimeout(timer);
     ctl.abort();
-    req.raw.off("aborted", close);
     reply.raw.off("close", close);
     reply.raw.off("finish", close);
   };
   const timer = setTimeout(() => {
     ctl.abort();
-    if (!req.raw.aborted) {
-      unavailableReply(reply);
-    }
+    unavailableReply(reply);
   }, LIMITS.deadline);
   timer.unref();
-  req.raw.once("aborted", close);
+  // IncomingMessage closes after a fully read POST too. Only the response spans
+  // both a partial upload and the wait for authorization after the body is read.
   reply.raw.once("close", close);
   reply.raw.once("finish", close);
   return ctl.signal;
@@ -49,7 +47,7 @@ export function managedRoutes(
   return async (app) => {
     const deadlines = new WeakMap<object, AbortSignal>();
     app.addHook("onRequest", async (req, reply) => {
-      deadlines.set(req, budget(req, reply));
+      deadlines.set(req, budget(reply));
       reply.header("Cache-Control", "no-store");
       if (!admitted(req, origin)) {
         return reply.code(403).send({ error: { code: "analysis.denied" } });

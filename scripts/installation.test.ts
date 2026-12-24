@@ -1,6 +1,13 @@
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import {
+  existsSync,
+  mkdirSync,
+  mkdtempSync,
+  readFileSync,
+  rmSync,
+  writeFileSync,
+} from "node:fs";
 import { tmpdir } from "node:os";
 import { join, relative, resolve } from "node:path";
 import { test } from "node:test";
@@ -812,3 +819,44 @@ test("managed overlay is opt-in and hardware selection is explicit", () => {
     ),
   );
 });
+
+test(
+  "managed Web projection rejects invalid descriptors without writing an index",
+  { skip: process.platform === "win32" },
+  () => {
+    const temp = mkdtempSync(join(tmpdir(), "nolia-managed-index-"));
+    const assets = join(temp, "assets"),
+      output = join(temp, "site");
+    const marker = 'name="nolia-managed-analysis" content=""';
+    const script = resolve(
+      import.meta.dirname,
+      "../apps/web/project-managed-index.sh",
+    );
+    const project = (descriptor: string) =>
+      spawnSync("/bin/sh", [script, descriptor, assets, output]);
+    try {
+      mkdirSync(assets);
+      writeFileSync(join(assets, "index.html"), marker);
+      for (const bad of [
+        "",
+        "a/b",
+        "a=",
+        "a$b",
+        "ié",
+        "ab\ncd",
+        "a".repeat(4097),
+      ]) {
+        assert.equal(project(bad).status, 1);
+        assert.equal(existsSync(output), false);
+      }
+      const valid = "Aa0_-".padEnd(4096, "z");
+      assert.equal(project(valid).status, 0);
+      assert.equal(
+        readFileSync(join(output, "index.html"), "utf8"),
+        'name="nolia-managed-analysis" content="' + valid + '"',
+      );
+    } finally {
+      rmSync(temp, { recursive: true, force: true });
+    }
+  },
+);

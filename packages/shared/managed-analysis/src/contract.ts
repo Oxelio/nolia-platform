@@ -130,7 +130,8 @@ export function envelope(
 function unpack(s: string) {
   return Uint8Array.from(
     atob(s.replaceAll("-", "+").replaceAll("_", "/")),
-    (c) => c.charCodeAt(0),
+    // atob produces one Latin-1 code point per byte; iteration never yields an empty string.
+    (byte) => byte.codePointAt(0) ?? 0,
   );
 }
 export async function allowed(

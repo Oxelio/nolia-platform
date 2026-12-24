@@ -118,8 +118,7 @@ export class ManagedInterpreter implements IntentInterpreter {
     const preview = this.#preview;
     this.#preview = null;
     if (
-      !preview ||
-      preview.text !== selectedText ||
+      preview?.text !== selectedText ||
       preview.until <= Date.now() ||
       signal.aborted
     ) {

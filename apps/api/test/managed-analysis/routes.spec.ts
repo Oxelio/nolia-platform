@@ -1,12 +1,17 @@
+import { request } from "node:http";
+
 import Fastify from "fastify";
 import { expect, it, vi } from "vitest";
 
 import { authPlugin } from "#app/auth";
-import { ManagedDecision } from "#features/managed-analysis/decision";
+import {
+  ManagedDecision,
+  type Ports,
+} from "#features/managed-analysis/decision";
 import { managedRoutes } from "#features/managed-analysis/routes";
 
 import { cases, fixture } from "../../../../tests/managed-analysis/fixtures.js";
-it("applies real cookie admission, exact origin, size, strict envelope, no bearer, errors without details", async () => {
+async function setup() {
   const app = Fastify();
   const f = fixture(),
     body = f.body(cases[0][0]);
@@ -20,12 +25,14 @@ it("applies real cookie admission, exact origin, size, strict envelope, no beare
   });
   const live = vi.fn(async () => true),
     provider = vi.fn(async () => ({ intent: "planifier" as const }));
+  const grant = vi.fn<Ports["grant"]>(async () => true),
+    release = vi.fn<Ports["release"]>(async () => undefined);
   const service = new ManagedDecision({
     describe: () => f.d,
     now: () => f.at,
     claim: async () => "ok",
-    grant: async () => true,
-    release: async () => undefined,
+    grant,
+    release,
     provider,
   });
   await app.register(managedRoutes(service, f.d.origin, live, "sid"), {
@@ -37,6 +44,10 @@ it("applies real cookie admission, exact origin, size, strict envelope, no beare
       cookie: "sid=opaque",
       "content-type": "application/json",
     };
+  return { app, url, headers, body, live, provider, grant, release };
+}
+it("applies real cookie admission, exact origin, size, strict envelope, no bearer, errors without details", async () => {
+  const { app, url, headers, body, live, provider } = await setup();
   try {
     const valid = await app.inject({
       method: "POST",
@@ -109,6 +120,64 @@ it("applies real cookie admission, exact origin, size, strict envelope, no beare
     expect(down.json()).toEqual({ error: { code: "analysis.unavailable" } });
     expect(provider).toHaveBeenCalledTimes(2);
   } finally {
+    await app.close();
+  }
+});
+
+it("distinguishes an interrupted upload, a disconnect during consent, and a completed POST", async () => {
+  const { app, url, headers, body, grant, release, provider } = await setup();
+  const origin = await app.listen({ host: "127.0.0.1", port: 0 });
+  const endpoint = new URL(url, origin);
+  const allow = Promise.withResolvers<boolean>();
+  try {
+    const read = Promise.withResolvers<undefined>();
+    const closed = Promise.withResolvers<undefined>();
+    app.server.prependOnceListener("request", (incoming, outgoing) => {
+      incoming.once("data", () => read.resolve(undefined));
+      outgoing.once("close", () => closed.resolve(undefined));
+    });
+    const partial = request(endpoint, { method: "POST", headers });
+    // The local client intentionally closes before completing its request.
+    partial.once("error", () => undefined);
+    partial.write("{");
+    await read.promise;
+    partial.destroy();
+    await closed.promise;
+    expect(grant).not.toHaveBeenCalled();
+    expect(provider).not.toHaveBeenCalled();
+
+    const checking = Promise.withResolvers<AbortSignal>();
+    const released = Promise.withResolvers<undefined>();
+    grant.mockImplementationOnce(async (_body, _descriptor, signal) => {
+      checking.resolve(signal);
+      return allow.promise;
+    });
+    release.mockImplementationOnce(async () => released.resolve(undefined));
+    const client = new AbortController();
+    const post = { method: "POST", headers, body: JSON.stringify(body) };
+    const pending = expect(
+      fetch(endpoint, { ...post, signal: client.signal }),
+    ).rejects.toMatchObject({ name: "AbortError" });
+    const signal = await checking.promise;
+    expect(signal.aborted).toBe(false);
+    const canceled = Promise.withResolvers<undefined>();
+    signal.addEventListener("abort", () => canceled.resolve(undefined), {
+      once: true,
+    });
+    client.abort();
+    await pending;
+    await canceled.promise;
+    allow.resolve(true);
+    await released.promise;
+    expect(provider).not.toHaveBeenCalled();
+
+    const response = await fetch(endpoint, post);
+    expect(response.status).toBe(200);
+    expect(await response.json()).toEqual({ intent: "planifier" });
+    expect(provider).toHaveBeenCalledOnce();
+  } finally {
+    allow.resolve(false);
+    app.server.closeAllConnections();
     await app.close();
   }
 });

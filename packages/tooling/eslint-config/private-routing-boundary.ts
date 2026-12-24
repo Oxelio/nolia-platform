@@ -33,42 +33,48 @@ function target(root: string, file: string, spec: string) {
 }
 const inside = (p: string, dir: string) =>
   p.startsWith(dir) || p === dir.slice(0, -1);
+const contract = "@nolia/managed-analysis",
+  contractRoot = "packages/shared/managed-analysis/";
+// ADR-0021 admits only these Web/API consumers of the public managed transport contract.
+const contractConsumers = new Set([
+  feature + "managed-interpreter.ts",
+  "apps/api/src/features/managed-analysis/routes.ts",
+  "apps/api/src/features/managed-analysis/decision.ts",
+  "apps/api/src/adapters/managed-analysis/ollama.ts",
+  "apps/api/src/composition-root/managed-analysis.module.ts",
+]);
+function targetsPackage(
+  spec: string,
+  dest: string,
+  entry: string,
+  location: string,
+) {
+  return (
+    spec === entry || spec.startsWith(entry + "/") || inside(dest, location)
+  );
+}
+function contextImport(from: string, spec: string, dest: string) {
+  if (!spec.startsWith(".") && !spec.startsWith("#")) {
+    return false;
+  }
+  return (
+    dest.startsWith(routing + "src/domain/") ||
+    (!from.startsWith(routing + "src/domain/") &&
+      dest.startsWith(routing + "src/application/"))
+  );
+}
 function permitted(root: string, file: string, from: string, spec: string) {
   const dest = target(root, file, spec);
-  const contract = "@nolia/managed-analysis",
-    contractRoot = "packages/shared/managed-analysis/";
   if (
-    (spec === contract ||
-      spec.startsWith(contract + "/") ||
-      inside(dest, contractRoot)) &&
-    !from.startsWith(contractRoot)
+    !from.startsWith(contractRoot) &&
+    targetsPackage(spec, dest, contract, contractRoot)
   ) {
-    // ADR-0021 permits the public message contract at the two managed transport adapters only.
-    // The local assessment, other Web features and Core remain isolated.
-    return (
-      spec === contract &&
-      (from === feature + "managed-interpreter.ts" ||
-        from === "apps/api/src/features/managed-analysis/routes.ts" ||
-        from === "apps/api/src/features/managed-analysis/decision.ts" ||
-        from === "apps/api/src/adapters/managed-analysis/ollama.ts" ||
-        from === "apps/api/src/composition-root/managed-analysis.module.ts")
-    );
+    return spec === contract && contractConsumers.has(from);
   }
   if (from.startsWith(routing)) {
-    if (!spec.startsWith(".") && !spec.startsWith("#")) {
-      return false;
-    }
-    return (
-      dest.startsWith(routing + "src/domain/") ||
-      (!from.startsWith(routing + "src/domain/") &&
-        dest.startsWith(routing + "src/application/"))
-    );
+    return contextImport(from, spec, dest);
   }
-  if (
-    spec === publicEntry ||
-    spec.startsWith(publicEntry + "/") ||
-    inside(dest, routing)
-  ) {
+  if (targetsPackage(spec, dest, publicEntry, routing)) {
     return from === adapter && spec === publicEntry;
   }
   if (inside(dest, feature) && !from.startsWith(feature)) {

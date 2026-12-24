@@ -230,6 +230,22 @@ function compose(run: Run, bundle: string, settings: Settings): Run {
   const base = composeArguments(repository, bundle, settings);
   return (args, input) => run([...base, ...args], input);
 }
+function disabledOptionalService(
+  service: string | undefined,
+  settings: Settings,
+): boolean {
+  switch (service) {
+    case "ollama":
+      return !settings.managedAnalyzer;
+    case "cloudflared":
+      return settings.mode !== "private";
+    case "mcp":
+    case "mcp-gateway":
+      return !settings.mcp;
+    default:
+      return false;
+  }
+}
 export function assertCurrentConfiguration(
   run: Run,
   directory: string,
@@ -242,11 +258,7 @@ export function assertCurrentConfiguration(
     const service = container.Config.Labels["com.docker.compose.service"];
     if (
       !container.State.Running &&
-      ((service === "ollama" && !installation.settings.managedAnalyzer) ||
-        (service === "cloudflared" &&
-          installation.settings.mode !== "private") ||
-        (["mcp", "mcp-gateway"].includes(service ?? "") &&
-          !installation.settings.mcp))
+      disabledOptionalService(service, installation.settings)
     ) {
       continue;
     }

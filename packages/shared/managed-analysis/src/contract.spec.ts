@@ -92,7 +92,7 @@ suite("exact qualified local descriptor", () => {
 suite("bounded exact messages", () => {
   it("binds bytes, owner, scope, issuer, recipients, installation, generation and expiry", async () => {
     const { d, receipt, at } = fixture(),
-      text = "É\n \t",
+      text = "É🪐\n \t",
       r = receipt(text);
     expect(await allowed(d, r, text, r.subject, at)).toBe(true);
     for (const v of [text.trim(), text.normalize("NFD"), text + "\n"]) {
