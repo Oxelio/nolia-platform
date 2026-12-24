@@ -37,10 +37,17 @@ separate mandate: no downloads on start or request. Turning the option off
 invalidates outstanding attempts, removes the sender/overlay, and leaves
 unrelated services and volumes intact. Deleting model data is a separate action.
 
-Project only non-secret presentation fields (installation name/origin,
-recipient, model and configuration generation) into the initial Web document
-as inert, escaped data. No per-user grant in public HTML, generic environment
-injection, page-entry discovery, readiness probe or extra shell request.
+In the enabled overlay, the installer provisions one receipt issuer for the
+installation. In the initial Web document served by the existing HTTPS
+ingress, publish only inert, escaped public data: installation ID/name and
+canonical origin, recipient, model, configuration generation, and the issuer
+ID and public verification key for that generation. The key comes from
+operator-controlled installation configuration, **not** from an imported
+receipt. Its private signing key stays with offline provisioning, never in the
+Web, API or Ollama container. Bind the descriptor to the page's actual origin;
+rotating the key changes the generation and invalidates earlier receipts. No
+per-user grant, signing secret, generic environment injection, discovery
+request or new endpoint is part of this bootstrap.
 
 ## 2. Establish whose excerpt it is, then ask once
 
@@ -50,23 +57,31 @@ they do not hold. A typed or pasted claim, a current session, permission on
 another document, or knowledge of a reference alone is insufficient. This
 increment does not admit a third-party document or an unverified delegate.
 
-Propose a short-lived owner-approved receipt, provided out of band to the
-owner and held in tab memory. It identifies the authenticated subject, actual
-material scope, purpose, both recipients, configuration generation and expiry.
-It must let Web verify that **this exact excerpt** falls in scope before any
-request. The API independently checks the subject and same material scope
-against current, revocable authority before forwarding. A concrete candidate is an offline,
-owner-approved detached signature over the exact UTF-8 excerpt and the
-scope fields, using an established format and verifier. Web and API verify
-that binding; the API additionally resolves the random grant reference in a
-read-only, revocable installation record of trusted owner, scope and validity.
-Keep only the non-content grant record at rest. The detached proof travels to
-Nolia only in the previewed request; never forward or log it. Do not treat it
-as a bearer credential. No new IAM role, permission service or claim that a
-signature alone establishes ownership. A record that merely names an account
-is not sufficient. No preflight containing the text,
-a fingerprint or private answers. If an authoritative material binding is
-unavailable, **do not enable sending**; the private feature remains usable.
+During offline provisioning the installation issuer records a decision from
+the independently identified owner for a specific source and scope. It
+attests that decision with a short-lived detached signature binding the exact
+UTF-8 excerpt, random grant reference, owner's account subject, material scope,
+purpose, both recipients, installation ID/origin, generation and expiry.
+Deliver this owner-approved receipt out of band; the tab holds it only in
+memory. Do not send a draft or its fingerprint anywhere to obtain or refresh
+a receipt. Without an existing applicable proof, use the private questionnaire.
+
+Before enabling confirmation, the tab verifies the signature with a standard
+verifier using **only the public key in its own HTTPS bootstrap**. Require the
+configured issuer, actual installation/origin and generation, the signed-in
+subject from the existing shell, the exact selected bytes and all scope,
+recipient, purpose and time constraints to match. Never accept a key or key URL
+from the receipt or fetch a missing key. Missing trust, an unknown signer or
+any mismatch keeps the excerpt in the tab. A valid signature records the
+issuer's attestation; it is not consent for this send or a bearer credential.
+
+Before forwarding, the API independently verifies the same binding against
+its own installation configuration and the authenticated subject. It resolves
+the grant reference against the current read-only, revocable record of owner,
+scope and validity; neither a client assertion nor a valid offline signature
+alone proves the grant is still active. Keep only the non-content grant record
+at rest. Only the previewed request carries the detached proof to Nolia;
+never forward or log it. No new IAM role, permission service or preflight.
 
 The owner sees the exact two application messages, their named recipients,
 purpose and relevant connection metadata before affirmative confirmation.
@@ -139,13 +154,18 @@ Count sends independently at Web and API; neither a mock return from the
 page nor a single receiver log demonstrates the boundary.
 
 - Open/type/paste/preview, use private questions, refuse, lack authority or
-  change the preview before confirming: **0 / 0**. Changing only the excerpt
-  under a valid grant for another excerpt must also fail.
-- Current owner, matching excerpt and exact confirmation, including a double
-  click: **1 / 1**. Compare both payloads to their actual previews; unchanged
+  change the preview before confirming: **0 / 0**. Keeping the same subject,
+  excerpt and model, try a receipt from an untrusted signer (including one
+  supplying its own key), then one from another installation: **0 / 0** in
+  each case, with no lookup. Changing only the excerpt under a genuine grant
+  for different bytes must also give **0 / 0**.
+- A genuine, current receipt from this installation for the signed-in owner
+  and exact excerpt, followed by fresh confirmation (including a double
+  click): **1 / 1**. Compare both payloads to their actual previews; unchanged
   private markers must not leak via either hop, shell traffic, storage or logs.
-- Grant/session/configuration expires or exact-origin admission fails between
-  sends: **1 / 0**. No forwarding, retry or substitute recipient.
+- Revoke a genuine grant in the API's record after local verification but
+  before forwarding: **1 / 0**. The first hop cannot be undone. An expired
+  session/configuration or failed exact-origin admission also gives **1 / 0**. No forwarding, retry or substitute recipient.
 - Invalid model/label, oversized/decompressed response, timeout, 429 or
   redirect at Ollama: at most **1 / 1**, no further attempt. Edit/undo,
   cancel or sign out during the call: ignore any reply. Exercise limits,
