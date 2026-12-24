@@ -6,6 +6,8 @@ import { testWorkspaces } from "./run-workspace-tests.ts";
 
 export const CI_SOURCES = [
   "scripts/check-markdown-links.ts",
+  "scripts/ci-artifact-reader.ts",
+  "scripts/ci-artifact-readback.ts",
   "scripts/ci-run-stamp.ts",
   "scripts/ci-consumption.ts",
   "scripts/ci-lane-coverage.ts",

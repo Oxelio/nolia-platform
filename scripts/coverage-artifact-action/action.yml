@@ -1,0 +1,5 @@
+name: Verify the exact uploaded coverage archive
+description: Read this run's exact uploaded ID with bounded absence retries and compare its content.
+runs:
+  using: node24
+  main: ci-artifact-action.ts

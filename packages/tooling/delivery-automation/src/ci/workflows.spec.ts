@@ -423,6 +423,78 @@ describe("CI trust and failure boundaries", () => {
     expect(root.scripts["typecheck"]).toContain("pnpm typecheck:scripts");
   });
 
+  it("uses the control revision's locked, exact-ID reader after upload and before comparison and stamping", () => {
+    const coverage = shared.jobs["coverage"];
+    const steps = coverage?.steps ?? [];
+    const stage = steps.findIndex((step) =>
+      step.name?.startsWith("Prepare the locked LCOV reader"),
+    );
+    const control = steps.findIndex((step) =>
+      step.run?.includes('git archive "$GITHUB_WORKFLOW_SHA" scripts'),
+    );
+    expect(control).toBeGreaterThanOrEqual(0);
+    expect(stage).toBeGreaterThan(control);
+    const install = steps[stage]?.run ?? "";
+    expect(install).toContain('control="$RUNNER_TEMP/nolia-control/scripts"');
+    expect(install).toContain('mkdir "$action_root"');
+    expect(install).toContain(
+      'cd "$control/coverage-artifact-action" && npm ci --ignore-scripts',
+    );
+    expect(install).toContain(
+      'cp -R "$control/coverage-artifact-action/." "$action_root/"',
+    );
+    expect(install).toContain(
+      '"$control/ci-artifact-reader.ts" "$control/ci-artifact-readback.ts" "$control/ci-run-stamp.ts"',
+    );
+    expect(install).toContain(
+      'cp "$control/ci-artifact-action.ts" "$control/ci-artifact-action-worker.ts" "$action_root/"',
+    );
+    const upload = steps.findIndex((step) => step.id === "lcov");
+    const verify = steps.findIndex(
+      (step) => step.uses === "./.nolia-lcov-readback",
+    );
+    const compare = steps.findIndex((step) =>
+      step.run?.includes("cmp coverage/lcov.info"),
+    );
+    expect(upload).toBeGreaterThan(stage);
+    expect(verify).toBeGreaterThan(upload);
+    expect(steps[verify]?.env).toEqual({
+      LCOV_ID: "${{ steps.lcov.outputs.artifact-id }}",
+      LCOV_DIGEST: "${{ steps.lcov.outputs.artifact-digest }}",
+    });
+    expect(steps[verify]?.with).toBeUndefined();
+    expect(compare).toBeGreaterThan(verify);
+    expect(steps.findIndex((step) => step.id === "completed")).toBeGreaterThan(
+      compare,
+    );
+    expect(
+      steps
+        .slice(0, upload)
+        .filter((step) => step.uses?.includes("actions/download-artifact")),
+    ).toHaveLength(2);
+    expect(coverage?.permissions).toBeUndefined();
+    const resource = (file: string) =>
+      readFileSync(
+        new URL(
+          "../../../../../scripts/coverage-artifact-action/" + file,
+          import.meta.url,
+        ),
+        "utf8",
+      );
+    expect(parse(resource("action.yml")).runs).toEqual({
+      using: "node24",
+      main: "ci-artifact-action.ts",
+    });
+    expect(JSON.parse(resource("package.json")).dependencies).toEqual({
+      "@actions/artifact": "6.3.1",
+    });
+    expect(
+      JSON.parse(resource("package-lock.json")).packages[
+        "node_modules/@actions/artifact"
+      ].version,
+    ).toBe("6.3.1");
+  });
+
   it("runs metadata routing without expensive validation and isolates cancellation groups", () => {
     expect(
       ci.jobs["route"]?.steps?.find((step) => step.id === "route")?.run,
