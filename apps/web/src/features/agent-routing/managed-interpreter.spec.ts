@@ -7,6 +7,7 @@ import {
   cases,
   fixture,
 } from "../../../../../tests/managed-analysis/fixtures.js";
+import { initialFacts, Interaction } from "./interaction";
 import { installedInputs, ManagedInterpreter } from "./managed-interpreter";
 import { routingInputs } from "./routing-inputs";
 afterEach(() => {
@@ -126,3 +127,82 @@ it("never consumes expired consent or canceled work; drops malformed, non-JSON a
   }
   expect(fetch).toHaveBeenCalledTimes(4);
 });
+
+it.each([
+  { grantMs: 60_000, confirmMs: 29_000, replyMs: 29_999, hint: "plan" },
+  { grantMs: 60_000, confirmMs: 29_000, replyMs: 30_000, hint: "expired" },
+  { grantMs: 60_000, confirmMs: 29_000, replyMs: 31_000, hint: "expired" },
+  { grantMs: 10_000, confirmMs: 9_000, replyMs: 10_001, hint: "expired" },
+])(
+  "keeps the original deadline for a $grantMs ms grant confirmed at $confirmMs ms with reply at $replyMs ms",
+  async ({ grantMs, confirmMs, replyMs, hint }) => {
+    const f = fixture();
+    vi.useFakeTimers({ toFake: ["Date"] });
+    vi.setSystemTime(f.at);
+    const port = new ManagedInterpreter(f.d, "fictional-owner");
+    const interaction = new Interaction();
+    const inputs = { ...routingInputs, interpreter: port };
+    const text = cases[0][0];
+    const proof = f.receipt(text, "fictional-owner", {
+      expiresAt: f.at + grantMs,
+    });
+    const fetch = vi.fn(async () => Response.json({ intent: "planifier" }));
+    vi.stubGlobal("fetch", fetch);
+    expect(await port.prepare(text, JSON.stringify(proof))).toBe(true);
+    const until = f.at + Math.min(grantMs, 30_000);
+    expect(port.preview?.until).toBe(until);
+    vi.setSystemTime(f.at + confirmMs);
+    const reply = interaction.interpret(
+      text,
+      "private original",
+      initialFacts(),
+      inputs,
+    );
+    const scheduledUntil = interaction.recheckAt;
+    expect(port.preview).toBeNull();
+    vi.setSystemTime(f.at + replyMs);
+    expect(await reply).toBe(hint);
+    expect(interaction.current(inputs)).toBe(hint === "plan");
+    expect(scheduledUntil).toBe(until);
+    if (hint === "plan") {
+      // A timely result is usable only for what remains of the original window.
+      vi.setSystemTime(until);
+      expect(interaction.current(inputs)).toBe(false);
+    }
+    expect(interaction.result).toBeNull();
+    interaction.assess("private original", initialFacts(), inputs);
+    expect(interaction.current(inputs)).toBe(true);
+    expect(fetch).toHaveBeenCalledTimes(1);
+  },
+);
+it.each(["expiry", "cancellation", "invalidation"] as const)(
+  "discards a response whose body is still being decoded at %s",
+  async (change) => {
+    const f = fixture();
+    vi.useFakeTimers({ toFake: ["Date"] });
+    vi.setSystemTime(f.at);
+    const port = new ManagedInterpreter(f.d, "fictional-owner");
+    const controller = new AbortController();
+    const text = cases[0][0];
+    const response = Response.json({ intent: "planifier" });
+    vi.spyOn(response, "json").mockImplementation(async () => {
+      if (change === "expiry") {
+        vi.setSystemTime(f.at + 30_000);
+      }
+      if (change === "cancellation") {
+        controller.abort();
+      }
+      if (change === "invalidation") {
+        port.invalidate();
+      }
+      return { intent: "planifier" };
+    });
+    const fetch = vi.fn(async () => response);
+    vi.stubGlobal("fetch", fetch);
+    expect(await port.prepare(text, JSON.stringify(f.receipt(text)))).toBe(
+      true,
+    );
+    expect(await port.interpret(text, controller.signal)).toBeNull();
+    expect(fetch).toHaveBeenCalledTimes(1);
+  },
+);

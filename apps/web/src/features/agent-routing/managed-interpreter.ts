@@ -65,6 +65,9 @@ export class ManagedInterpreter implements IntentInterpreter {
   get preview() {
     return this.#preview;
   }
+  get previewExpiresAt(): number | null {
+    return this.#preview?.until ?? null;
+  }
   async prepare(text: string, proof: string): Promise<boolean> {
     this.invalidate();
     const ticket = this.#revision;
@@ -116,6 +119,7 @@ export class ManagedInterpreter implements IntentInterpreter {
   async interpret(selectedText: string, signal: AbortSignal): Promise<unknown> {
     // Consumption before the first await: two clicks can never produce two POSTs.
     const preview = this.#preview;
+    const revision = this.#revision;
     this.#preview = null;
     if (
       preview?.text !== selectedText ||
@@ -145,6 +149,13 @@ export class ManagedInterpreter implements IntentInterpreter {
       return null;
     }
     const data: unknown = await result.json();
+    if (
+      Date.now() >= preview.until ||
+      signal.aborted ||
+      revision !== this.#revision
+    ) {
+      return null;
+    }
     return fields(data, ["intent"]) &&
       typeof data["intent"] === "string" &&
       Object.hasOwn(choice.criteria, data["intent"])

@@ -19,7 +19,13 @@ import {
   LIMITS,
   type Receipt,
 } from "../packages/shared/managed-analysis/dist/index.js";
-function input(path: string, max: number): string {
+// A leading U+FEFF is part of the selected excerpt, not a file signature to consume.
+const exactExcerpt = new TextDecoder("utf-8", { fatal: true, ignoreBOM: true });
+function input(
+  path: string,
+  max: number,
+  decoder = new TextDecoder("utf-8", { fatal: true }),
+): string {
   const fd = openSync(path, constants.O_RDONLY | constants.O_NOFOLLOW);
   try {
     const stat = fstatSync(fd);
@@ -31,9 +37,7 @@ function input(path: string, max: number): string {
     if (count !== stat.size) {
       throw new Error("OFFLINE_INPUT_CHANGED");
     }
-    return new TextDecoder("utf-8", { fatal: true }).decode(
-      buffer.subarray(0, count),
-    );
+    return decoder.decode(buffer.subarray(0, count));
   } finally {
     closeSync(fd);
   }
@@ -53,7 +57,7 @@ export function issueOffline(args: readonly string[], now: number): void {
   }
   const d: unknown = JSON.parse(input(descriptorPath, 4096)),
     r: unknown = JSON.parse(input(grantPath, 4096)),
-    text = input(textPath, LIMITS.excerpt);
+    text = input(textPath, LIMITS.excerpt, exactExcerpt);
   if (
     !fields(d, [
       "origin",

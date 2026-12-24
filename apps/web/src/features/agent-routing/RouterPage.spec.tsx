@@ -15,7 +15,7 @@ import { initialFacts } from "./interaction";
 import { ManagedInterpreter } from "./managed-interpreter";
 import RouterPage from "./RouterPage";
 import type { RoutingCatalogue } from "./routing-adapter";
-import type { RoutingInputs } from "./routing-inputs";
+import { type RoutingInputs, routingInputs } from "./routing-inputs";
 
 let root: Root, host: HTMLDivElement;
 beforeEach(async () => {
@@ -612,4 +612,52 @@ it("requires a locally trusted exact receipt and a separate affirmative action o
   expect(get<HTMLTextAreaElement>("#routing-original").value).toBe(
     originalText,
   );
+});
+
+it("expires a managed preview confirmed just before its deadline without waiting for the reply", async () => {
+  vi.useFakeTimers();
+  try {
+    vi.stubGlobal("crypto", webcrypto);
+    const f = fixture();
+    const text = cases[0][0];
+    const managed = new ManagedInterpreter(f.d, "fictional-owner");
+    const checking = vi.spyOn(managed, "prepare");
+    const pending = deferred();
+    const fetch = vi.fn((_url: string, _init: RequestInit) => pending.promise);
+    vi.stubGlobal("fetch", fetch);
+    await mount({ ...routingInputs, interpreter: managed });
+    await edit(originalText);
+    await input(get("#routing-brief"), text);
+    await input(get("#routing-proof"), JSON.stringify(f.receipt(text)));
+    await press(btn("Verify and preview without sending"));
+    await act(async () => {
+      await checking.mock.results.at(-1)?.value;
+    });
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(29_000);
+    });
+    expect(fetch).not.toHaveBeenCalled();
+    await press(btn("Authorize and send these two messages once"));
+    const signal = fetch.mock.calls[0]?.[1].signal;
+    expect(signal?.aborted).toBe(false);
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(1_000);
+    });
+    expect(signal?.aborted).toBe(true);
+    advice("no longer current");
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(1_000);
+      pending.complete(Response.json({ intent: "planifier" }));
+    });
+    advice("no longer current");
+    expect(btn("Show original for manual handoff")).toBeUndefined();
+    expect(get<HTMLTextAreaElement>("#routing-editor").value).toBe(
+      originalText,
+    );
+    await press(btn("Assess this request"));
+    advice("No verified match: no profiles have been admitted");
+    expect(fetch).toHaveBeenCalledTimes(1);
+  } finally {
+    vi.useRealTimers();
+  }
 });

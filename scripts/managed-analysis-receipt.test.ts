@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import { generateKeyPairSync, randomUUID } from "node:crypto";
 import {
+  existsSync,
   mkdtempSync,
   readFileSync,
   rmSync,
@@ -63,6 +64,24 @@ test("offline issuer signs only the exact independently granted bytes, rejects a
     }
     assert.throws(() => issueOffline(paths, now), /EXIST/);
     rmSync(paths[4]);
+
+    const plain = "extrait";
+    const marked = "\uFEFF" + plain;
+    const exactBytes = Buffer.from(marked, "utf8");
+    writeFileSync(paths[2], exactBytes);
+    issueOffline(paths, now);
+    const markedReceipt = JSON.parse(readFileSync(paths[4], "utf8"));
+    assert.equal(await allowed(d, markedReceipt, marked, r.subject, now), true);
+    assert.equal(await allowed(d, markedReceipt, plain, r.subject, now), false);
+    assert.deepEqual(readFileSync(paths[2]), exactBytes);
+    rmSync(paths[4]);
+    writeFileSync(paths[2], Buffer.from([0xc3, 0x28]));
+    assert.throws(() => issueOffline(paths, now), {
+      code: "ERR_ENCODING_INVALID_ENCODED_DATA",
+    });
+    assert.equal(existsSync(paths[4]), false);
+
+    writeFileSync(paths[2], text);
     assert.throws(() => issueOffline(paths, now + 60001));
     writeFileSync(paths[1], JSON.stringify({ ...r, extra: "unexpected" }));
     assert.throws(() => issueOffline(paths, now), /OWNER_RECORD/);
