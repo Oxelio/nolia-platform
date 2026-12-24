@@ -107,10 +107,14 @@ scoped target. Effective architecture is synchronized only upon integration.
 client was originally accepted. That target never became effective.
 
 [ADR-0020](0020-integrate-private-routing-in-nolia-web.md) supersedes it:
-the accepted target is a private route in the existing signed-in Nolia Web
-app. The route is not implemented; the current dependency matrix is unchanged.
-[TD-AI-ROUTING-001](../../technical-designs/TD-AI-ROUTING-001.md) describes the
-proposed implementation and the evidence it requires.
+the private route now ships in the existing signed-in Nolia Web app. Its
+[effective boundary](../overview.md) and [design](../../technical-designs/TD-AI-ROUTING-001.md)
+do not introduce an analyzer sender.
+
+[ADR-0021](0021-consent-for-installation-managed-analysis.md) is a proposed
+addendum, not a replacement for the private path. It records the maintainer's
+accepted recipients and per-send consent rule for optional analysis on the
+Nolia installation. The transport is not implemented.
 
 ## Open decisions
 

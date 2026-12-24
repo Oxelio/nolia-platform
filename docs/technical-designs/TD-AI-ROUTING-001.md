@@ -19,6 +19,11 @@ one authenticated route in the existing app, not a second site. This design
 proposes how to implement and verify that target; it does not establish
 Readiness or claim that the route exists.
 
+**Related increment:** [Work #342](https://github.com/Oxelio/nolia-platform/issues/342)
+has since delivered the private route; this document preserves that design.
+[TD-AI-ROUTING-002](TD-AI-ROUTING-002.md) separately proposes the optional
+installation-side analyzer. It adds no sender or requests to manual routing.
+
 ## Entry and authentication
 
 Start the [ordinary managed installation](../development/getting-started.md#start-the-complete-local-stack)
