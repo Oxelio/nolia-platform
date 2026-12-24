@@ -5,11 +5,11 @@ import { join } from "node:path";
 import { type Redis } from "ioredis";
 import { expect, it, vi } from "vitest";
 
+import { Replay } from "#adapters/managed-analysis/replay";
 import {
   bindManagedDecision,
   readActive,
-} from "#features/managed-analysis/bind";
-import { Replay } from "#features/managed-analysis/replay";
+} from "#composition-root/managed-analysis.module";
 
 import { fixture } from "../../../../tests/managed-analysis/fixtures.js";
 it("admits a fresh sole grant for this exact installation, never an old/replaced symlink or duplicate", async () => {

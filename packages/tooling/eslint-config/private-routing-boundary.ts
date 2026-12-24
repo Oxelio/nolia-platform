@@ -48,7 +48,10 @@ function permitted(root: string, file: string, from: string, spec: string) {
     return (
       spec === contract &&
       (from === feature + "managed-interpreter.ts" ||
-        from.startsWith("apps/api/src/features/managed-analysis/"))
+        from === "apps/api/src/features/managed-analysis/routes.ts" ||
+        from === "apps/api/src/features/managed-analysis/decision.ts" ||
+        from === "apps/api/src/adapters/managed-analysis/ollama.ts" ||
+        from === "apps/api/src/composition-root/managed-analysis.module.ts")
     );
   }
   if (from.startsWith(routing)) {

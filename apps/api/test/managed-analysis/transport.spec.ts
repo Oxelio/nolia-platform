@@ -17,12 +17,12 @@ import { path, providerBody } from "@nolia/managed-analysis";
 import { Redis } from "ioredis";
 import { expect, it, vi } from "vitest";
 
+import { ollamaTransport } from "#adapters/managed-analysis/ollama";
+import { Replay } from "#adapters/managed-analysis/replay";
 import { buildServer } from "#app/server";
 import type { ApplicationModule } from "#composition-root/application.module";
-import { readActive } from "#features/managed-analysis/bind";
+import { readActive } from "#composition-root/managed-analysis.module";
 import { ManagedDecision } from "#features/managed-analysis/decision";
-import { ollamaTransport } from "#features/managed-analysis/ollama";
-import { Replay } from "#features/managed-analysis/replay";
 
 import { launchManagedBrowser } from "../../../../tests/e2e/managed-browser.js";
 import {

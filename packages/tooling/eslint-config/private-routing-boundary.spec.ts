@@ -28,7 +28,7 @@ const cases: [string, string, string, boolean][] = [
   [pkg, "src/domain/probe.ts", 'import "@nolia/managed-analysis";', false],
   [
     "apps/api",
-    "src/features/managed-analysis/ollama.ts",
+    "src/adapters/managed-analysis/ollama.ts",
     'import {providerBody} from "@nolia/managed-analysis";',
     true,
   ],

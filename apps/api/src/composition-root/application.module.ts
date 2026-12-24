@@ -46,8 +46,8 @@ import {
 import { verifyRuntimeDatabase } from "@architecture/postgres-runtime";
 
 import { IamAuditAccessAdapter } from "#adapters/audit/iam-audit-access.adapter";
+import { bindManagedDecision } from "#composition-root/managed-analysis.module";
 import { loadConfig } from "#config/app.config";
-import { bindManagedDecision } from "#features/managed-analysis/bind";
 import type { ManagedDecision } from "#features/managed-analysis/decision";
 
 import { createDatabase } from "./database.module.js";

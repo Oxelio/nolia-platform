@@ -5,7 +5,7 @@ import { gzipSync } from "node:zlib";
 import { LIMITS, providerBody } from "@nolia/managed-analysis";
 import { expect, it } from "vitest";
 
-import { ollamaTransport } from "#features/managed-analysis/ollama";
+import { ollamaTransport } from "#adapters/managed-analysis/ollama";
 
 import { cases, fixture } from "../../../../tests/managed-analysis/fixtures.js";
 it("speaks actual HTTP, projects only a choice, bounds decompression, and never follows/forwards credentials", async () => {

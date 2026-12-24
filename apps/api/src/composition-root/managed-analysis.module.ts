@@ -9,9 +9,9 @@ import {
 } from "@nolia/managed-analysis";
 import type { Redis } from "ioredis";
 
-import { ManagedDecision } from "./decision.js";
-import { askOllama } from "./ollama.js";
-import { Replay } from "./replay.js";
+import { askOllama } from "#adapters/managed-analysis/ollama";
+import { Replay } from "#adapters/managed-analysis/replay";
+import { ManagedDecision } from "#features/managed-analysis/decision";
 const grantPath = "/run/nolia-managed-analysis/records.json";
 export async function readActive(
   b: RequestBody,
