@@ -12,6 +12,32 @@ const web = "apps/web",
   adapter = "src/features/agent-routing/routing-adapter.ts";
 const rootImport = 'import {assessRouting} from "@nolia/agent-routing";';
 const cases: [string, string, string, boolean][] = [
+  [
+    web,
+    "src/features/agent-routing/managed-interpreter.ts",
+    'import {providerBody} from "@nolia/managed-analysis";',
+    true,
+  ],
+  [web, adapter, 'import "@nolia/managed-analysis";', false],
+  [
+    web,
+    "src/features/agent-routing/managed-interpreter.ts",
+    'import "@nolia/managed-analysis/internal";',
+    false,
+  ],
+  [pkg, "src/domain/probe.ts", 'import "@nolia/managed-analysis";', false],
+  [
+    "apps/api",
+    "src/features/managed-analysis/ollama.ts",
+    'import {providerBody} from "@nolia/managed-analysis";',
+    true,
+  ],
+  [
+    "apps/api",
+    "src/features/iam/other.ts",
+    'import "@nolia/managed-analysis";',
+    false,
+  ],
   [web, adapter, rootImport, true],
   [web, adapter, 'import type {Catalogue} from "@nolia/agent-routing";', true],
   [

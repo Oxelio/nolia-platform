@@ -3,6 +3,7 @@
 // src/server.ts
 
 import { isIP } from "node:net";
+import type { Writable } from "node:stream";
 
 import fastifyCors from "@fastify/cors";
 import swagger from "@fastify/swagger";
@@ -19,6 +20,7 @@ import { buildClientAdministrationRoutes } from "./features/iam/routes/client-ad
 import { buildConnectedApplicationsRoutes } from "./features/iam/routes/connected-applications.routes.js";
 import { buildIamRoutes } from "./features/iam/routes/index.js";
 import { buildSecurityRoutes } from "./features/iam/security/security.routes.js";
+import { managedRoutes } from "./features/managed-analysis/routes.js";
 import {
   httpLoggingOptions,
   registerHttpRequestLogging,
@@ -32,6 +34,7 @@ export async function buildServer(
   createModule: () => ReturnType<
     typeof buildApplicationModule
   > = buildApplicationModule,
+  logStream?: Writable,
 ) {
   const webPeer = process.env["TRUSTED_WEB_ADDRESS"];
   const localSwagger = process.env["NOLIA_LOCAL_SWAGGER"] === "true";
@@ -50,7 +53,7 @@ export async function buildServer(
     throw new Error("Swagger requires the local HTTPS ingress");
   }
   const app = Fastify({
-    ...httpLoggingOptions(),
+    ...httpLoggingOptions(logStream),
     trustProxy: webPeer
       ? (address, hop) => hop === 0 && address === webPeer
       : false,
@@ -166,6 +169,28 @@ export async function buildServer(
       ),
       { prefix: `/${apiVersion}/iam` },
     );
+
+    if (container.managedAnalysis && webPeer && origin) {
+      await app.register(
+        managedRoutes(
+          container.managedAnalysis,
+          origin.origin,
+          async (cookie, subject, session) => {
+            const live =
+              await container.iam.authentication.resolveSession.execute({
+                sessionId: cookie,
+              });
+            return (
+              live.success &&
+              live.value.userId === subject &&
+              live.value.sessionId === session
+            );
+          },
+          SESSION_COOKIE_NAME,
+        ),
+        { prefix: "/v1/agent-routing" },
+      );
+    }
 
     if (localSwagger) {
       await app.register(swaggerUI, { routePrefix: "/docs" });

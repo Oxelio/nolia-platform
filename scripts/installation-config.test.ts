@@ -536,3 +536,80 @@ test("desired local analyzer is optional, strictly shaped and confined to the ma
     rmSync(directory, { recursive: true, force: true });
   }
 });
+
+test("managed analysis off → qualified → off projects the same trust only to Compose Web/API", () => {
+  const settings = newSettings("analysis-example", "default"),
+    secrets = newSecrets(),
+    before = projectEnvironment(settings, secrets);
+  const publicKey = generateKeyPairSync("ed25519").publicKey.export({
+    format: "jwk",
+  }).x;
+  assert.ok(publicKey);
+  const base = {
+    imageDigest: "sha256:" + "a".repeat(64),
+    modelDigest: "sha256:" + "b".repeat(64),
+    backend: "cpu" as const,
+    generation: "g1",
+    issuer: "offline-owner",
+    publicKey,
+  };
+  settings.desiredAnalyzer = { kind: "ollama", model: "fictional:fixture" };
+  assert.equal(
+    projectEnvironment(settings, secrets).web["NOLIA_MANAGED_DESCRIPTOR"],
+    undefined,
+  );
+  settings.managedAnalyzer = base;
+  assert.equal(
+    projectEnvironment(settings, secrets).api["NOLIA_MANAGED_DESCRIPTOR"],
+    undefined,
+  );
+  settings.managedAnalyzer = {
+    ...base,
+    qualification: {
+      ...base,
+      installation: settings.project,
+      origin: origin(settings),
+      model: settings.desiredAnalyzer.model,
+      until: 2_000_000_000_000,
+    },
+  };
+  const projected = projectEnvironment(settings, secrets);
+  const web = projected.web["NOLIA_MANAGED_DESCRIPTOR"];
+  assert.ok(web);
+  assert.equal(web, projected.api["NOLIA_MANAGED_DESCRIPTOR"]);
+  assert.deepEqual(
+    Object.keys(JSON.parse(Buffer.from(web, "base64url").toString())).sort(),
+    [
+      "generation",
+      "installation",
+      "issuer",
+      "model",
+      "origin",
+      "publicKey",
+      "qualifiedUntil",
+    ].sort(),
+  );
+  for (const key of [
+    "worker",
+    "oauth",
+    "mcp",
+    "mcp-gateway",
+    "migrate",
+    "postgres",
+  ] as const) {
+    assert.deepEqual(projected[key], before[key]);
+  }
+  assert.equal(
+    projectEnvironment(settings, secrets, true).web["NOLIA_MANAGED_DESCRIPTOR"],
+    undefined,
+  );
+  assert.throws(() =>
+    validateSettings({
+      ...settings,
+      managedAnalyzer: { ...base, endpoint: "https://other.invalid" },
+    }),
+  );
+  delete settings.managedAnalyzer;
+  delete settings.desiredAnalyzer;
+  assert.deepEqual(projectEnvironment(settings, secrets), before);
+});

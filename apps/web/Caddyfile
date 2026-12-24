@@ -38,7 +38,7 @@
 
 https://{$NOLIA_WEB_HOST:localhost}:443 {
 	tls internal
-	root * /srv/web
+	root * {$NOLIA_STATIC_ROOT:/srv/web}
 
 	log ingress {
 		output stdout
@@ -99,6 +99,17 @@ https://{$NOLIA_WEB_HOST:localhost}:443 {
 		request_header -Trailer
 		request_header -Te
 
+		handle /v1/agent-routing/interpret {
+			request_body {
+				max_size 32KiB
+			}
+			reverse_proxy api:3000 {
+				request_buffers 32769
+				transport http {
+					import upstream_transport
+				}
+			}
+		}
 		handle @api {
 			request_body {
 				max_size 1MiB

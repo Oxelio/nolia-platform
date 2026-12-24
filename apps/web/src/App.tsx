@@ -188,7 +188,9 @@ function App() {
     if (location.search || location.hash) {
       return <Navigate to={routerPath} replace />;
     }
-    return <RouterPage key={user.userId + ":" + lifetime} />;
+    return (
+      <RouterPage key={user.userId + ":" + lifetime} subject={user.userId} />
+    );
   }
   function renderHeader() {
     return (

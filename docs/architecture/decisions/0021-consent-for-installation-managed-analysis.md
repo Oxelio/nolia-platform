@@ -1,8 +1,8 @@
 # ADR-0021: Consent for analysis on the Nolia installation
 
-**Status:** Proposed addendum to [ADR-0020](0020-integrate-private-routing-in-nolia-web.md)
+**Status:** Accepted (24 December 2026), addendum to [ADR-0020](0020-integrate-private-routing-in-nolia-web.md)
 
-**Content status:** Proposed
+**Content status:** Accepted
 
 **Document type:** Architecture Decision Record
 
@@ -53,9 +53,6 @@ intent hint does not move eligibility, profile selection or manual handoff
 out of the tab. The [approved functional specification](../../specifications/SF-AI-ROUTING-001.md)
 and ADR-0020 still govern the no-send path. This addendum does not supersede them.
 
-The [focused design](../../technical-designs/TD-AI-ROUTING-002.md) proposes
-the implementation and tests. The maintainer's decision covers the circuit
-and consent rule, **not** all technical details, Readiness, implementation,
-activation, a real-model trial or a merge. The [architecture overview](../overview.md)
+The [focused design](../../technical-designs/TD-AI-ROUTING-002.md) defines the implementation and tests. The maintainer [accepted the circuit and consent rule](https://github.com/Oxelio/nolia-platform/issues/354#issuecomment-8031261227) and separately authorized implementation after Readiness. This does not authorize activation, a real-model trial or a merge. The [architecture overview](../overview.md)
 and [dependency rules](../dependency-rules.md) continue to describe the
 shipped system; synchronize them only after a separately accepted implementation.

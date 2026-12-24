@@ -1,4 +1,4 @@
-/** A port, not a provider. The installed page does not supply an implementation. */
+/** A port, not a provider. The installed page supplies one only for an explicitly qualified local installation. */
 export interface IntentInterpreter {
   /** Replace the descriptor when the desired model/configuration changes. */
   readonly descriptor: string;

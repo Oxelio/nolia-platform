@@ -80,7 +80,7 @@ own `src/` directories.
 | MCP execution contract                       | schema validation                                           | SDK, IAM policy, transport implementations           |
 | Web                                          | UI code and HTTP contract; private routing adapter as below | all other direct business and infrastructure imports |
 
-The only private routing import site is [the named feature adapter](../../apps/web/src/features/agent-routing/routing-adapter.ts). It imports the assessment and types from the root of `@nolia/agent-routing`. The routing application and domain do not import the shell, Core contexts, browser or transport. See [ADR-0020](decisions/0020-integrate-private-routing-in-nolia-web.md).
+The independently optional [installation-managed interpretation](../technical-designs/TD-AI-ROUTING-002.md) shares only the strict transport contract between Web and API. Its HTTP adapter is owned by API; it never imports the private assessment or extends MCP. The only private assessment import site is [the named feature adapter](../../apps/web/src/features/agent-routing/routing-adapter.ts). It imports the assessment and types from the root of `@nolia/agent-routing`. The routing application and domain do not import the shell, Core contexts, browser or transport. See [ADR-0020](decisions/0020-integrate-private-routing-in-nolia-web.md).
 
 IAM security routes follow the same boundary as other IAM transport. API-specific Node cryptography, mail, archive and Audit access adapters live under `apps/api/src/adapters`. The Notifications recipient bridge lives in the Worker and uses public IAM-owned reads. Shared PostgreSQL preparation, process polling and Audit pseudonymization are selected through package exports.
 

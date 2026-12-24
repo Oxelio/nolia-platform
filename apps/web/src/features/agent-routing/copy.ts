@@ -5,6 +5,52 @@ export const routerCopy = {
     "Décrivez votre besoin. Cette page vous conseille dans cet onglet : elle ne transmet rien et ne démarre aucun agent.",
     "Describe your task. Advice stays in this tab: nothing is sent and no agent is started.",
   ],
+  managedIntro: [
+    "Le conseil manuel reste privé. Seul un extrait que vous autorisez explicitement peut être analysé sur cette installation. Aucun agent n’est lancé.",
+    "Manual advice stays private. Only an excerpt you explicitly authorize can be analyzed on this installation. No agent is started.",
+  ],
+  managedTitle: [
+    "Analyse facultative sur cette installation",
+    "Optional analysis on this installation",
+  ],
+  managedHelp: [
+    "Saisissez uniquement votre propre extrait autorisé. La vérification du reçu se fait dans cet onglet, sans envoi. Vous pouvez toujours utiliser les questions privées.",
+    "Enter only your own authorized excerpt. Your receipt is checked in this tab without sending anything. You can always use the private questions.",
+  ],
+  managedProof: [
+    "Reçu signé pour cet extrait exact",
+    "Signed receipt for this exact excerpt",
+  ],
+  managedPreview: [
+    "Vérifier et prévisualiser sans envoyer",
+    "Verify and preview without sending",
+  ],
+  managedPurpose: [
+    "But : classer l’intention. L’envoi est facultatif. Annuler après confirmation ignore la réponse mais ne rappelle pas le texte.",
+    "Purpose: classify intent. Sending is optional. Cancelling after confirmation discards the reply, but cannot recall your text.",
+  ],
+  managedFirst: [
+    "Premier destinataire : API Nolia. Elle reçoit aussi le cookie de session, l’origine et les métadonnées de connexion ordinaires.",
+    "First recipient: Nolia API. It also receives the session cookie, origin and ordinary connection metadata.",
+  ],
+  managedSecond: [
+    "Second destinataire : Ollama privé. Il voit la connexion interne depuis l’API, jamais votre identité, reçu ni cookie.",
+    "Second recipient: private Ollama. It sees an internal connection from the API, never your identity, receipt or cookie.",
+  ],
+  managedConfirm: [
+    "Autoriser et envoyer ces deux messages une fois",
+    "Authorize and send these two messages once",
+  ],
+  managedRefuse: ["Ne rien envoyer", "Do not send"],
+  managedRefused: ["Aucun message envoyé.", "Nothing was sent."],
+  managedDenied: [
+    "Aucun envoi : le reçu ne vérifie pas cet extrait pour votre session. Utilisez les questions privées.",
+    "Nothing sent: the receipt does not verify this excerpt for your session. Use private questions instead.",
+  ],
+  managedExpired: [
+    "Aucun envoi : la prévisualisation a expiré.",
+    "Nothing sent: the preview expired.",
+  ],
   identityUnavailable: [
     "L’identité n’a pas pu être confirmée. L’éditeur reste fermé.",
     "Your identity could not be confirmed. The editor remains closed.",

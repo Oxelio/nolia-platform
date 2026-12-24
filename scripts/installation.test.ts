@@ -781,3 +781,34 @@ test(
     }
   },
 );
+
+test("managed overlay is opt-in and hardware selection is explicit", () => {
+  const s = newSettings("fixture", "default");
+  assert.ok(
+    !composeArguments("/candidate", "/bundle", s).some((x) =>
+      x.includes("managed-analysis"),
+    ),
+  );
+  for (const backend of ["cpu", "amd", "nvidia"] as const) {
+    s.managedAnalyzer = {
+      backend,
+      issuer: "issuer",
+      generation: "g1",
+      publicKey: "k".repeat(43),
+      imageDigest: "sha256:" + "a".repeat(64),
+      modelDigest: "sha256:" + "b".repeat(64),
+    };
+    const a = composeArguments("/candidate", "/bundle", s);
+    assert.ok(a.includes(join("/candidate", "compose.managed-analysis.yml")));
+    assert.equal(
+      a.filter((x) => x.includes("managed-analysis.")).length,
+      backend === "cpu" ? 1 : 2,
+    );
+  }
+  delete s.managedAnalyzer;
+  assert.ok(
+    !composeArguments("/candidate", "/bundle", s).some((x) =>
+      x.includes("managed-analysis"),
+    ),
+  );
+});

@@ -10,9 +10,12 @@ import { useTranslation } from "react-i18next";
 import { AdvicePanel, buttonStyle } from "./AdvicePanel";
 import { initialFacts, Interaction, readCatalogue } from "./interaction";
 import { InterpretationControls } from "./InterpretationControls";
+import { installedInputs, ManagedInterpreter } from "./managed-interpreter";
+import { ManagedControls } from "./ManagedControls";
 import type { TaskFacts } from "./routing-adapter";
 import { type RoutingInputs, routingInputs } from "./routing-inputs";
 import { controlStyle, TaskDetails } from "./TaskDetails";
+import { useQualifiedInputs } from "./use-qualified-inputs";
 
 const emptyView = {
   result: null as Interaction["result"],
@@ -23,10 +26,16 @@ const emptyView = {
 
 /** Instances are mounted only for a confirmed IAM session, keyed by its lifetime. */
 export default function RouterPage({
-  inputs = routingInputs,
+  inputs: provided,
+  subject,
 }: {
   readonly inputs?: RoutingInputs;
+  readonly subject?: string;
 }) {
+  const [installed] = useState(() =>
+    subject ? installedInputs(subject) : routingInputs,
+  );
+  const inputs = useQualifiedInputs(provided ?? installed);
   const { t, i18n } = useTranslation();
   const [interaction] = useState(() => new Interaction());
   const [catalogue, setCatalogue] = useState(() => readCatalogue(inputs));
@@ -69,6 +78,9 @@ export default function RouterPage({
   useLayoutEffect(
     () => () => {
       interaction.invalidate();
+      if (interpreter instanceof ManagedInterpreter) {
+        interpreter.invalidate();
+      }
     },
     [inputs, interpreter, descriptor, interaction],
   );
@@ -92,6 +104,9 @@ export default function RouterPage({
   useEffect(() => {
     function withdraw() {
       setCatalogue(readCatalogue(inputs));
+      if (inputs.interpreter instanceof ManagedInterpreter) {
+        inputs.interpreter.invalidate();
+      }
       interaction.invalidate();
       setNotice("expired");
       redraw();
@@ -135,6 +150,9 @@ export default function RouterPage({
   }, [inputs, interaction, view, redraw]);
   function changed() {
     const shown = Boolean(interaction.result);
+    if (interpreter instanceof ManagedInterpreter) {
+      interpreter.invalidate();
+    }
     interaction.invalidate();
     setNotice(shown ? "withdrawn" : "");
     redraw();
@@ -166,6 +184,9 @@ export default function RouterPage({
     });
   }
   function assess() {
+    if (interpreter instanceof ManagedInterpreter) {
+      interpreter.invalidate();
+    }
     setNotice("");
     if (!draft.trim()) {
       editor.current?.focus();
@@ -202,7 +223,13 @@ export default function RouterPage({
         <h2 id="routing-title" className="mt-2 text-3xl font-semibold">
           {t("router.title")}
         </h2>
-        <p className="mt-2 text-slate-300">{t("router.intro")}</p>
+        <p className="mt-2 text-slate-300">
+          {t(
+            interpreter instanceof ManagedInterpreter
+              ? "router.managedIntro"
+              : "router.intro",
+          )}
+        </p>
       </header>
       <label className="block font-medium" htmlFor="routing-editor">
         {t("router.editor")}
@@ -220,9 +247,10 @@ export default function RouterPage({
           setDraft(e.target.value);
         }}
       />
-      {interpreter && (
-        <InterpretationControls
+      {interpreter instanceof ManagedInterpreter ? (
+        <ManagedControls
           key={descriptor}
+          port={interpreter}
           available={Boolean(draft.trim()) && !view.attempted}
           pending={view.pending}
           changed={changed}
@@ -232,6 +260,20 @@ export default function RouterPage({
             setNotice("interpretationCancelled");
           }}
         />
+      ) : (
+        interpreter && (
+          <InterpretationControls
+            key={descriptor}
+            available={Boolean(draft.trim()) && !view.attempted}
+            pending={view.pending}
+            changed={changed}
+            request={interpret}
+            cancel={() => {
+              changed();
+              setNotice("interpretationCancelled");
+            }}
+          />
+        )
       )}
       <details ref={details} className="rounded-xl border border-slate-700 p-4">
         <summary className="cursor-pointer font-medium">

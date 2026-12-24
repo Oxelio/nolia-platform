@@ -37,7 +37,8 @@
     "react-i18next": "^17.0.11",
     "react-router-dom": "^6.30.4",
     "tailwind-merge": "^3.6.0",
-    "zod": "^4.4.3"
+    "zod": "^4.4.3",
+    "@nolia/managed-analysis": "workspace:*"
   },
   "devDependencies": {
     "@architecture/eslint-config": "workspace:*",

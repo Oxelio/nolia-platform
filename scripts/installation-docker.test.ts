@@ -16,6 +16,8 @@ import {
   dockerRunner,
   verifyCredentials,
   verifyImages,
+  verifyManagedNetwork,
+  verifyModelStore,
   verifyNetworkAvailability,
   withDatabaseLock,
   withStackLock,
@@ -471,4 +473,111 @@ test("capability and source checks fail closed", () => {
     () => verifyImages(() => "different-source", "a".repeat(40)),
     /INCOHERENT_IMAGE/u,
   );
+});
+
+test("managed bridge requires an internally isolated Engine network and precisely the two expected container identities", () => {
+  const { settings } = installation();
+  const project = settings.project,
+    name = project + "_managed-analysis";
+  const labels = {
+    "com.docker.compose.project": project,
+    "com.docker.compose.network": "managed-analysis",
+  };
+  const base = {
+    Name: name,
+    Driver: "bridge",
+    Internal: true,
+    Labels: labels,
+    Options: { "com.docker.network.bridge.gateway_mode_ipv4": "isolated" },
+    Containers: { one: {}, two: {} },
+  };
+  const current = ["api", "ollama"].map((service, i) => ({
+    Id: i === 0 ? "one" : "two",
+    Config: {
+      Image: "fictional",
+      Env: [],
+      Labels: { "com.docker.compose.service": service },
+    },
+  }));
+  let calls = 0;
+  verifyManagedNetwork(
+    () => {
+      calls++;
+      return "";
+    },
+    settings,
+    current,
+  );
+  assert.equal(calls, 0);
+  settings.managedAnalyzer = {
+    imageDigest: "sha256:" + "a".repeat(64),
+    modelDigest: "sha256:" + "b".repeat(64),
+    backend: "cpu",
+    generation: "g1",
+    issuer: "fixture",
+    publicKey: "k".repeat(43),
+  };
+  const runner =
+    (v: unknown): Run =>
+    (args) => {
+      assert.deepEqual(args, ["network", "inspect", name]);
+      return JSON.stringify([v]);
+    };
+  verifyManagedNetwork(runner(base), settings, current);
+  for (const wrong of [
+    { ...base, Internal: false },
+    { ...base, Options: {} },
+    { ...base, Labels: { ...labels, "com.docker.compose.project": "another" } },
+    { ...base, Containers: { one: {}, foreign: {} } },
+    { ...base, Containers: { ...base.Containers, foreign: {} } },
+  ]) {
+    assert.throws(
+      () => verifyManagedNetwork(runner(wrong), settings, current),
+      /MANAGED_ANALYSIS/,
+    );
+  }
+});
+
+test("a preprovisioned model volume must be local, non-bind and explicitly owned; nothing is created or deleted", () => {
+  const { settings } = installation();
+  const name = settings.project + "_ollama_models";
+  const labels = {
+    "nolia.managed-analysis.project": settings.project,
+    "nolia.managed-analysis.purpose": "model-files",
+  };
+  const v = {
+    Name: name,
+    Scope: "local",
+    Driver: "local",
+    Labels: labels,
+    Options: null,
+  };
+  const read =
+    (doc: unknown): Run =>
+    (args) => {
+      assert.deepEqual(args, ["volume", "inspect", name]);
+      return JSON.stringify([doc]);
+    };
+  verifyModelStore(() => {
+    throw new Error("disabled must not inspect");
+  }, settings);
+  settings.managedAnalyzer = {
+    imageDigest: "sha256:" + "a".repeat(64),
+    modelDigest: "sha256:" + "b".repeat(64),
+    backend: "cpu",
+    generation: "g1",
+    issuer: "fixture",
+    publicKey: "k".repeat(43),
+  };
+  verifyModelStore(read(v), settings);
+  for (const wrong of [
+    { ...v, Labels: {} },
+    { ...v, Options: { o: "bind" } },
+    { ...v, Driver: "foreign" },
+  ]) {
+    assert.throws(
+      () => verifyModelStore(read(wrong), settings),
+      /MANAGED_ANALYSIS_FOREIGN_MODEL_VOLUME/,
+    );
+  }
 });

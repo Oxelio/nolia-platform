@@ -35,6 +35,22 @@ const inside = (p: string, dir: string) =>
   p.startsWith(dir) || p === dir.slice(0, -1);
 function permitted(root: string, file: string, from: string, spec: string) {
   const dest = target(root, file, spec);
+  const contract = "@nolia/managed-analysis",
+    contractRoot = "packages/shared/managed-analysis/";
+  if (
+    (spec === contract ||
+      spec.startsWith(contract + "/") ||
+      inside(dest, contractRoot)) &&
+    !from.startsWith(contractRoot)
+  ) {
+    // ADR-0021 permits the public message contract at the two managed transport adapters only.
+    // The local assessment, other Web features and Core remain isolated.
+    return (
+      spec === contract &&
+      (from === feature + "managed-interpreter.ts" ||
+        from.startsWith("apps/api/src/features/managed-analysis/"))
+    );
+  }
   if (from.startsWith(routing)) {
     if (!spec.startsWith(".") && !spec.startsWith("#")) {
       return false;
