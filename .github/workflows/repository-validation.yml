@@ -499,6 +499,20 @@ jobs:
           VALIDATION_NEEDS: ${{ toJSON(needs) }}
         run: node "$RUNNER_TEMP/nolia-control/scripts/ci-validation.ts" assemble
 
+      - name: Prepare the locked LCOV reader from the workflow control revision
+        shell: bash
+        run: |
+          set -euo pipefail
+          control="$RUNNER_TEMP/nolia-control/scripts"
+          # The local action path must be under GITHUB_WORKSPACE; never use an entry
+          # from the candidate itself, including on a release of an older source.
+          action_root="$GITHUB_WORKSPACE/.nolia-lcov-readback"
+          mkdir "$action_root"
+          (cd "$control/coverage-artifact-action" && npm ci --ignore-scripts --no-audit --no-fund)
+          cp -R "$control/coverage-artifact-action/." "$action_root/"
+          cp "$control/ci-artifact-action.ts" "$control/ci-artifact-action-worker.ts" "$action_root/"
+          cp "$control/ci-artifact-reader.ts" "$control/ci-artifact-readback.ts" "$control/ci-run-stamp.ts" "$action_root/"
+
       - name: Export coverage from this run
         id: lcov
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
@@ -514,12 +528,10 @@ jobs:
         run: '[[ "$LCOV_ID" =~ ^[1-9][0-9]*$ ]]'
 
       - name: Verify artifact download even when Sonar is skipped
-        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8
-        with:
-          artifact-ids: ${{ steps.lcov.outputs.artifact-id }}
-          merge-multiple: true
-          digest-mismatch: error
-          path: ${{ runner.temp }}/coverage-roundtrip
+        uses: ./.nolia-lcov-readback
+        env:
+          LCOV_ID: ${{ steps.lcov.outputs.artifact-id }}
+          LCOV_DIGEST: ${{ steps.lcov.outputs.artifact-digest }}
 
       - name: Verify coverage artifact contents
         run: cmp coverage/lcov.info "${RUNNER_TEMP}/coverage-roundtrip/lcov.info"
