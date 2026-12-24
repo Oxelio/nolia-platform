@@ -23,7 +23,8 @@
     "test": "vitest run",
     "test:coverage": "vitest run --coverage",
     "typecheck": "tsc --noEmit",
-    "prepublishOnly": "pnpm build"
+    "prepublishOnly": "pnpm build",
+    "typecheck:test": "tsc --noEmit -p test/managed-analysis/tsconfig.json"
   },
   "keywords": [],
   "author": "",
@@ -76,7 +77,8 @@
     "kysely": "^0.29.4",
     "pg": "^8.22.0",
     "qrcode": "^1.5.4",
-    "zod": "^4.4.3"
+    "zod": "^4.4.3",
+    "@nolia/managed-analysis": "workspace:*"
   },
   "devDependencies": {
     "@architecture/eslint-config": "workspace:*",

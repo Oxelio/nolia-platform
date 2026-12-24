@@ -1,0 +1,4 @@
+# Explicit Linux ROCm device profile; using this overlay is not GPU qualification.
+services:
+  ollama:
+    devices: ["/dev/kfd:/dev/kfd", "/dev/dri:/dev/dri"]

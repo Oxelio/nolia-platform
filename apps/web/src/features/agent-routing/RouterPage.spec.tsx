@@ -1,14 +1,21 @@
 // @vitest-environment jsdom
+import { webcrypto } from "node:crypto";
+
 import { act } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 
 import i18n from "#app/i18n";
 
+import {
+  cases,
+  fixture,
+} from "../../../../../tests/managed-analysis/fixtures.js";
 import { initialFacts } from "./interaction";
+import { ManagedInterpreter } from "./managed-interpreter";
 import RouterPage from "./RouterPage";
 import type { RoutingCatalogue } from "./routing-adapter";
-import type { RoutingInputs } from "./routing-inputs";
+import { type RoutingInputs, routingInputs } from "./routing-inputs";
 
 let root: Root, host: HTMLDivElement;
 beforeEach(async () => {
@@ -548,4 +555,109 @@ it("replacing the interpreter or the configuration withdraws an accepted handoff
   expect(host.querySelector("#routing-original")).toBeNull();
   expect(host.querySelector("article")).toBeNull();
   expect(get<HTMLTextAreaElement>("#routing-editor").value).toBe(originalText);
+});
+
+it("requires a locally trusted exact receipt and a separate affirmative action on the actual page; preserves the original and fixed eligible profile", async () => {
+  vi.stubGlobal("crypto", webcrypto);
+  const f = fixture(),
+    text = cases[0][0];
+  const fetch = vi.fn(async () => Response.json({ intent: "planifier" }));
+  vi.stubGlobal("fetch", fetch);
+  const managed = new ManagedInterpreter(f.d, "fictional-owner");
+  const checking = vi.spyOn(managed, "prepare");
+  await mount({ read: sample, now: () => 150, interpreter: managed });
+  await edit(originalText);
+  await input(get("#routing-brief"), text);
+  const proof = get<HTMLTextAreaElement>("#routing-proof");
+  const preview = () => btn("Verify and preview without sending"),
+    confirm = () => btn("Authorize and send these two messages once");
+  async function prepare(value: unknown) {
+    await input(proof, JSON.stringify(value));
+    await press(preview());
+    await act(async () => {
+      await checking.mock.results.at(-1)?.value;
+    });
+  }
+  await prepare(f.receipt(text + "!"));
+  expect(confirm()).toBeUndefined();
+  expect(fetch).not.toHaveBeenCalled();
+  await prepare(f.receipt(text));
+  expect(confirm()).toBeDefined();
+  expect(host.querySelectorAll("pre")).toHaveLength(2);
+  await press(btn("Do not send"));
+  expect(fetch).not.toHaveBeenCalled();
+  await prepare(f.receipt(text));
+  const destination = Array.from(host.querySelectorAll("label"))
+    .find((l) => l.textContent?.trim() === "fixture")
+    ?.querySelector("input");
+  await press(destination);
+  expect(confirm()).toBeUndefined();
+  await prepare(f.receipt(text));
+  const frozen = host.querySelector("pre")?.textContent;
+  await act(async () => {
+    const button = confirm();
+    button?.click();
+    button?.click();
+  });
+  expect(fetch).toHaveBeenCalledTimes(1);
+  expect(fetch).toHaveBeenCalledWith(
+    "/v1/agent-routing/interpret",
+    expect.objectContaining({ body: frozen }),
+  );
+  advice("project-planner");
+  advice("Fixture shell");
+  advice("Fixture model");
+  advice("measured");
+  await press(btn("Show original for manual handoff"));
+  expect(get<HTMLTextAreaElement>("#routing-original").value).toBe(
+    originalText,
+  );
+});
+
+it("expires a managed preview confirmed just before its deadline without waiting for the reply", async () => {
+  vi.useFakeTimers();
+  try {
+    vi.stubGlobal("crypto", webcrypto);
+    const f = fixture();
+    const text = cases[0][0];
+    const managed = new ManagedInterpreter(f.d, "fictional-owner");
+    const checking = vi.spyOn(managed, "prepare");
+    const pending = deferred();
+    const fetch = vi.fn((_url: string, _init: RequestInit) => pending.promise);
+    vi.stubGlobal("fetch", fetch);
+    await mount({ ...routingInputs, interpreter: managed });
+    await edit(originalText);
+    await input(get("#routing-brief"), text);
+    await input(get("#routing-proof"), JSON.stringify(f.receipt(text)));
+    await press(btn("Verify and preview without sending"));
+    await act(async () => {
+      await checking.mock.results.at(-1)?.value;
+    });
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(29_000);
+    });
+    expect(fetch).not.toHaveBeenCalled();
+    await press(btn("Authorize and send these two messages once"));
+    const signal = fetch.mock.calls[0]?.[1].signal;
+    expect(signal?.aborted).toBe(false);
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(1_000);
+    });
+    expect(signal?.aborted).toBe(true);
+    advice("no longer current");
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(1_000);
+      pending.complete(Response.json({ intent: "planifier" }));
+    });
+    advice("no longer current");
+    expect(btn("Show original for manual handoff")).toBeUndefined();
+    expect(get<HTMLTextAreaElement>("#routing-editor").value).toBe(
+      originalText,
+    );
+    await press(btn("Assess this request"));
+    advice("No verified match: no profiles have been admitted");
+    expect(fetch).toHaveBeenCalledTimes(1);
+  } finally {
+    vi.useRealTimers();
+  }
 });

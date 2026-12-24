@@ -121,8 +121,12 @@ interface Container {
   Name: string;
   State: { Running: boolean; Status: string; Health?: { Status: string } };
   Config: { Env: string[]; Labels: Record<string, string>; Image: string };
-  Mounts: { Type: string; Name?: string; Destination: string }[];
+  Mounts: { Type: string; Name?: string; Destination: string; RW?: boolean }[];
   HostConfig?: {
+    Privileged?: boolean;
+    ReadonlyRootfs?: boolean;
+    NetworkMode?: string;
+    LogConfig?: { Type: string };
     PortBindings?: Record<
       string,
       { HostIp: string; HostPort: string }[] | null
@@ -280,11 +284,13 @@ function assertContainerMount(
     postgres: settings.volumes.postgres,
     redis: settings.volumes.redis,
     web: settings.volumes.caddy,
+    ollama: composeProjectName(settings.project) + "_ollama_models",
   };
   const destinations = {
     postgres: "/var/lib/postgresql",
     redis: "/data",
     web: "/data",
+    ollama: "/models",
   };
   const volume = volumes[service as keyof typeof volumes];
   if (volume) {
@@ -300,11 +306,38 @@ function assertContainerMount(
   }
 }
 
+/** Offline model storage belongs to this installation; never adopt a bind-backed or foreign volume. */
+export function verifyModelStore(run: Run, settings: Settings): void {
+  if (!settings.managedAnalyzer) {
+    return;
+  }
+  const name = composeProjectName(settings.project) + "_ollama_models";
+  const [v] = json<
+    {
+      Name: string;
+      Driver: string;
+      Scope: string;
+      Options?: Record<string, string> | null;
+      Labels?: Record<string, string>;
+    }[]
+  >(run(["volume", "inspect", name]));
+  requireCondition(
+    v?.Name === name &&
+      v.Driver === "local" &&
+      v.Scope === "local" &&
+      !Object.keys(v.Options ?? {}).length &&
+      v.Labels?.["nolia.managed-analysis.project"] ===
+        composeProjectName(settings.project) &&
+      v.Labels?.["nolia.managed-analysis.purpose"] === "model-files",
+    "MANAGED_ANALYSIS_FOREIGN_MODEL_VOLUME",
+  );
+}
 export function assertResources(
   run: Run,
   installation: Installation,
 ): Container[] {
   const { settings, identity } = installation;
+  verifyModelStore(run, settings);
   if (identity.lifecycle === "pending" && !identity.creationStarted) {
     requireCondition(!identity.storageDigest, "INVALID_IDENTITY_RECORD");
     assertFresh(run, settings);
@@ -327,13 +360,15 @@ export function assertResources(
         "mailpit",
         "migrate",
         "cloudflared",
+        "ollama",
       ].includes(service),
       "UNKNOWN_PROJECT_SERVICE",
     );
     assertContainerMount(container, settings, service);
     requireCondition(
       !container.State.Running ||
-        (!(service === "cloudflared" && settings.mode !== "private") &&
+        (!(service === "ollama" && !settings.managedAnalyzer) &&
+          !(service === "cloudflared" && settings.mode !== "private") &&
           !(["mcp", "mcp-gateway"].includes(service) && !settings.mcp)),
       "OLD_OPTIONAL_WORKLOAD_REQUIRES_EXPLICIT_STOP_AND_CUTOVER",
     );
@@ -360,6 +395,108 @@ function publishedPorts(
     default:
       return {};
   }
+}
+/** Inspect the Engine network, not just the intended Compose model: an unrelated peer must not share it. */
+export function verifyManagedNetwork(
+  run: Run,
+  s: Settings,
+  current: readonly Pick<Container, "Id" | "Config">[],
+): void {
+  if (!s.managedAnalyzer) {
+    return;
+  }
+  const name = composeProjectName(s.project) + "_managed-analysis";
+  const [net] = json<
+    {
+      Internal: boolean;
+      Name: string;
+      Driver: string;
+      Labels?: Record<string, string>;
+      Options?: Record<string, string>;
+      Containers?: Record<string, unknown>;
+    }[]
+  >(run(["network", "inspect", name]));
+  requireCondition(
+    net?.Name === name &&
+      net.Internal === true &&
+      net.Driver === "bridge" &&
+      net.Labels?.["com.docker.compose.project"] ===
+        composeProjectName(s.project) &&
+      net.Labels?.["com.docker.compose.network"] === "managed-analysis" &&
+      net.Options?.["com.docker.network.bridge.gateway_mode_ipv4"] ===
+        "isolated",
+    "MANAGED_ANALYSIS_NON_PRIVATE_NETWORK",
+  );
+  const peers = ["api", "ollama"].map((service) =>
+    current.filter(
+      (c) => c.Config.Labels["com.docker.compose.service"] === service,
+    ),
+  );
+  const ids = peers.flatMap((group) => group.map((c) => c.Id));
+  const connected = Object.keys(net.Containers ?? {});
+  requireCondition(
+    peers.every((group) => group.length === 1) &&
+      connected.length === 2 &&
+      ids.every((id) => connected.includes(id)),
+    "MANAGED_ANALYSIS_UNEXPECTED_PEER",
+  );
+}
+function assertManagedContainer(
+  c: Container,
+  s: Settings,
+  name: string,
+  env: Record<string, string>,
+) {
+  const net = composeProjectName(s.project) + "_managed-analysis";
+  if (!s.managedAnalyzer || !c.State.Running) {
+    return;
+  }
+  const networks = Object.keys(c.NetworkSettings?.Networks ?? {});
+  if (name === "api") {
+    requireCondition(
+      networks.includes(net) &&
+        c.Mounts.some(
+          (m) =>
+            m.Type === "bind" &&
+            m.Destination === "/run/nolia-managed-analysis" &&
+            m.RW === false,
+        ),
+      "MANAGED_ANALYSIS_AUTHORITY_MOUNT",
+    );
+    return;
+  }
+  if (name !== "ollama") {
+    requireCondition(
+      !networks.includes(net),
+      "MANAGED_ANALYSIS_UNEXPECTED_PEER",
+    );
+    return;
+  }
+  requireCondition(
+    networks.length === 1 &&
+      networks[0] === net &&
+      c.Config.Image === "ollama/ollama@" + s.managedAnalyzer.imageDigest,
+    "MANAGED_ANALYSIS_IMAGE_OR_NETWORK",
+  );
+  requireCondition(
+    c.HostConfig?.Privileged === false &&
+      c.HostConfig.ReadonlyRootfs === true &&
+      c.HostConfig.LogConfig?.Type === "none" &&
+      c.HostConfig.NetworkMode !== "host" &&
+      env["OLLAMA_NO_CLOUD"] === "1" &&
+      !Object.entries(env).some(
+        ([k, v]) => !!v && /^(?:https?|all)_proxy$/i.test(k),
+      ),
+    "MANAGED_ANALYSIS_UNSAFE_RUNTIME",
+  );
+  requireCondition(
+    c.Mounts.every(
+      (m) =>
+        m.Type === "tmpfs" ||
+        (m.Type === "volume" && m.Destination === "/models" && m.RW === false),
+    ),
+    "MANAGED_ANALYSIS_MODEL_STORAGE",
+  );
 }
 export function assertEffectiveConfiguration(
   current: Container[],
@@ -406,6 +543,7 @@ export function assertEffectiveConfiguration(
         return [value.slice(0, at), value.slice(at + 1)];
       }),
     );
+    assertManagedContainer(container, installation.settings, service, actual);
     for (const [name, value] of Object.entries(
       expected[service as keyof typeof expected] ?? {},
     )) {
@@ -428,6 +566,7 @@ export function assertEffectiveConfiguration(
     for (const name of [
       "MCP_CONFIG",
       "MCP_PROTOCOL_CONFIG",
+      "NOLIA_MANAGED_DESCRIPTOR",
       "DELEGATED_OAUTH_ISSUER",
       "DELEGATED_OAUTH_CONFIG",
       "DELEGATED_OAUTH_ACCESS_TOKEN_KEYS",
@@ -715,6 +854,14 @@ export function composeTopology(
     NOLIA_MCP_EXCHANGE_SUBNET: settings.network.exchangeSubnet,
     NOLIA_MCP_GATEWAY_PRIVATE_IP: settings.network.gatewayPrivateAddress,
     NOLIA_MCP_PROTOCOL_PRIVATE_IP: settings.network.protocolAddress,
+    ...(settings.managedAnalyzer
+      ? {
+          NOLIA_ANALYSIS_IMAGE:
+            "ollama/ollama@" + settings.managedAnalyzer.imageDigest,
+          NOLIA_ANALYSIS_VOLUME:
+            composeProjectName(settings.project) + "_ollama_models",
+        }
+      : {}),
     NOLIA_GENERATION_DIR: directory.replaceAll("\\", "/"),
     NOLIA_IMAGE_TAG: source,
     NOLIA_POSTGRES_PORT: String(settings.ports.postgres),
@@ -741,7 +888,7 @@ export function verifyImages(run: Run, source: string): void {
   }
 }
 interface ComposeModel {
-  volumes?: Record<string, { name?: string }>;
+  volumes?: Record<string, { name?: string; external?: boolean }>;
   networks?: Record<
     string,
     { ipam?: { config?: { subnet?: string; ip_range?: string }[] } }
@@ -787,6 +934,7 @@ export function validateModel(
       "COMPOSE_PERSISTENT_VOLUME_IDENTITY_CONFLICT",
     );
   }
+  assertManagedModel(config, installation.settings);
   assertModelPorts(config, installation.settings);
   assertModelNetworks(config, installation.settings);
   assertModelEnvironments(config, installation.settings, expected);
@@ -802,6 +950,59 @@ export function validateModel(
   );
 }
 
+function assertManagedModel(config: ComposeModel, settings: Settings): void {
+  const managed = settings.managedAnalyzer;
+  if (!managed) {
+    return;
+  }
+  const service = config.services["ollama"] as
+    Record<string, unknown> | undefined;
+  const net = config.networks?.["managed-analysis"] as
+    { internal?: boolean } | undefined;
+  const env = config.services["ollama"]?.environment;
+  const volumes = service?.["volumes"] as
+    | { type?: string; source?: string; target?: string; read_only?: boolean }[]
+    | undefined;
+  const bindings = (
+    config.services["api"] as {
+      volumes?: { type?: string; target?: string; read_only?: boolean }[];
+    }
+  ).volumes;
+  requireCondition(
+    net?.internal === true &&
+      service?.["image"] === "ollama/ollama@" + managed.imageDigest &&
+      service["pull_policy"] === "never" &&
+      service["read_only"] === true,
+    "MANAGED_ANALYSIS_IMAGE_OR_NETWORK",
+  );
+  requireCondition(
+    !service["privileged"] &&
+      !service["network_mode"] &&
+      env?.["OLLAMA_NO_CLOUD"] === "1" &&
+      !Object.keys(env).some((n) => /proxy/i.test(n)),
+    "MANAGED_ANALYSIS_UNSAFE_RUNTIME",
+  );
+  requireCondition(
+    volumes?.length === 1 &&
+      volumes[0]?.type === "volume" &&
+      volumes[0]?.source === "managed-models" &&
+      volumes[0]?.target === "/models" &&
+      volumes[0]?.read_only === true &&
+      config.volumes?.["managed-models"]?.external === true &&
+      config.volumes?.["managed-models"]?.name ===
+        composeProjectName(settings.project) + "_ollama_models",
+    "MANAGED_ANALYSIS_MODEL_STORAGE",
+  );
+  requireCondition(
+    bindings?.some(
+      (m) =>
+        m.type === "bind" &&
+        m.target === "/run/nolia-managed-analysis" &&
+        m.read_only === true,
+    ),
+    "MANAGED_ANALYSIS_AUTHORITY_MOUNT",
+  );
+}
 function assertModelPorts(config: ComposeModel, settings: Settings): void {
   for (const [service, value] of Object.entries(config.services)) {
     const expected = publishedPorts(settings, service);
@@ -826,7 +1027,12 @@ function assertModelNetworks(config: ComposeModel, settings: Settings): void {
     postgres: ["default", "mcp-database"],
     redis: ["default"],
     mailpit: ["default"],
-    api: ["default", "web-ingress"],
+    api: [
+      "default",
+      "web-ingress",
+      ...(settings.managedAnalyzer ? ["managed-analysis"] : []),
+    ],
+    ...(settings.managedAnalyzer ? { ollama: ["managed-analysis"] } : {}),
     oauth: ["default", "web-ingress"],
     worker: ["default"],
     migrate: ["default"],

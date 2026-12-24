@@ -46,7 +46,9 @@ import {
 import { verifyRuntimeDatabase } from "@architecture/postgres-runtime";
 
 import { IamAuditAccessAdapter } from "#adapters/audit/iam-audit-access.adapter";
+import { bindManagedDecision } from "#composition-root/managed-analysis.module";
 import { loadConfig } from "#config/app.config";
+import type { ManagedDecision } from "#features/managed-analysis/decision";
 
 import { createDatabase } from "./database.module.js";
 import { buildIamModule } from "./iam.module.js";
@@ -59,6 +61,7 @@ export interface ApplicationModule {
   readonly audit: AuditRetention;
   readonly auditQueries: AuditQueriesApplication;
   readonly notifications: InteractiveNotificationsApplication;
+  readonly managedAnalysis?: ManagedDecision | undefined;
   readonly webOrigin: string;
 
   dispose(): Promise<void>;
@@ -148,6 +151,12 @@ export async function buildApplicationModule(
       audit,
       auditQueries,
       notifications,
+      managedAnalysis: bindManagedDecision(
+        redis,
+        webOrigin,
+        config.security.encryptionKey,
+        process.env["NOLIA_MANAGED_DESCRIPTOR"],
+      ),
       webOrigin,
 
       async dispose() {

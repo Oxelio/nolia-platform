@@ -39,4 +39,11 @@ NOLIA_WEB_ORIGIN=${NOLIA_WEB_ORIGIN:-$origin}
 [ "$NOLIA_WEB_ORIGIN" = "$origin" ] || fail
 export NOLIA_WEB_HOST NOLIA_WEB_ORIGIN
 
+# Only one validated base64url field is projected. Never expose the process environment.
+unset NOLIA_STATIC_ROOT
+if [ -n "${NOLIA_MANAGED_DESCRIPTOR:-}" ]; then
+  NOLIA_STATIC_ROOT=/config/managed-site
+  /usr/local/lib/nolia-project-managed-index "$NOLIA_MANAGED_DESCRIPTOR" /srv/web "$NOLIA_STATIC_ROOT"
+  export NOLIA_STATIC_ROOT
+fi
 exec caddy run --config /etc/caddy/Caddyfile --adapter caddyfile

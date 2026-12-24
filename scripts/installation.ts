@@ -34,6 +34,7 @@ import {
   verifiedDatabase,
   verifyCredentials,
   verifyImages,
+  verifyManagedNetwork,
   verifyNetworkAvailability,
   verifyWorkloads,
   withDatabaseLock,
@@ -79,6 +80,7 @@ const runtimeServices = new Set([
   "mcp-gateway",
   "mcp",
   "cloudflared",
+  "ollama",
 ]);
 function sourceCandidate(): string {
   return execFileSync(installationTool("git"), ["rev-parse", "HEAD"], {
@@ -125,6 +127,20 @@ export function composeArguments(
     join(repository, "docker-compose.yml"),
     ...(settings.mode === "private"
       ? ["-f", join(repository, "compose.private.yml")]
+      : []),
+    ...(settings.managedAnalyzer
+      ? ["-f", join(repository, "compose.managed-analysis.yml")]
+      : []),
+    ...(settings.managedAnalyzer && settings.managedAnalyzer.backend !== "cpu"
+      ? [
+          "-f",
+          join(
+            repository,
+            "compose.managed-analysis." +
+              settings.managedAnalyzer.backend +
+              ".yml",
+          ),
+        ]
       : []),
     ...(settings.mcp ? ["--profile", "mcp"] : []),
   ];
@@ -180,6 +196,16 @@ function launchBundle(
     generationPath,
     "tunnel-token",
   ).replaceAll("\\", "/");
+  if (installation.settings.managedAnalyzer) {
+    const records = join(directory, "managed-analysis");
+    requireCondition(
+      existsSync(records) &&
+        lstatSync(records).isDirectory() &&
+        !lstatSync(records).isSymbolicLink(),
+      "PROVISION_MANAGED_ANALYSIS_AUTHORITY_DIRECTORY",
+    );
+    topology["NOLIA_ANALYSIS_RECORDS_DIR"] = records.replaceAll("\\", "/");
+  }
   const interpolation = topologyFile(topology);
   const identity = JSON.stringify({
     source: generation.source,
@@ -204,6 +230,22 @@ function compose(run: Run, bundle: string, settings: Settings): Run {
   const base = composeArguments(repository, bundle, settings);
   return (args, input) => run([...base, ...args], input);
 }
+function disabledOptionalService(
+  service: string | undefined,
+  settings: Settings,
+): boolean {
+  switch (service) {
+    case "ollama":
+      return !settings.managedAnalyzer;
+    case "cloudflared":
+      return settings.mode !== "private";
+    case "mcp":
+    case "mcp-gateway":
+      return !settings.mcp;
+    default:
+      return false;
+  }
+}
 export function assertCurrentConfiguration(
   run: Run,
   directory: string,
@@ -216,10 +258,7 @@ export function assertCurrentConfiguration(
     const service = container.Config.Labels["com.docker.compose.service"];
     if (
       !container.State.Running &&
-      ((service === "cloudflared" &&
-        installation.settings.mode !== "private") ||
-        (["mcp", "mcp-gateway"].includes(service ?? "") &&
-          !installation.settings.mcp))
+      disabledOptionalService(service, installation.settings)
     ) {
       continue;
     }
@@ -286,6 +325,26 @@ export function prepareAndStart(
   ]);
   verifiedDatabase(run, installation);
   stopAffected(run, current);
+  if (!installation.settings.managedAnalyzer || native) {
+    // All candidates have exact project/service labels and were checked against this or
+    // the immediately previous installation by the caller. Never remove named volumes.
+    const disabled = current.filter(
+      (c) => c.Config.Labels["com.docker.compose.service"] === "ollama",
+    );
+    for (const c of disabled) {
+      requireCondition(
+        /^ollama\/ollama@sha256:[a-f0-9]{64}$/u.test(c.Config.Image) &&
+          c.Mounts.some(
+            (m) =>
+              m.Type === "volume" &&
+              m.Destination === "/models" &&
+              m.RW === false,
+          ),
+        "MANAGED_ANALYSIS_UNEXPECTED_STOPPED_CONTAINER",
+      );
+      run(["rm", c.Id]);
+    }
+  }
   composition([
     "up",
     "-d",
@@ -321,6 +380,7 @@ export function prepareAndStart(
       "worker",
       "web",
       ...(installation.settings.mcp ? ["mcp-gateway", "mcp"] : []),
+      ...(installation.settings.managedAnalyzer ? ["ollama"] : []),
     ]);
   }
   // Private connector activation belongs to the separately authorized cutover, never managed up.
@@ -796,6 +856,9 @@ function resumeInstallation(
   if (installation.settings.mcp) {
     runtimes.push("mcp-gateway", "mcp");
   }
+  if (installation.settings.managedAnalyzer) {
+    runtimes.push("ollama");
+  }
   for (const service of [...dependencies, ...runtimes]) {
     const matches = current.filter(
       (container) =>
@@ -804,7 +867,11 @@ function resumeInstallation(
     requireCondition(
       matches.length === 1 &&
         (!runtimes.includes(service) ||
-          matches[0]?.Config.Image === `architecture-web-${service}:${source}`),
+          matches[0]?.Config.Image ===
+            (service === "ollama"
+              ? "ollama/ollama@" +
+                installation.settings.managedAnalyzer?.imageDigest
+              : `architecture-web-${service}:${source}`)),
       "EXPLICIT_UPDATE_REQUIRED",
     );
   }
@@ -968,6 +1035,11 @@ function runStack(
       console.log(
         "Checking trusted HTTPS, runtime readiness and Worker progress.",
       );
+      if (installation.settings.managedAnalyzer) {
+        const current = containers(run, installation.settings.project);
+        assertEffectiveConfiguration(current, installation);
+        verifyManagedNetwork(run, installation.settings, current);
+      }
       installation.identity.caddy = runtimeReadiness(
         run,
         installation,

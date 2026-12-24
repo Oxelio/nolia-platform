@@ -1,0 +1,10 @@
+# Explicit NVIDIA Container Toolkit device profile, never a fallback for another backend.
+services:
+  ollama:
+    deploy:
+      resources:
+        reservations:
+          devices:
+            - driver: nvidia
+              count: 1
+              capabilities: [gpu]

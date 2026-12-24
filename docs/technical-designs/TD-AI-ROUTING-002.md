@@ -1,8 +1,8 @@
 # TD-AI-ROUTING-002: Optional intent analysis on the Nolia installation
 
-**Artifact status:** Proposed technical design for independent Readiness
+**Artifact status:** Accepted design for the bounded #354 implementation
 
-**Content status:** Proposed
+**Content status:** Accepted
 
 **Document type:** Technical Design
 
@@ -11,8 +11,8 @@
 [Work #354](https://github.com/Oxelio/nolia-platform/issues/354) adds one
 optional operation to the existing signed-in router, not a second application.
 [ADR-0021](../architecture/decisions/0021-consent-for-installation-managed-analysis.md)
-records the accepted circuit and consent rule. The choices below are a
-reviewable implementation proposal, not a deployed service. The [private design](TD-AI-ROUTING-001.md)
+records the accepted circuit and consent rule. The choices below are an
+accepted implementation boundary, not a qualified live service. The [private design](TD-AI-ROUTING-001.md)
 and [approved specification, AC4–AC6](../specifications/SF-AI-ROUTING-001.md#13-acceptance-criteria)
 remain authoritative for manual routing, eligibility and handoff.
 
@@ -181,3 +181,5 @@ CPU CI verifies the transport only. Real Kev/backend performance, AMD or
 NVIDIA compatibility, real profile admission, the optional separate remote
 fixture lane and full V1 acceptance stay with [#234](https://github.com/Oxelio/nolia-platform/issues/234).
 There is no live trial, paid provider or product activation in this design.
+
+Operator setup and offline receipts are described in [managed intent analysis](../operations/managed-intent-analysis.md).

@@ -5,6 +5,11 @@ import {
   randomBytes,
 } from "node:crypto";
 
+import {
+  describe,
+  type ManagedSettings,
+  validSetup,
+} from "../packages/shared/managed-analysis/src/config.ts";
 import type { NetworkSettings } from "./installation-network.ts";
 import { defaultNetwork, validateNetwork } from "./installation-network.ts";
 
@@ -42,6 +47,7 @@ export interface Settings {
   context: string;
   mode: "local" | "private";
   hostname?: string;
+  managedAnalyzer?: ManagedSettings;
   desiredAnalyzer?: { kind: "ollama"; model: string };
   issuer: boolean;
   mcp: boolean;
@@ -205,6 +211,7 @@ export function validateSettings(value: unknown): Settings {
       "mode",
       "hostname",
       "desiredAnalyzer",
+      "managedAnalyzer",
       "issuer",
       "mcp",
       "ports",
@@ -219,6 +226,12 @@ export function validateSettings(value: unknown): Settings {
   );
   requireCondition(s["version"] === 1, "UNSUPPORTED_SETTINGS_VERSION");
   validateDesiredAnalyzer(s);
+  if (Object.hasOwn(s, "managedAnalyzer")) {
+    requireCondition(
+      validSetup(s["managedAnalyzer"]),
+      "INVALID_MANAGED_ANALYZER",
+    );
+  }
   composeProjectName(s["project"]);
   dockerContextName(s["context"]);
   requireCondition(
@@ -552,12 +565,36 @@ function nativeDatabaseEndpoint(settings: Settings) {
 function composeDatabaseEndpoint() {
   return { host: "postgres", port: "5432" };
 }
+function managedProjection(
+  settings: Settings,
+  webOrigin: string,
+  native: boolean,
+): Environment {
+  if (native) {
+    return {};
+  }
+  const d = describe(
+    settings.managedAnalyzer,
+    settings.project,
+    webOrigin,
+    settings.desiredAnalyzer?.model,
+  );
+  return d
+    ? {
+        NOLIA_MANAGED_DESCRIPTOR: Buffer.from(
+          JSON.stringify(d),
+          "utf8",
+        ).toString("base64url"),
+      }
+    : {};
+}
 function projectWebEnvironment(
   settings: Settings,
   webOrigin: string,
   native: boolean,
 ): Environment {
   return {
+    ...managedProjection(settings, webOrigin, native),
     ...(!native && settings.desiredAnalyzer
       ? {
           NOLIA_DESIRED_ANALYZER_KIND: settings.desiredAnalyzer.kind,
@@ -608,6 +645,7 @@ export function projectEnvironment(
     SMTP_FROM_ADDRESS: secrets.smtp.from,
   };
   const api: Environment = {
+    ...managedProjection(settings, webOrigin, native),
     ...db("DATABASE_", "api"),
     ...redis,
     ...smtp,

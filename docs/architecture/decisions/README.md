@@ -111,10 +111,10 @@ the private route now ships in the existing signed-in Nolia Web app. Its
 [effective boundary](../overview.md) and [design](../../technical-designs/TD-AI-ROUTING-001.md)
 do not introduce an analyzer sender.
 
-[ADR-0021](0021-consent-for-installation-managed-analysis.md) is a proposed
+[ADR-0021](0021-consent-for-installation-managed-analysis.md) is an accepted
 addendum, not a replacement for the private path. It records the maintainer's
 accepted recipients and per-send consent rule for optional analysis on the
-Nolia installation. The transport is not implemented.
+Nolia installation. The optional Compose transport is disabled by default.
 
 ## Open decisions
 

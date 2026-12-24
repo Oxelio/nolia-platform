@@ -1,7 +1,9 @@
-/** A port, not a provider. The installed page does not supply an implementation. */
+/** A port, not a provider. The installed page supplies one only for an explicitly qualified local installation. */
 export interface IntentInterpreter {
   /** Replace the descriptor when the desired model/configuration changes. */
   readonly descriptor: string;
+  /** Absolute deadline of the current preview, captured before interpret consumes it. */
+  readonly previewExpiresAt?: number | null;
   interpret(selectedText: string, signal: AbortSignal): Promise<unknown>;
 }
 
@@ -42,7 +44,10 @@ export class IntentAttempt {
   constructor(port: IntentInterpreter, at: number) {
     this.#port = port;
     this.#descriptor = port.descriptor;
-    this.expiresAt = at + 30_000;
+    this.expiresAt = Math.min(
+      at + 30_000,
+      port.previewExpiresAt ?? Number.POSITIVE_INFINITY,
+    );
   }
 
   current(port: IntentInterpreter | undefined, at: number): boolean {

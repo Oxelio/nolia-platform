@@ -300,6 +300,9 @@ importers:
       '@fastify/swagger-ui':
         specifier: ^6.1.0
         version: 6.1.0
+      '@nolia/managed-analysis':
+        specifier: workspace:*
+        version: link:../../packages/shared/managed-analysis
       '@sinclair/typebox':
         specifier: ^0.34.52
         version: 0.34.52
@@ -607,12 +610,15 @@ importers:
 
   apps/web:
     dependencies:
-      '@nolia/agent-routing':
-        specifier: workspace:*
-        version: link:../../packages/contexts/agent-routing
       '@hookform/resolvers':
         specifier: 7.0.6
         version: 7.0.6(@standard-schema/spec@1.1.0)(ajv-formats@3.0.1(ajv@8.20.0))(ajv@8.20.0)(react-hook-form@7.83.0(react@19.2.8))(zod@4.4.3)
+      '@nolia/agent-routing':
+        specifier: workspace:*
+        version: link:../../packages/contexts/agent-routing
+      '@nolia/managed-analysis':
+        specifier: workspace:*
+        version: link:../../packages/shared/managed-analysis
       '@tanstack/react-query':
         specifier: ^5.101.4
         version: 5.101.4(react@19.2.8)
@@ -1467,6 +1473,27 @@ importers:
       uuid:
         specifier: ^14.0.1
         version: 14.0.1
+    devDependencies:
+      '@architecture/eslint-config':
+        specifier: workspace:*
+        version: link:../../tooling/eslint-config
+      '@vitest/coverage-v8':
+        specifier: ^4.1.10
+        version: 4.1.10(@types/node@24.13.3)(vite@8.1.5(@types/node@24.13.3)(esbuild@0.28.1)(jiti@2.6.1)(tsx@4.23.1)(yaml@2.9.1))(vitest@4.1.10)
+      eslint:
+        specifier: ^9.39.5
+        version: 9.39.5(jiti@2.6.1)(supports-color@7.2.0)
+      prettier:
+        specifier: ^3.9.6
+        version: 3.9.6
+      typescript:
+        specifier: ^5.9.3
+        version: 5.9.3
+      vitest:
+        specifier: ^4.1.10
+        version: 4.1.10(@types/node@24.13.3)(@vitest/coverage-v8@4.1.10)(jsdom@31.0.1)(vite@8.1.5(@types/node@24.13.3)(esbuild@0.28.1)(jiti@2.6.1)(tsx@4.23.1)(yaml@2.9.1))
+
+  packages/shared/managed-analysis:
     devDependencies:
       '@architecture/eslint-config':
         specifier: workspace:*
