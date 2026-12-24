@@ -60,6 +60,16 @@ job requires all three lanes and successful assembly/download verification.
 These changes target overlap; no hosted speedup is claimed without comparable
 measurements.
 
+The immediate LCOV readback uses the upload's ID and archive digest, never its
+name as a selector. Its same-run reader can make up to four attempts within
+60 seconds: first immediately, then after 1, 2 and 4 seconds only if the
+expected ID is temporarily absent from the inventory or the exact-ID download
+lookup. A permission failure, conflicting identity, digest mismatch or different
+LCOV bytes ends verification. The pinned artifact client's internal blob-transfer
+retries are separate and fall under the same deadline. A timed-out reader is
+terminated before temporary files are removed. A failed readback produces no
+completion stamp.
+
 The separate Node 24 job still builds, checks application, test and root
 tooling types, and runs unit tests on the minimum supported version. Its
 opt-in integration scenarios remain skipped.
