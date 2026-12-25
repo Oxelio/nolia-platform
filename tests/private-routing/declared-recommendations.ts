@@ -10,7 +10,7 @@ import {
 import { controls } from "./controls.ts";
 import { installObservers } from "./observers.ts";
 
-const markers = ["FICTIVE-359", "journal partagé"];
+const markers = ["FICTIVE-359", "FACT-359"];
 const shellReads = ["/v1/iam/me", "/v1/notifications/unread-count"];
 
 /** Independent sink-positive controls in separate contexts; never contact an executing profile. */
@@ -59,19 +59,28 @@ export async function witnessDeclaredCatalogue(
     expect(loaded?.status()).toBe(200);
     expect(await loaded?.securityDetails()).toBeTruthy();
     await expect(page.locator("#routing-editor")).toBeVisible();
-    await page.evaluate(async () => {
+    const arbitraryNullIsObserved = await page.evaluate(async () => {
+      const channel = new MessageChannel();
+      channel.port2.postMessage(null);
+      channel.port1.close();
+      channel.port2.close();
       await window.__noliaQaFlush();
+      const seen = window.__noliaQaReceipts.some(
+        (r) => r.surface === "port-message" && !r.schedulerTick,
+      );
       window.__noliaQaReceipts.length = 0;
+      return seen;
     });
+    assert.equal(arbitraryNullIsObserved, true);
     await verifyDeclaredRecommendations(page);
     const unexpected = await page.evaluate(async () => {
       await window.__noliaQaFlush();
       return window.__noliaQaReceipts
         .filter(
           (r) =>
-            r.surface !== "fetch" ||
-            r.target !== "shell" ||
-            r.marks.some(Boolean),
+            r.marks.some(Boolean) ||
+            (!r.schedulerTick &&
+              !(r.surface === "fetch" && r.target === "shell")),
         )
         .map((r) => r.surface);
     });
@@ -118,6 +127,7 @@ export async function verifyDeclaredRecommendations(page: Page) {
     await assess.click();
     await expect(page.getByText("Where may the original go?")).toBeVisible();
     await page.locator("#routing-intent").selectOption("explore");
+    await page.locator("#routing-purpose").fill("Private advice FACT-359");
     const local = page.getByLabel("Ollama (local)", { exact: true });
     const cloud = page.getByLabel("ChatGPT Web", { exact: true });
     await local.check();

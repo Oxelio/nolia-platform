@@ -25,13 +25,13 @@ import type { ApplicationModule } from "#composition-root/application.module";
 import { readActive } from "#composition-root/managed-analysis.module";
 import { ManagedDecision } from "#features/managed-analysis/decision";
 
-import { witnessDeclaredCatalogue } from "../../../../tests/private-routing/declared-recommendations.js";
 import { launchManagedBrowser } from "../../../../tests/e2e/managed-browser.js";
 import {
   cases,
   fixture,
   privateOriginal,
 } from "../../../../tests/managed-analysis/fixtures.js";
+import { witnessDeclaredCatalogue } from "../../../../tests/private-routing/declared-recommendations.js";
 const caddy = process.env["NOLIA_TEST_CADDY"],
   redisBin = process.env["NOLIA_TEST_REDIS"],
   chromium = process.env["NOLIA_TEST_CHROMIUM"];
@@ -298,13 +298,12 @@ it.skipIf(!caddy || !redisBin || !chromium)(
           first.push(r.postData() ?? "");
         }
       });
+      await witnessDeclaredCatalogue(browser, origin, "fictional-cookie");
+      expect(received).toHaveLength(0);
+      writeFileSync(siteIndex, managedIndex);
       const loaded = await page.goto(origin + "/ai/router");
       expect(loaded?.status()).toBe(200);
       expect(await loaded?.securityDetails()).toBeTruthy();
-      await witnessDeclaredCatalogue(browser, origin, "fictional-cookie");
-      expect([first.length, received.length]).toEqual([0, 0]);
-      writeFileSync(siteIndex, managedIndex);
-      await page.reload();
       await page.locator("#routing-editor").fill(privateOriginal);
       const brief = page.locator("#routing-brief"),
         proof = page.locator("#routing-proof");
@@ -406,6 +405,8 @@ it.skipIf(!caddy || !redisBin || !chromium)(
       const privateData =
         diagnostics.join("") + otherRequests.join(" ") + persisted;
       for (const marker of [
+        "FICTIVE-359",
+        "FACT-359",
         "ORIGINAL-234",
         "CHOIX-234-A",
         "CHOIX-234-B",
