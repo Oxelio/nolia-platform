@@ -105,7 +105,9 @@ function assessScopedEvidence(
 export function collect(basis: ReturnType<typeof prepare>, at: number) {
   const verified: Verified[] = [],
     checks: MissingFact[] = [],
-    failures = new Set(basis.failures);
+    // Static exclusions explain the absence of any compatible, allowed route.
+    // Once such a route exists, only its own evidence can explain a refusal.
+    failures = new Set<NoMatch>(basis.candidates.length ? [] : basis.failures);
   for (const { profile, evidence } of basis.candidates) {
     const current = evidence.filter(
       (e) => e.observedAt <= at && at < e.expiresAt,

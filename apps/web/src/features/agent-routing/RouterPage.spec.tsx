@@ -415,6 +415,54 @@ it("never substitutes a cloud profile when local Thinking cannot be confirmed an
   expect(host.querySelector("#routing-observations")).toBeNull();
 });
 
+it.each([
+  [
+    1,
+    "No profile meets the hard requirements.",
+    "Aucun profil ne satisfait les exigences impératives.",
+  ],
+  [
+    2,
+    "A compatible profile is known to be unavailable.",
+    "Un profil compatible est indisponible.",
+  ],
+  [
+    3,
+    "The destination, resource or action is not permitted.",
+    "La destination, la ressource ou l’action n’est pas autorisée.",
+  ],
+  [
+    4,
+    "The destination, resource or action is not permitted.",
+    "La destination, la ressource ou l’action n’est pas autorisée.",
+  ],
+  [
+    5,
+    "The destination, resource or action is not permitted.",
+    "La destination, la ressource ou l’action n’est pas autorisée.",
+  ],
+] as const)(
+  "displays the actual denial of local observation %i without admitting cloud",
+  async (facet, en, fr) => {
+    await mount();
+    await edit(marker);
+    await press(destination("Ollama (local)"));
+    await press(btn("Assess this request"));
+    await attest("Ollama");
+    await press(btn("Show original for manual handoff"));
+    await setFact("Ollama", facet, "denied");
+    advice(en);
+    expect(host.querySelector("article")).toBeNull();
+    expect(host.querySelector("#routing-original")).toBeNull();
+    expect(btn("Show original for manual handoff")).toBeUndefined();
+    await act(async () => {
+      await i18n.changeLanguage("fr");
+    });
+    advice(fr);
+    expect(host.querySelector("#routing-original")).toBeNull();
+  },
+);
+
 const originalText =
   "Nous avons choisi l’exposition « Cerf-volant ».\n\n\tPrépare trois étapes pour son pilote.  \nNote réservée à l’atelier : ORIGINAL-234.\n";
 const planBrief = "Planifie le pilote d’une exposition fictive. CHOIX-234-A.";
