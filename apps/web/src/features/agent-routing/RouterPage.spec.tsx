@@ -114,7 +114,7 @@ async function mount(inputs?: RoutingInputs, lifetime = "first") {
     root.render(<RouterPage key={lifetime} inputs={inputs} />),
   );
 }
-it("does not assess on entry or invent a profile; localized editor offers only an honest empty result", async () => {
+it("does not assess or infer a permitted destination on entry; the localized editor asks first", async () => {
   await mount();
   expect(get<HTMLTextAreaElement>("textarea").value).toBe("");
   expect(host.querySelector("#routing-brief")).toBeNull();
@@ -122,7 +122,7 @@ it("does not assess on entry or invent a profile; localized editor offers only a
   expect(host.querySelector("[aria-live]")?.textContent).toBe("");
   await edit("private");
   await press(btn("Assess this request"));
-  advice("No verified match");
+  advice("Where may the original go?");
   expect(host.querySelector("article")).toBeNull();
   expect(host.querySelector("#routing-original")).toBeNull();
   await act(async () => {
@@ -133,7 +133,10 @@ it("does not assess on entry or invent a profile; localized editor offers only a
 it.each(["resource", "action", "purpose"] as const)(
   "does not ask for a cleared %s when there are no admitted profiles",
   async (field) => {
-    await mount();
+    await mount({
+      read: () => ({ revision: "empty", profiles: [], evidence: [] }),
+      now: () => 150,
+    });
     await edit("private request");
     await input(get("#routing-" + field), "   ");
     await press(btn("Assess this request"));
@@ -311,6 +314,107 @@ it("withdraws a current refusal on focus at the exact boundary and observes name
   expect(host.querySelector("#routing-original")).toBeNull();
 });
 
+const marker =
+  "  Nous perdons nos décisions de réunion.\nUn journal partagé pourrait-il nous aider ?  ";
+function destination(name: string) {
+  return Array.from(host.querySelectorAll("label"))
+    .find((l) => l.textContent?.trim() === name)
+    ?.querySelector("input");
+}
+function fields(harness: string) {
+  const box = Array.from(host.querySelectorAll("fieldset")).find(
+    (f) =>
+      f.querySelector("legend")?.textContent === "Observations: " + harness,
+  );
+  if (!box) {
+    throw new Error("Missing observation form: " + harness);
+  }
+  return Array.from(box.querySelectorAll("select"));
+}
+async function setFact(harness: string, index: number, value: string) {
+  const select = fields(harness)[index];
+  if (!select) {
+    throw new Error("Unidentified environment or missing fact");
+  }
+  await input(select, value);
+}
+async function attest(harness: string) {
+  await setFact(harness, 0, "current");
+  for (let i = 1; i <= 5; i++) {
+    await setFact(harness, i, "confirmed");
+  }
+}
+it("walks the shipped private route from conditional declarations to a human tie, then withdraws editor and evidence together", async () => {
+  await mount();
+  await edit(marker);
+  await input(get("#routing-intent"), "explore");
+  await press(destination("ChatGPT Web"));
+  await press(destination("Ollama (local)"));
+  await press(btn("Assess this request"));
+  advice("Confirmation needed");
+  advice("Possible configuration, not a verified recommendation");
+  expect(host.querySelectorAll("article")).toHaveLength(2);
+  expect(
+    Array.from(host.querySelectorAll("article dd"), (e) => e.textContent),
+  ).toEqual([
+    "ChatGPT Web",
+    "GPT-6.2 Sol",
+    "Medium",
+    "Idea Analyst",
+    "Ollama",
+    "Qwen3 Abliterated 8B",
+    "Thinking on",
+    "Idea Analyst",
+  ]);
+  expect(btn("Show original for manual handoff")).toBeUndefined();
+  await attest("ChatGPT Web");
+  advice("Recommended profile");
+  expect(host.querySelectorAll("article")).toHaveLength(1);
+  await attest("Ollama");
+  advice("Equally suitable profiles");
+  expect(btn("Show original for manual handoff")).toBeUndefined();
+  await press(btn("Choose Ollama"));
+  await press(btn("Show original for manual handoff"));
+  expect(get<HTMLTextAreaElement>("#routing-original").value).toBe(marker);
+  await setFact("Ollama", 1, "unknown");
+  expect(host.querySelector("#routing-original")).toBeNull();
+  advice("GPT-6.2 Sol");
+  await edit(marker + "!");
+  await edit(marker);
+  await press(btn("Assess this request"));
+  advice("Confirmation needed");
+  expect(fields("Ollama")[0]?.value).toBe("");
+  expect(host.querySelector("#routing-original")).toBeNull();
+});
+it("never substitutes a cloud profile when local Thinking cannot be confirmed and clears observations on identity change", async () => {
+  await mount();
+  await edit(marker);
+  await press(destination("Ollama (local)"));
+  await press(btn("Assess this request"));
+  expect(host.querySelectorAll("article")).toHaveLength(1);
+  advice("Ollama");
+  expect(host.querySelector("article")?.textContent).not.toContain(
+    "GPT-6.2 Sol",
+  );
+  await attest("Ollama");
+  await press(btn("Show original for manual handoff"));
+  await setFact("Ollama", 1, "denied");
+  expect(host.querySelector("article")).toBeNull();
+  expect(host.querySelector("#routing-original")).toBeNull();
+  expect(btn("Show original for manual handoff")).toBeUndefined();
+  await setFact("Ollama", 1, "unknown");
+  advice("Confirmation needed");
+  await setFact("Ollama", 0, "alternate");
+  expect(
+    fields("Ollama")
+      .slice(1)
+      .every((s) => s.value === "unknown"),
+  ).toBe(true);
+  await mount(undefined, "another-identity");
+  expect(get<HTMLTextAreaElement>("#routing-editor").value).toBe("");
+  expect(host.querySelector("#routing-observations")).toBeNull();
+});
+
 const originalText =
   "Nous avons choisi l’exposition « Cerf-volant ».\n\n\tPrépare trois étapes pour son pilote.  \nNote réservée à l’atelier : ORIGINAL-234.\n";
 const planBrief = "Planifie le pilote d’une exposition fictive. CHOIX-234-A.";
@@ -468,6 +572,9 @@ it("a hint never admits profiles or supplies missing authority", async () => {
   );
   await press(btn("Interpret selected text"));
   expect(host.querySelector("article")).toBeNull();
+  advice(
+    "No verified match. The missing evidence cannot currently be confirmed.",
+  );
   expect(btn("Show original for manual handoff")).toBeUndefined();
   expect(host.textContent).not.toContain("no profiles have been admitted");
 });
@@ -655,7 +762,7 @@ it("expires a managed preview confirmed just before its deadline without waiting
       originalText,
     );
     await press(btn("Assess this request"));
-    advice("No verified match: no profiles have been admitted");
+    advice("Where may the original go?");
     expect(fetch).toHaveBeenCalledTimes(1);
   } finally {
     vi.useRealTimers();

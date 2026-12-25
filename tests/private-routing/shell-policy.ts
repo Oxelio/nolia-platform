@@ -85,17 +85,18 @@ export function installShellMatcher(table: readonly ShellRule[]): Classifier {
       if (rule.body === "signin") {
         return (
           keys(value, "login,password") &&
-          keys(value.login, "kind,value") &&
-          (value.login.kind === "username" || value.login.kind === "email") &&
-          typeof value.login.value === "string" &&
-          typeof value.password === "string"
+          keys(value["login"], "kind,value") &&
+          (value["login"]["kind"] === "username" ||
+            value["login"]["kind"] === "email") &&
+          typeof value["login"]["value"] === "string" &&
+          typeof value["password"] === "string"
         );
       }
       return (
         rule.body === "mfa" &&
         keys(value, "challengeId,code") &&
-        typeof value.code === "string" &&
-        typeof value.challengeId === "string"
+        typeof value["code"] === "string" &&
+        typeof value["challengeId"] === "string"
       );
     } catch {
       return false;

@@ -139,7 +139,7 @@ describe("integrated private router in the ordinary shell", () => {
         (b) => b.textContent === "Assess this request",
       ),
     );
-    expect(host.textContent).toContain("No verified match");
+    expect(host.textContent).toContain("Where may the original go?");
     expect(f.mock.calls.map(([p]) => p)).toEqual([me, unread]);
     for (const [, init] of f.mock.calls) {
       expect(init).toMatchObject({
@@ -153,7 +153,7 @@ describe("integrated private router in the ordinary shell", () => {
       client.setQueryData(["currentUser"], account("two"));
     });
     await vi.waitFor(() => expect(editor()?.value).toBe(""));
-    expect(host.textContent).not.toContain("No verified match");
+    expect(host.textContent).not.toContain("Where may the original go?");
   });
   it.each([
     [503, "authentication.unauthorized"],

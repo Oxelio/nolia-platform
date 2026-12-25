@@ -12,6 +12,7 @@ import { initialFacts, Interaction, readCatalogue } from "./interaction";
 import { InterpretationControls } from "./InterpretationControls";
 import { installedInputs, ManagedInterpreter } from "./managed-interpreter";
 import { ManagedControls } from "./ManagedControls";
+import { ObservationControls } from "./ObservationControls";
 import type { TaskFacts } from "./routing-adapter";
 import { type RoutingInputs, routingInputs } from "./routing-inputs";
 import { controlStyle, TaskDetails } from "./TaskDetails";
@@ -19,6 +20,7 @@ import { useQualifiedInputs } from "./use-qualified-inputs";
 
 const emptyView = {
   result: null as Interaction["result"],
+  panels: [] as Interaction["panels"],
   pending: false,
   attempted: false,
   recheckAt: null as number | null,
@@ -49,6 +51,7 @@ export default function RouterPage({
     () =>
       setView({
         result: interaction.result ? { ...interaction.result } : null,
+        panels: interaction.panels,
         pending: interaction.pending,
         attempted: interaction.attempted,
         recheckAt: interaction.recheckAt,
@@ -306,6 +309,7 @@ export default function RouterPage({
         {r && (
           <AdvicePanel
             advice={r.decision}
+            catalogue={catalogue}
             selected={r.selected}
             choose={(id) => checkAction(() => interaction.choose(id, inputs))}
             reveal={() =>
@@ -319,6 +323,15 @@ export default function RouterPage({
           />
         )}
       </section>
+      {r && (
+        <ObservationControls
+          facts={facts}
+          panels={view.panels}
+          change={(id, value) =>
+            checkAction(() => interaction.observe(id, value, inputs))
+          }
+        />
+      )}
       {r?.visible && (
         <div>
           <label htmlFor="routing-original">{t("router.original")}</label>

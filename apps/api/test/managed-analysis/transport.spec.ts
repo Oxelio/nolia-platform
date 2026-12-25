@@ -1,5 +1,6 @@
 import { type ChildProcess, execFileSync, spawn } from "node:child_process";
 import {
+  copyFileSync,
   mkdirSync,
   mkdtempSync,
   readFileSync,
@@ -24,6 +25,7 @@ import type { ApplicationModule } from "#composition-root/application.module";
 import { readActive } from "#composition-root/managed-analysis.module";
 import { ManagedDecision } from "#features/managed-analysis/decision";
 
+import { witnessDeclaredCatalogue } from "../../../../tests/private-routing/declared-recommendations.js";
 import { launchManagedBrowser } from "../../../../tests/e2e/managed-browser.js";
 import {
   cases,
@@ -240,6 +242,10 @@ it.skipIf(!caddy || !redisBin || !chromium)(
         join(pathRoot, "apps/web/dist"),
         site,
       ]);
+      const siteIndex = join(site, "index.html");
+      const managedIndex = readFileSync(siteIndex);
+      // Qualify the ordinary shipped catalogue before enabling the separate managed interpreter.
+      copyFileSync(join(pathRoot, "apps/web/dist/index.html"), siteIndex);
       const cfg = readFileSync(join(pathRoot, "apps/web/Caddyfile"), "utf8")
         .replace("}:443 {", "}:" + ssl + " {")
         .replaceAll("api:3000", "127.0.0.1:" + api);
@@ -295,6 +301,10 @@ it.skipIf(!caddy || !redisBin || !chromium)(
       const loaded = await page.goto(origin + "/ai/router");
       expect(loaded?.status()).toBe(200);
       expect(await loaded?.securityDetails()).toBeTruthy();
+      await witnessDeclaredCatalogue(browser, origin, "fictional-cookie");
+      expect([first.length, received.length]).toEqual([0, 0]);
+      writeFileSync(siteIndex, managedIndex);
+      await page.reload();
       await page.locator("#routing-editor").fill(privateOriginal);
       const brief = page.locator("#routing-brief"),
         proof = page.locator("#routing-proof");
@@ -366,7 +376,7 @@ it.skipIf(!caddy || !redisBin || !chromium)(
         expect(received.at(-1)?.fields).not.toContain("origin");
         expect(received.at(-1)?.url).toBe("/v1/systemone");
         await page
-          .getByText("No verified match:", { exact: false })
+          .getByText("Where may the original go?", { exact: true })
           .first()
           .waitFor();
         await page.locator("#routing-editor").fill(privateOriginal + "x");
