@@ -242,6 +242,31 @@ describe("private assessment decisions", () => {
     ).toBe("N:unsupported");
   });
   const a = answer("verify", ["text"], ["W"]);
+  it.each([
+    ["harness", "unsupported"],
+    ["availability", "unavailable"],
+    ["resource", "forbidden"],
+    ["authority", "forbidden"],
+    ["disclosure", "forbidden"],
+  ] as const)(
+    "reports the permitted profile’s %s denial, regardless of out-of-scope profiles",
+    (facet, reason) => {
+      const task = answer("explore", ["text"], ["L"]);
+      for (const ps of [[L], [L, W], [W, L]]) {
+        expect(
+          assessRouting({
+            answers: task,
+            catalogue: change(cat(ps), {
+              profileId: "L",
+              facet,
+              state: "denied",
+            }),
+            at: 150,
+          }),
+        ).toEqual({ kind: "no-match", reason, recheckAt: 200 });
+      }
+    },
+  );
   it("requires current scope including authority, resource, disclosure and intended purpose", () => {
     for (const patch of [
       { resource: "wrong" },

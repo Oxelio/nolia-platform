@@ -8,6 +8,9 @@ import {
 export type TaskFacts = Answers &
   Record<"resource" | "action" | "purpose", string>;
 export type RoutingCatalogue = Catalogue;
+export type RoutingProfile = Catalogue["profiles"][number];
+export type Observation = Catalogue["evidence"][number];
+export type ObservationFacet = Observation["facet"];
 export type Advice = AssessRoutingOutput;
 
 // An unanswered field has no scope. Preserve actual answers exactly for evidence matching.

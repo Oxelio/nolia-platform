@@ -1,5 +1,6 @@
 import { type ChildProcess, execFileSync, spawn } from "node:child_process";
 import {
+  copyFileSync,
   mkdirSync,
   mkdtempSync,
   readFileSync,
@@ -30,6 +31,7 @@ import {
   fixture,
   privateOriginal,
 } from "../../../../tests/managed-analysis/fixtures.js";
+import { witnessDeclaredCatalogue } from "../../../../tests/private-routing/declared-recommendations.js";
 const caddy = process.env["NOLIA_TEST_CADDY"],
   redisBin = process.env["NOLIA_TEST_REDIS"],
   chromium = process.env["NOLIA_TEST_CHROMIUM"];
@@ -240,6 +242,10 @@ it.skipIf(!caddy || !redisBin || !chromium)(
         join(pathRoot, "apps/web/dist"),
         site,
       ]);
+      const siteIndex = join(site, "index.html");
+      const managedIndex = readFileSync(siteIndex);
+      // Qualify the ordinary shipped catalogue before enabling the separate managed interpreter.
+      copyFileSync(join(pathRoot, "apps/web/dist/index.html"), siteIndex);
       const cfg = readFileSync(join(pathRoot, "apps/web/Caddyfile"), "utf8")
         .replace("}:443 {", "}:" + ssl + " {")
         .replaceAll("api:3000", "127.0.0.1:" + api);
@@ -292,6 +298,9 @@ it.skipIf(!caddy || !redisBin || !chromium)(
           first.push(r.postData() ?? "");
         }
       });
+      await witnessDeclaredCatalogue(browser, origin, "fictional-cookie");
+      expect(received).toHaveLength(0);
+      writeFileSync(siteIndex, managedIndex);
       const loaded = await page.goto(origin + "/ai/router");
       expect(loaded?.status()).toBe(200);
       expect(await loaded?.securityDetails()).toBeTruthy();
@@ -366,7 +375,7 @@ it.skipIf(!caddy || !redisBin || !chromium)(
         expect(received.at(-1)?.fields).not.toContain("origin");
         expect(received.at(-1)?.url).toBe("/v1/systemone");
         await page
-          .getByText("No verified match:", { exact: false })
+          .getByText("Where may the original go?", { exact: true })
           .first()
           .waitFor();
         await page.locator("#routing-editor").fill(privateOriginal + "x");
@@ -396,6 +405,8 @@ it.skipIf(!caddy || !redisBin || !chromium)(
       const privateData =
         diagnostics.join("") + otherRequests.join(" ") + persisted;
       for (const marker of [
+        "FICTIVE-359",
+        "FACT-359",
         "ORIGINAL-234",
         "CHOIX-234-A",
         "CHOIX-234-B",

@@ -1,4 +1,5 @@
 import { type Hint, IntentAttempt } from "./analysis";
+import { type Change, Observations } from "./observations";
 import {
   type Advice,
   assessTask,
@@ -48,6 +49,11 @@ interface Result {
 /** Per mounted interaction. Generation is unrelated to the draft, including undo to identical text. */
 export class Interaction {
   #revision = 0;
+  #observations = new Observations();
+  #facts: TaskFacts | null = null;
+  get panels() {
+    return this.#observations.panels;
+  }
   #attempt: IntentAttempt | null = null;
   get attempted() {
     return this.#attempt !== null;
@@ -56,18 +62,19 @@ export class Interaction {
     return this.#attempt?.pending ?? false;
   }
   get recheckAt(): number | null {
-    const evidence = this.result?.decision.recheckAt ?? null;
-    if (!this.#attempt) {
-      return evidence;
-    }
-    return evidence === null
-      ? this.#attempt.expiresAt
-      : Math.min(this.#attempt.expiresAt, evidence);
+    const next = Math.min(
+      this.result?.decision.recheckAt ?? Infinity,
+      this.#attempt?.expiresAt ?? Infinity,
+      this.#observations.deadline,
+    );
+    return Number.isFinite(next) ? next : null;
   }
   result: Result | null = null;
   invalidate() {
     this.#attempt?.cancel();
     this.#attempt = null;
+    this.#observations = new Observations();
+    this.#facts = null;
     this.result = null;
     return ++this.#revision;
   }
@@ -89,7 +96,17 @@ export class Interaction {
     };
   }
   assess(original: string, facts: TaskFacts, inputs: RoutingInputs) {
-    this.#assessRevision(this.invalidate(), original, facts, inputs);
+    const sameRequest =
+      this.current(inputs) &&
+      this.result?.original === original &&
+      JSON.stringify(this.#facts) === JSON.stringify(facts);
+    if (!sameRequest) {
+      this.invalidate();
+    } else {
+      this.#attempt?.cancel();
+      this.#attempt = null;
+    }
+    this.#assessRevision(this.#revision, original, facts, inputs);
   }
   #assessRevision(
     ticket: number,
@@ -100,11 +117,41 @@ export class Interaction {
     const catalogue = readCatalogue(inputs);
     let decision: Advice;
     try {
-      decision = assessTask(facts, catalogue, inputs.now());
+      const local = this.#observations.evidence;
+      decision = assessTask(
+        facts,
+        local.length
+          ? { ...catalogue, evidence: [...catalogue.evidence, ...local] }
+          : catalogue,
+        inputs.now(),
+      );
+      this.#observations.offer(decision, catalogue);
     } catch {
       decision = { kind: "unavailable", recheckAt: null };
     }
     this.accept(ticket, decision, catalogue, original);
+    this.#facts = facts;
+  }
+  observe(id: string, change: Change, inputs: RoutingInputs) {
+    if (!this.current(inputs) || !this.result || !this.#facts) {
+      return;
+    }
+    if (
+      this.#observations.apply(
+        id,
+        change,
+        this.#facts,
+        this.#revision,
+        inputs.now(),
+      )
+    ) {
+      this.#assessRevision(
+        this.#revision,
+        this.result.original,
+        this.#facts,
+        inputs,
+      );
+    }
   }
   interpret(
     selectedText: string,
@@ -139,6 +186,7 @@ export class Interaction {
   withdrawObsolete(inputs: RoutingInputs): boolean {
     const result = this.result;
     if (
+      inputs.now() >= this.#observations.deadline ||
       (this.#attempt &&
         !this.#attempt.current(inputs.interpreter, inputs.now())) ||
       (result &&

@@ -175,6 +175,108 @@ export const routerCopy = {
     "Évaluation indisponible : les données ne permettent pas un conseil fiable.",
     "Assessment unavailable: the inputs cannot be assessed reliably.",
   ],
+  ideaAnalyst: ["Analyste d’idées", "Idea Analyst"],
+  profileLimit: {
+    cloud: [
+      "Pour explorer une idée à partir d’un texte, pas pour lire un dépôt ou exécuter des tests. La présence de cette fiche ne garantit pas que votre compte propose ce modèle et ce niveau.",
+      "For exploring ideas from text, not reading a repository or running tests. This declaration does not establish that your account offers this model and reasoning level.",
+    ],
+    local: [
+      "Pour explorer une idée à partir d’un texte. Variante modifiée prévue : {{variant}}. Ni l’installation, ni la prise en charge de Thinking, ni la qualité des réponses ne sont garanties. Thinking reste requis.",
+      "For exploring ideas from text. Intended modified variant: {{variant}}. Installation, Thinking support and answer quality are not guaranteed. Thinking remains required.",
+    ],
+  },
+  conditional: [
+    "Configuration possible, pas une recommandation vérifiée. Aucun transfert n’est proposé.",
+    "Possible configuration, not a verified recommendation. No handoff is available.",
+  ],
+  observationsTitle: [
+    "Vos observations pour cette demande",
+    "Your observations for this request",
+  ],
+  observationsHint: [
+    "Ne confirmez que ce que vous avez constaté directement et dont vous êtes responsable. Un choix de destination n’est pas une autorisation. Chaque réponse s’applique au contexte indiqué pendant cinq minutes au maximum ; laissez « Inconnu » si vous ne pouvez pas l’attester. Rien n'est envoyé ou enregistré.",
+    "Only record what you have observed directly and are responsible for. Choosing a destination is not permission. Each answer applies to the identified context for at most five minutes; leave it unknown if you cannot attest to it. Nothing is sent or saved.",
+  ],
+  observationScope: [
+    "Ressource : {{resource}} · Action : {{action}} · But : {{purpose}}.",
+    "Resource: {{resource}} · Action: {{action}} · Purpose: {{purpose}}.",
+  ],
+  observeProfile: ["Observations : {{name}}", "Observations: {{name}}"],
+  environmentContext: [
+    "Contexte identifié pour cette demande",
+    "Identified environment for this request",
+  ],
+  notIdentified: [
+    "Je n’ai pas identifié le contexte",
+    "I have not identified the environment",
+  ],
+  currentContext: {
+    local: [
+      "Mon installation Ollama actuelle",
+      "My current Ollama installation",
+    ],
+    remote: ["Mon compte ChatGPT Web actuel", "My current ChatGPT Web account"],
+  },
+  otherContext: {
+    local: [
+      "Une autre installation précise que je gère",
+      "Another specific installation I manage",
+    ],
+    remote: [
+      "Un autre compte précis que je gère",
+      "Another specific account I manage",
+    ],
+  },
+  contextHint: [
+    "N’indiquez aucun identifiant. Si le compte, le poste ou sa configuration change, réinitialisez ce choix avant de poursuivre.",
+    "Do not enter an account identifier. If the account, host or its configuration changes, reset this choice before continuing.",
+  ],
+  observedFacts: {
+    harness: [
+      "Cet environnement accepte {{model}} avec le réglage {{effort}}.",
+      "This environment supports {{model}} with {{effort}}.",
+    ],
+    availability: [
+      "Cette configuration est disponible maintenant dans ce contexte.",
+      "This exact configuration is available in this environment now.",
+    ],
+    resource: [
+      "Ce contexte peut accéder à la ressource indiquée.",
+      "This environment can access the named resource.",
+    ],
+    authority: [
+      "L’action indiquée est autorisée pour ce but.",
+      "The stated action is authorized for this purpose.",
+    ],
+    disclosure: [
+      "L’original peut être communiqué à cette destination pour ce but.",
+      "The original may be disclosed to this destination for this purpose.",
+    ],
+  },
+  factAnswer: {
+    unknown: ["Inconnu / non attesté", "Unknown / not attested"],
+    confirmed: ["Oui, je le confirme", "Yes, I confirm"],
+    denied: ["Non, je le constate", "No, I confirm the opposite"],
+  },
+  owners: {
+    "environment-owner": [
+      "la personne responsable du compte ou de l’installation",
+      "the person responsible for the account or installation",
+    ],
+    "resource-owner": [
+      "la personne responsable de la ressource",
+      "the person responsible for the resource",
+    ],
+    "action-owner": [
+      "la personne habilitée à autoriser l’action",
+      "the person authorized to approve the action",
+    ],
+    "disclosure-owner": [
+      "la personne habilitée à en autoriser le partage",
+      "the person authorized to approve disclosure",
+    ],
+  },
   confirm: [
     "À confirmer avant toute recommandation",
     "Confirmation needed before recommending",

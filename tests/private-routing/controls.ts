@@ -187,8 +187,9 @@ async function isolated<T>(
         return gate?.sender(page, frame, v) ?? false;
       },
     );
-    await installObservers(context, markers);
+    // Install the sealed receiver before wrapping the browser-facing WebSocket constructor.
     await context.routeWebSocket("**/*", (route) => route.close());
+    await installObservers(context, markers);
     await context.route("**/*", async (route) => {
       const u = new URL(route.request().url());
       if (
@@ -256,7 +257,10 @@ export async function controls(
           },
           { surface, index },
         );
-        assert.ok(witnessed, "Missing isolated sender control: " + surface);
+        assert.ok(
+          witnessed,
+          "Missing isolated sender control: " + surface + " at marker " + index,
+        );
       });
     }
   }

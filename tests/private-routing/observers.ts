@@ -8,6 +8,7 @@ export interface Receipt {
   marks: boolean[];
   target: string | null;
   contact?: boolean;
+  schedulerTick?: true;
 }
 declare global {
   interface Window {
@@ -161,7 +162,7 @@ export async function installObservers(
       if (surface !== "fetch" && destination === undefined) {
         observe("sink:" + surface);
       }
-      const receipt = {
+      const receipt: Receipt = {
         surface,
         marks: marks.map((m) => body.includes(m)),
         target,
@@ -169,6 +170,37 @@ export async function installObservers(
       };
       rows.push(receipt);
       return receipt;
+    }
+    // React's bundled scheduler posts only null to port 2 of its own same-realm channel.
+    // Identify both creation and send sites; a message on any other port remains observable.
+    const schedulerPorts = new WeakSet<MessagePort>();
+    function fromVendorBundle() {
+      const firstAsset = new Error().stack?.match(
+        /\/assets\/([\w.-]+)\.js:\d+:\d+/u,
+      )?.[1];
+      return Boolean(firstAsset && /^vendor-[\w-]+$/u.test(firstAsset));
+    }
+    window.MessageChannel = new Proxy(MessageChannel, {
+      construct(target, args, newTarget) {
+        const channel = Reflect.construct(
+          target,
+          args,
+          newTarget,
+        ) as MessageChannel;
+        if (fromVendorBundle()) {
+          schedulerPorts.add(channel.port2);
+        }
+        return channel;
+      },
+    });
+    function isSchedulerTick(port: unknown, args: unknown[]) {
+      return (
+        port instanceof MessagePort &&
+        schedulerPorts.has(port) &&
+        args.length === 1 &&
+        args[0] === null &&
+        fromVendorBundle()
+      );
     }
     // Observe at the sending API, prior to permission checks, network blocking or delivery.
     function method(
@@ -190,11 +222,14 @@ export async function installObservers(
         configurable: true,
         writable: true,
         value: function (this: unknown, ...args: unknown[]) {
-          note(
+          const receipt = note(
             surface,
             args,
             destinationIndex === undefined ? undefined : args[destinationIndex],
           );
+          if (surface === "port-message" && isSchedulerTick(this, args)) {
+            receipt.schedulerTick = true;
+          }
           if (suppress && location.pathname === "/__qa_control") {
             return;
           }

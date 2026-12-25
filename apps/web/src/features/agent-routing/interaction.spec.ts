@@ -32,8 +32,8 @@ it("passes exactly the projected facts to the real use case, independently of dr
     ],
   ]);
   expect(i.result?.decision).toMatchObject({
-    kind: "no-match",
-    reason: "empty",
+    kind: "clarify",
+    question: "destination",
   });
 });
 it("never restores a result for a retired ticket or after input failure, revision changes or known expiry", () => {
