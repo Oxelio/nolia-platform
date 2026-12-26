@@ -2,17 +2,20 @@ import {
   useCallback,
   useEffect,
   useLayoutEffect,
+  useMemo,
   useRef,
   useState,
 } from "react";
 import { useTranslation } from "react-i18next";
 
+import type { CatalogueLease } from "../profile-presentation/personal";
 import { AdvicePanel, buttonStyle } from "./AdvicePanel";
 import { initialFacts, Interaction, readCatalogue } from "./interaction";
 import { InterpretationControls } from "./InterpretationControls";
 import { installedInputs, ManagedInterpreter } from "./managed-interpreter";
 import { ManagedControls } from "./ManagedControls";
 import { ObservationControls } from "./ObservationControls";
+import { withPersonalCatalogue } from "./personal-inputs";
 import type { TaskFacts } from "./routing-adapter";
 import { type RoutingInputs, routingInputs } from "./routing-inputs";
 import { controlStyle, TaskDetails } from "./TaskDetails";
@@ -30,14 +33,23 @@ const emptyView = {
 export default function RouterPage({
   inputs: provided,
   subject,
+  lease,
+  manage,
 }: {
+  readonly lease?: CatalogueLease | null;
+  readonly manage?: () => void;
   readonly inputs?: RoutingInputs;
   readonly subject?: string;
 }) {
   const [installed] = useState(() =>
     subject ? installedInputs(subject) : routingInputs,
   );
-  const inputs = useQualifiedInputs(provided ?? installed);
+  const ordinary = useQualifiedInputs(provided ?? installed);
+  const inputs = useMemo(
+    () => (lease ? withPersonalCatalogue(ordinary, lease) : ordinary),
+    [ordinary, lease],
+  );
+  const [leaving, setLeaving] = useState(false);
   const { t, i18n } = useTranslation();
   const [interaction] = useState(() => new Interaction());
   const [catalogue, setCatalogue] = useState(() => readCatalogue(inputs));
@@ -63,7 +75,8 @@ export default function RouterPage({
     result = useRef<HTMLElement>(null),
     details = useRef<HTMLDetailsElement>(null);
   const focus = useRef<string | null>(null);
-  const r = view.result;
+  const currentLease = !lease || lease.valid();
+  const r = currentLease ? view.result : null;
   const interpreter = inputs.interpreter;
   const descriptor = interpreter?.descriptor;
   const [binding, setBinding] = useState({ inputs, interpreter, descriptor });
@@ -234,6 +247,51 @@ export default function RouterPage({
           )}
         </p>
       </header>
+      {lease && (
+        <p>
+          {currentLease
+            ? t("profiles.loaded", {
+                count: lease.profiles.length,
+                time: new Date(lease.start.wall).toLocaleTimeString(
+                  i18n.language,
+                ),
+              })
+            : t("profiles.expired")}
+        </p>
+      )}
+      {manage && (
+        <div>
+          {leaving ? (
+            <div role="group" aria-label={t("profiles.manage")}>
+              <p>{t("profiles.discard")}</p>
+              <button
+                type="button"
+                className={buttonStyle}
+                onClick={() => setLeaving(false)}
+              >
+                {t("profiles.stay")}
+              </button>{" "}
+              <button type="button" className={buttonStyle} onClick={manage}>
+                {t("profiles.leave")}
+              </button>
+            </div>
+          ) : (
+            <button
+              type="button"
+              className={buttonStyle}
+              onClick={() => {
+                if (draft || view.result) {
+                  setLeaving(true);
+                } else {
+                  manage();
+                }
+              }}
+            >
+              {t("profiles.manage")}
+            </button>
+          )}
+        </div>
+      )}
       <label className="block font-medium" htmlFor="routing-editor">
         {t("router.editor")}
       </label>
@@ -295,7 +353,7 @@ export default function RouterPage({
         type="button"
         className={buttonStyle}
         onClick={assess}
-        disabled={!draft.trim()}
+        disabled={!draft.trim() || !currentLease}
       >
         {t("router.assess")}
       </button>

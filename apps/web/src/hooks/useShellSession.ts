@@ -3,7 +3,12 @@ import { useLayoutEffect, useRef, useState } from "react";
 import { flushSync } from "react-dom";
 import { useMatch } from "react-router-dom";
 
-import { routerPath, routerSignIn } from "#app/lib/sign-in-destination";
+import {
+  profilesPath,
+  profilesSignIn,
+  routerPath,
+  routerSignIn,
+} from "#app/lib/sign-in-destination";
 import {
   type CurrentUser,
   getUnreadNotificationCount,
@@ -19,12 +24,16 @@ export function useShellSession(location: {
 }) {
   const client = useQueryClient();
   // The route that can mount the editor is also the route that owns its session lifetime.
-  const onRouter = useMatch(routerPath) !== null;
+  const routerMatch = useMatch(routerPath),
+    profilesMatch = useMatch(profilesPath);
+  const onRouter = routerMatch !== null || profilesMatch !== null;
   const [suspended, setSuspended] = useState(false);
   const [lifetime, setLifetime] = useState(0);
   const identity = useCurrentUser(
     !suspended,
-    location.pathname + location.search === routerSignIn,
+    [routerSignIn, profilesSignIn].includes(
+      location.pathname + location.search,
+    ),
   );
   const user = identity.data;
   const observed = useRef({ generation: 0, id: user?.userId, onRouter });

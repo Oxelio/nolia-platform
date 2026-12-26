@@ -406,3 +406,75 @@ describe("integrated private router in the ordinary shell", () => {
     expect(editor()?.value).toBe("");
   });
 });
+
+it("requires explicit management load, admits one personal declaration in the existing shell, and never fetches management data on private editing or Stay", async () => {
+  const def = {
+    name: "My 5th",
+    activity: "design",
+    destination: "Design desk",
+    location: "remote",
+    harness: "ChatGPT Web",
+    model: "GPT-6.2 Sol",
+    variant: "",
+    reasoning: { kind: "fixed", value: "Medium" },
+    persona: "A designer",
+    capabilities: ["text"],
+  };
+  const base = "/v1/me/agent-profiles";
+  const f = stub((p) => {
+    if (p === me) {
+      return response(account("one"));
+    }
+    if (p === unread) {
+      return response({ count: 0 });
+    }
+    if (p === base) {
+      return response([]);
+    }
+    if (p === base + "/active-catalogue") {
+      return response({
+        owner: "one",
+        count: 1,
+        profiles: [
+          {
+            id: "00000000-0000-4000-8000-000000000023",
+            writeVersion: 2,
+            materialRevision: 2,
+            definition: def,
+          },
+        ],
+      });
+    }
+    throw Error("unexpected request " + p);
+  });
+  const button = (name: string) =>
+    Array.from(host.querySelectorAll("button")).find(
+      (el) => el.textContent === name,
+    );
+  await mount();
+  await waitEditor();
+  await input(editor(), "PRIVATE-TASK-NEVER-SEND");
+  await click(button("Use my profiles"));
+  expect(location.pathname).toBe("/ai/router");
+  await click(button("Stay"));
+  expect(editor()?.value).toBe("PRIVATE-TASK-NEVER-SEND");
+  await click(button("Use my profiles"));
+  await click(button("Discard and leave"));
+  await vi.waitFor(() =>
+    expect(button("Use my catalogue in the router")?.disabled).toBe(false),
+  );
+  expect(location.pathname).toBe("/ai/profiles");
+  expect(f.mock.calls.map(([url]) => url)).not.toContain(
+    base + "/active-catalogue",
+  );
+  await click(button("Use my catalogue in the router"));
+  await waitEditor();
+  expect(editor()?.value).toBe("");
+  expect(host.textContent).toContain("4 common starters + 1 personal");
+  expect(host.textContent).toContain("Design desk");
+  const seen = f.mock.calls.length;
+  await input(editor(), "ANOTHER-PRIVATE-TASK");
+  await click(button("Assess this request"));
+  expect(f.mock.calls.length).toBe(seen);
+  expect(JSON.stringify(f.mock.calls)).not.toContain("PRIVATE-TASK");
+});

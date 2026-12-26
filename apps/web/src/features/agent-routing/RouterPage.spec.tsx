@@ -11,6 +11,7 @@ import {
   cases,
   fixture,
 } from "../../../../../tests/managed-analysis/fixtures.js";
+import { beginLoad, CatalogueLease } from "../profile-presentation/personal";
 import { initialFacts } from "./interaction";
 import { ManagedInterpreter } from "./managed-interpreter";
 import RouterPage from "./RouterPage";
@@ -876,4 +877,50 @@ it("expires a managed preview confirmed just before its deadline without waiting
   } finally {
     vi.useRealTimers();
   }
+});
+
+it("recommends the fifth custom profile for its declared activity, not its name, and permits only manual handoff while this lease and its observations remain valid", async () => {
+  const id = "00000000-0000-4000-8000-000000000022";
+  const definition = {
+    name: "Field writer",
+    activity: "design",
+    destination: "Review desk",
+    location: "remote",
+    harness: "ChatGPT Web",
+    model: "GPT-6.2 Sol",
+    variant: "",
+    reasoning: { kind: "fixed", value: "Medium" },
+    persona: "Custom architect",
+    capabilities: ["text"],
+  };
+  const lease = new CatalogueLease(
+    {
+      owner: "A",
+      count: 1,
+      profiles: [{ id, writeVersion: 3, materialRevision: 2, definition }],
+    },
+    "A",
+    1,
+    beginLoad(),
+  );
+  const fetch = vi.fn();
+  vi.stubGlobal("fetch", fetch);
+  await act(async () => root.render(<RouterPage lease={lease} />));
+  expect(host.textContent).toContain("4 common starters + 1 personal");
+  await edit(marker);
+  await input(get("#routing-intent"), "design");
+  await press(destination("Review desk"));
+  await press(btn("Assess this request"));
+  expect(btn("Show original for manual handoff")).toBeUndefined();
+  const label = "Field writer (personal · ChatGPT Web)";
+  await attest(label);
+  advice("Recommended profile");
+  advice("Custom architect");
+  await press(btn("Show original for manual handoff"));
+  expect(get<HTMLTextAreaElement>("#routing-original").value).toBe(marker);
+  expect(fetch).not.toHaveBeenCalled();
+  await act(async () => lease.invalidate());
+  expect(host.querySelector("#routing-original")).toBeNull();
+  expect(btn("Show original for manual handoff")).toBeUndefined();
+  expect(fetch).not.toHaveBeenCalled();
 });

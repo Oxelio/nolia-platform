@@ -1,19 +1,44 @@
 // @file apps/web/src/App.tsx
 
 import { Bell } from "lucide-react";
-import { lazy, Suspense } from "react";
+import {
+  lazy,
+  Suspense,
+  useEffect,
+  useLayoutEffect,
+  useRef,
+  useState,
+} from "react";
 import { useTranslation } from "react-i18next";
-import { Link, Navigate, Route, Routes, useLocation } from "react-router-dom";
+import {
+  Link,
+  Navigate,
+  Route,
+  Routes,
+  useLocation,
+  useNavigate,
+  useNavigationType,
+} from "react-router-dom";
 
 import { LanguageSwitcher } from "./components/LanguageSwitcher";
+import { profileChanges } from "./features/profile-presentation/changes";
+import {
+  CatalogueHandoff,
+  type CatalogueLease,
+} from "./features/profile-presentation/personal";
 import { useShellSession } from "./hooks/useShellSession";
 import { cn } from "./lib/cn";
 import {
+  profilesPath,
+  profilesSignIn,
   routerPath,
   routerSignIn,
   signInDestination,
 } from "./lib/sign-in-destination";
 
+const ManagementPage = lazy(
+  () => import("./features/agent-profiles/MyProfiles"),
+);
 const RouterPage = lazy(() => import("./features/agent-routing/RouterPage"));
 
 const HomePage = lazy(() =>
@@ -72,6 +97,38 @@ function App() {
   const { identity, user, unread, suspended, lifetime } =
     useShellSession(location);
   const { isLoading, isPending } = identity;
+  const [handoff] = useState(() => new CatalogueHandoff());
+  const go = useNavigate(),
+    navigation = useNavigationType();
+  const subject = user?.userId;
+  const changes = useRef<ReturnType<typeof profileChanges> | null>(null);
+  useEffect(() => {
+    if (!subject) {
+      return;
+    }
+    const bus = profileChanges(subject, (id) => handoff.notify(id));
+    changes.current = bus;
+    return () => {
+      bus.close();
+      changes.current = null;
+    };
+  }, [subject, handoff]);
+  const onRouter =
+    location.pathname.toLowerCase().replace(/\/+$/u, "") === routerPath;
+  useLayoutEffect(() => () => handoff.clear(), [handoff, subject, lifetime]);
+  useLayoutEffect(() => {
+    if (!onRouter) {
+      handoff.clear();
+    }
+  }, [location.key, onRouter, handoff]);
+  function receive(lease: CatalogueLease | null) {
+    if (lease) {
+      handoff.stage(lease);
+    } else {
+      handoff.clear();
+    }
+    go(routerPath);
+  }
   const { t } = useTranslation();
   return (
     <div className="min-h-screen bg-slate-950 text-slate-100">
@@ -113,7 +170,8 @@ function App() {
                 )
               }
             />
-            <Route path={routerPath} element={renderRouter()} />
+            <Route path={routerPath} element={renderRouter(false)} />
+            <Route path={profilesPath} element={renderRouter(true)} />
             <Route path="/oauth/consent/:uid" element={<OAuthConsentPage />} />
             <Route
               path="/signup"
@@ -175,7 +233,7 @@ function App() {
       </main>
     </div>
   );
-  function renderRouter() {
+  function renderRouter(manager: boolean) {
     if (suspended || identity.isPending || identity.fetchStatus === "paused") {
       return <output className="block">{t("common.loading")}</output>;
     }
@@ -183,13 +241,34 @@ function App() {
       return <p role="alert">{t("router.identityUnavailable")}</p>;
     }
     if (!user) {
-      return <Navigate to={routerSignIn} replace />;
+      return <Navigate to={manager ? profilesSignIn : routerSignIn} replace />;
     }
     if (location.search || location.hash) {
-      return <Navigate to={routerPath} replace />;
+      return <Navigate to={manager ? profilesPath : routerPath} replace />;
+    }
+    if (manager) {
+      return (
+        <ManagementPage
+          key={user.userId + ":" + lifetime}
+          owner={user.userId}
+          lifetime={lifetime}
+          open={receive}
+          materialChange={(id) => changes.current?.publish(id)}
+        />
+      );
     }
     return (
-      <RouterPage key={user.userId + ":" + lifetime} subject={user.userId} />
+      <RouterPage
+        key={user.userId + ":" + lifetime + ":" + location.key}
+        subject={user.userId}
+        lease={handoff.forRouter(
+          location.key,
+          user.userId,
+          lifetime,
+          navigation === "PUSH",
+        )}
+        manage={() => go(profilesPath)}
+      />
     );
   }
   function renderHeader() {
@@ -254,6 +333,14 @@ function App() {
                 >
                   {t("router.title")}
                 </Link>
+                {!onRouter && (
+                  <Link
+                    className="rounded-full px-4 py-2 text-sm font-medium hover:bg-slate-800"
+                    to={profilesPath}
+                  >
+                    {t("profiles.title")}
+                  </Link>
+                )}
                 {user.role === "admin" ? (
                   <Link
                     to="/admin"

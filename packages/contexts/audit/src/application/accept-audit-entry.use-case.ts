@@ -26,6 +26,19 @@ export class AcceptAuditEntryUseCase implements AuditAcceptance {
 
   async accept(input: AuditEntryInput): Promise<void> {
     const eventId = input.id ?? randomUUID();
+    try {
+      await this.acceptOrThrow({ ...input, id: eventId });
+    } catch {
+      this.logger.error(
+        { eventId },
+        "Audit durable acceptance failed; event lost",
+      );
+    }
+  }
+
+  /** For commands whose business change and outbox append share one database transaction. */
+  async acceptOrThrow(input: AuditEntryInput): Promise<void> {
+    const eventId = input.id ?? randomUUID();
     const { ipAddress, ...context } = input.context;
     const event: IntegrationEvent = {
       eventId,
@@ -46,14 +59,7 @@ export class AcceptAuditEntryUseCase implements AuditAcceptance {
         retentionDays: input.retentionDays,
       },
     };
-    try {
-      await this.outbox.append([event]);
-    } catch {
-      this.logger.error(
-        { eventId },
-        "Audit durable acceptance failed; event lost",
-      );
-    }
+    await this.outbox.append([event]);
   }
 }
 

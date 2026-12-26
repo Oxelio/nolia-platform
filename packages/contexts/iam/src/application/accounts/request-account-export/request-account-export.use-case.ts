@@ -4,6 +4,7 @@ import type {
   AccountArchiveBuilder,
   AccountAuditData,
   AccountExportStore,
+  AccountProfileData,
 } from "#accounts/account-data/account-data.ports";
 import type { AccountSecurityPolicyReader } from "#accounts/account-policy.reader";
 import type { SecurityTokens } from "#accounts/security-effects";
@@ -25,6 +26,7 @@ export class RequestAccountExportUseCase implements RequestAccountExport {
     private readonly store: AccountExportStore,
     private readonly sessions: SessionRepository,
     private readonly audit: AccountAuditData,
+    private readonly profiles: AccountProfileData,
     private readonly archive: AccountArchiveBuilder,
     private readonly tokens: SecurityTokens,
   ) {}
@@ -61,17 +63,18 @@ export class RequestAccountExportUseCase implements RequestAccountExport {
       return Result.success({ id: request.id, status: request.status });
     }
     try {
-      const [data, sessions, auditEvents] = await Promise.all([
+      const [data, sessions, auditEvents, profiles] = await Promise.all([
         this.store.readData(input.userId),
         this.sessions.findActiveForUser(id.value),
         this.audit.exportFor(input.userId),
+        this.profiles.exportFor(input.userId),
       ]);
       if (!data) {
         return Result.failure(RequestAccountExportErrors.notFound);
       }
       const manifest = {
         format: "architecture-account-export",
-        version: 3,
+        version: 4,
         generatedAt: new Date().toISOString(),
         files: [
           "account.json",
@@ -79,6 +82,7 @@ export class RequestAccountExportUseCase implements RequestAccountExport {
           "security-events.json",
           "requests.json",
           "delegated-authorizations.json",
+          "agent-profiles.json",
         ],
       };
       const files = {
@@ -97,6 +101,7 @@ export class RequestAccountExportUseCase implements RequestAccountExport {
         ),
         "security-events.json": JSON.stringify(auditEvents, null, 2),
         "requests.json": JSON.stringify(data.requests, null, 2),
+        "agent-profiles.json": JSON.stringify(profiles, null, 2),
         "delegated-authorizations.json": JSON.stringify(
           data.delegatedAuthorizations,
           null,

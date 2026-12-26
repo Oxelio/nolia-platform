@@ -23,11 +23,18 @@ export function ProfileSettings({
             <dd>
               {declaration && key === "persona"
                 ? t("router.personas." + declaration.persona)
-                : profile[key]}
+                : key === "effort" && profile[key] === "not-configurable"
+                  ? t("profiles.nonconfig")
+                  : profile[key]}
             </dd>
           </div>
         ))}
       </dl>
+      {profile.variant && (
+        <p>
+          {t("profiles.variant")}: {profile.variant}
+        </p>
+      )}
       {declaration && (
         <p className="text-sm text-slate-300">
           {t("router.profileFit." + declaration.persona)}{" "}

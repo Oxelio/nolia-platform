@@ -3,6 +3,7 @@ import type {
   AuditAccountExporter,
 } from "@architecture/audit/application";
 import {
+  type AccountProfileData,
   type ConfigurationStore,
   createIam,
   type IamApplication,
@@ -64,6 +65,7 @@ export function buildIamModule(
   accountExporter: AuditAccountExporter,
   acceptance: AuditAcceptance,
   options: {
+    profiles: AccountProfileData;
     encryptionKey: string;
     recoveryUrl: string;
     deletionCancellationUrl: string;
@@ -146,6 +148,7 @@ export function buildIamModule(
     ),
     events,
     origins: events,
+    profiles: options.profiles,
     audit: events,
     archive: new NodeAccountArchiveAdapter(),
     outbox,
