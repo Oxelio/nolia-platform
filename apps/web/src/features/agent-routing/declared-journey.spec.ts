@@ -1,9 +1,20 @@
 import { expect, it } from "vitest";
 
-import { cloudId, localId, localVariant } from "./declarations";
+import {
+  cloudId,
+  declaredProfile,
+  localId,
+  localVariant,
+  plannerCloudId,
+  plannerLocalId,
+} from "./declarations";
 import { initialFacts, Interaction } from "./interaction";
 import { observationFacets, observationLifetime } from "./observations";
-import type { Observation, RoutingCatalogue } from "./routing-adapter";
+import type {
+  Observation,
+  RoutingCatalogue,
+  TaskFacts,
+} from "./routing-adapter";
 import { routingInputs } from "./routing-inputs";
 
 const draft =
@@ -17,11 +28,12 @@ const catalogue = routingInputs.read();
 function journey(
   allowed = facts.allowedDestinations,
   inventory: RoutingCatalogue = catalogue,
+  intent: TaskFacts["intent"] = "explore",
 ) {
   let at = 100;
   const inputs = { read: () => inventory, now: () => at };
   const page = new Interaction();
-  const task = { ...facts, allowedDestinations: allowed };
+  const task = { ...facts, intent, allowedDestinations: allowed };
   page.assess(draft, task, inputs);
   function confirm(id: string, except?: string) {
     page.observe(id, { context: "current" }, inputs);
@@ -39,7 +51,7 @@ function journey(
     },
   };
 }
-it("admits exactly two full text configurations without connection or access claims", () => {
+it("admits exactly four full text configurations without connection or access claims", () => {
   expect(catalogue.evidence).toEqual([]);
   expect(
     catalogue.profiles.map((p) => [
@@ -60,18 +72,44 @@ it("admits exactly two full text configurations without connection or access cla
       "idea-analyst",
       ["text"],
     ],
+    [
+      plannerCloudId,
+      "ChatGPT Web",
+      "GPT-6.2 Sol",
+      "Medium",
+      "project-planner",
+      ["text"],
+    ],
+    [
+      plannerLocalId,
+      "Ollama",
+      "Qwen3 Abliterated 8B",
+      "Thinking on",
+      "project-planner",
+      ["text"],
+    ],
   ]);
   expect(localVariant).toBe("huihui_ai/qwen3-abliterated:8b-v2-q4_K_M");
   const { page, inputs } = journey();
   expect(page.result?.decision.kind).toBe("confirm");
   page.reveal(inputs);
   expect(page.result?.visible).toBe(false);
-  expect(page.panels.map((f) => f.profile.id)).toEqual([cloudId, localId]);
+  expect(page.panels.map((f) => f.profile.id)).toEqual([
+    cloudId,
+    localId,
+    plannerCloudId,
+    plannerLocalId,
+  ]);
 });
 it("keeps local-only local when model settings are unknown, refused or supported", () => {
   const { page, confirm, inputs } = journey(["Ollama (local)"]);
   confirm(cloudId);
-  expect(page.panels).toHaveLength(1);
+  expect(page.panels.map((p) => p.profile.id)).toEqual([
+    localId,
+    plannerLocalId,
+  ]);
+  page.observe(plannerLocalId, { context: "current" }, inputs);
+  page.observe(plannerLocalId, { facet: "harness", answer: "denied" }, inputs);
   confirm(localId, "harness");
   expect(page.result?.decision).toMatchObject({
     kind: "confirm",
@@ -147,6 +185,8 @@ it("conflicting direct evidence stays unknown; an unknown observation does not e
     ...catalogue,
     evidence: [opposing],
   });
+  page.observe(plannerLocalId, { context: "current" }, inputs);
+  page.observe(plannerLocalId, { facet: "harness", answer: "denied" }, inputs);
   confirm(localId);
   page.observe(localId, { facet: "harness", answer: "denied" }, inputs);
   expect(page.result?.decision).toMatchObject({
@@ -205,4 +245,106 @@ it("does not describe an excluded profile as a conditional or offer a confirmati
     kind: "no-match",
     reason: "forbidden",
   });
+});
+
+it.each([
+  ["explore", [cloudId, localId]],
+  ["plan", [plannerCloudId, plannerLocalId]],
+] as const)(
+  "prefers the eligible declared role for %s and leaves the tie unselected",
+  (intent, ids) => {
+    const { page, inputs, confirm } = journey(undefined, catalogue, intent);
+    for (const id of [cloudId, localId, plannerCloudId, plannerLocalId]) {
+      confirm(id);
+    }
+    expect(page.result?.decision).toMatchObject({
+      kind: "recommended",
+      choices: ids.map((id) => ({
+        profile: { id },
+        matches: ["persona"],
+        unmet: [],
+      })),
+    });
+    page.reveal(inputs);
+    expect(page.result).toMatchObject({ selected: null, visible: false });
+  },
+);
+it("offers the one verified local Analyst honestly while the Planner in the same environment is unknown", () => {
+  const { page, inputs, confirm } = journey(
+    ["Ollama (local)"],
+    catalogue,
+    "plan",
+  );
+  confirm(localId);
+  expect(page.result?.decision).toMatchObject({
+    kind: "recommended",
+    choices: [{ profile: { id: localId }, unmet: ["persona"] }],
+  });
+  expect(
+    page.panels.find((p) => p.profile.id === plannerLocalId)?.records.size,
+  ).toBe(0);
+  confirm(plannerLocalId);
+  expect(page.result?.decision).toMatchObject({
+    kind: "recommended",
+    choices: [{ profile: { id: plannerLocalId }, matches: ["persona"] }],
+  });
+  page.observe(plannerLocalId, { context: "alternate" }, inputs);
+  expect(page.result?.decision).toMatchObject({
+    kind: "recommended",
+    choices: [{ profile: { id: localId }, unmet: ["persona"] }],
+  });
+});
+it("clarifies missing private intent only when eligible roles could change the choice", () => {
+  const { page, inputs, confirm, task } = journey(
+    ["ChatGPT Web"],
+    catalogue,
+    null,
+  );
+  confirm(plannerCloudId);
+  expect(page.result?.decision).toMatchObject({
+    kind: "recommended",
+    choices: [{ profile: { id: plannerCloudId } }],
+  });
+  confirm(cloudId);
+  expect(page.result?.decision).toMatchObject({
+    kind: "clarify",
+    question: "intent",
+  });
+  page.reveal(inputs);
+  expect(page.result?.visible).toBe(false);
+  page.assess(draft, { ...task, intent: "plan" }, inputs);
+  expect(page.result?.decision.kind).toBe("confirm");
+  expect(
+    page.panels.every((f) => f.context === "" && f.records.size === 0),
+  ).toBe(true);
+});
+
+it("does not recognize an inconsistent descriptor by ID or environment alone", () => {
+  const localPlanner = catalogue.profiles.find((p) => p.id === plannerLocalId);
+  if (!localPlanner) {
+    throw new Error("Missing local Planner");
+  }
+  expect(declaredProfile(localPlanner)).toBeDefined();
+  for (const key of [
+    "id",
+    "persona",
+    "harness",
+    "model",
+    "effort",
+    "account",
+    "destination",
+  ] as const) {
+    expect(
+      declaredProfile({ ...localPlanner, [key]: "different" }),
+    ).toBeUndefined();
+  }
+  expect(
+    declaredProfile({ ...localPlanner, location: "remote" }),
+  ).toBeUndefined();
+  expect(
+    declaredProfile({ ...localPlanner, capabilities: ["text", "edit"] }),
+  ).toBeUndefined();
+  expect(
+    declaredProfile({ ...localPlanner, capabilities: ["edit"] }),
+  ).toBeUndefined();
 });

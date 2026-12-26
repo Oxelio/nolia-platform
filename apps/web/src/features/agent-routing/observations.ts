@@ -1,4 +1,4 @@
-import { declaredKind } from "./declarations";
+import { declaredProfile } from "./declarations";
 import type {
   Advice,
   Observation,
@@ -87,7 +87,7 @@ export class Observations {
         .map((f) => f.profileId),
     );
     for (const p of catalogue.profiles) {
-      if (ids.has(p?.id) && declaredKind(p) && !this.#forms.has(p.id)) {
+      if (ids.has(p?.id) && declaredProfile(p) && !this.#forms.has(p.id)) {
         this.#forms.set(p.id, new PrivateProfile(p));
       }
     }

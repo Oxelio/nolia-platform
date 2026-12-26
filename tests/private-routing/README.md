@@ -1,10 +1,12 @@
 # Integrated private router: maintainer's first browser trial
 
-**Not yet demonstrated.** The maintainer performs the first integrated trial, after independent QA reviews the candidate and this runbook. Do not start a preview, add an Actions job, enroll a provider, use real accounts or relax any guard. A passing ordinary Core Chromium job is not this trial. Follow [the accepted evidence contract](../../docs/technical-designs/TD-AI-ROUTING-001.md#d-what-the-built-evidence-must-distinguish).
+**Historical protocol for #342, not a description of the current catalogue.** For the four declared profiles in the current app, use the [signed-in recommendation and privacy checks](../../docs/operations/managed-intent-analysis.md#reproduce-the-isolated-transport-witness).
+
+For the original candidate, the maintainer performs the first integrated trial, after independent QA reviews the candidate and this runbook. Do not start a preview, add an Actions job, enroll a provider, use real accounts or relax any guard. A passing ordinary Core Chromium job is not this trial. Follow [the accepted evidence contract](../../docs/technical-designs/TD-AI-ROUTING-001.md#d-what-the-built-evidence-must-distinguish).
 
 ## 1. Try the installed product first
 
-Use a fresh disposable installation, the normal Web image and an ordinary, disposable non-admin account. No profile is admitted on this source: **no verified match and no handoff is the expected successful product behavior**. A recommendation from this lane would be unexpected. The signed-in menu reads **AI Router** / **Routeur IA**.
+Use a fresh disposable installation, the normal Web image and an ordinary, disposable non-admin account. No profile was admitted on the original #342 source: **no verified match and no handoff is the expected successful product behavior**. A recommendation from this lane would be unexpected. The signed-in menu reads **AI Router** / **Routeur IA**.
 
 Bind the run to the **live** PR, not the standalone historical PR. Set `PR` to this Work PR number. Fetch the PR head, target and actual merge ref in one fetch. Compare the two printed parents, in order, against the independently read live base/head; stop on change. Retain the SHA, parents and tree with the results, not just the branch name.
 

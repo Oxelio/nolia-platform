@@ -175,15 +175,29 @@ export const routerCopy = {
     "Évaluation indisponible : les données ne permettent pas un conseil fiable.",
     "Assessment unavailable: the inputs cannot be assessed reliably.",
   ],
-  ideaAnalyst: ["Analyste d’idées", "Idea Analyst"],
+  personas: {
+    "idea-analyst": ["Analyste d’idées", "Idea Analyst"],
+    "project-planner": ["Planificateur de projet", "Project Planner"],
+  },
+  profileName: ["{{persona}} · {{harness}}", "{{persona}} · {{harness}}"],
+  profileFit: {
+    "idea-analyst": [
+      "Pour explorer une idée à partir d’un texte.",
+      "For exploring ideas from text.",
+    ],
+    "project-planner": [
+      "Pour découper un objectif convenu en étapes à partir d’un texte.",
+      "For turning an agreed outcome into steps from text.",
+    ],
+  },
   profileLimit: {
-    cloud: [
-      "Pour explorer une idée à partir d’un texte, pas pour lire un dépôt ou exécuter des tests. La présence de cette fiche ne garantit pas que votre compte propose ce modèle et ce niveau.",
-      "For exploring ideas from text, not reading a repository or running tests. This declaration does not establish that your account offers this model and reasoning level.",
+    remote: [
+      "Ce profil ne lit pas de dépôt et n’exécute pas de tests. Cette fiche ne garantit pas que votre compte propose ce modèle et ce niveau.",
+      "This profile does not read a repository or run tests. This declaration does not establish that your account offers this model and reasoning level.",
     ],
     local: [
-      "Pour explorer une idée à partir d’un texte. Variante modifiée prévue : {{variant}}. Ni l’installation, ni la prise en charge de Thinking, ni la qualité des réponses ne sont garanties. Thinking reste requis.",
-      "For exploring ideas from text. Intended modified variant: {{variant}}. Installation, Thinking support and answer quality are not guaranteed. Thinking remains required.",
+      "Variante prévue : {{variant}}. Thinking reste requis. Ni l’installation, ni la prise en charge de Thinking, ni la qualité des réponses ne sont garanties.",
+      "Intended variant: {{variant}}. Thinking remains required. Installation, Thinking support and answer quality are not guaranteed.",
     ],
   },
   conditional: [

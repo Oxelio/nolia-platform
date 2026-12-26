@@ -321,27 +321,29 @@ function destination(name: string) {
     .find((l) => l.textContent?.trim() === name)
     ?.querySelector("input");
 }
-function fields(harness: string) {
+const analystCloud = "Idea Analyst · ChatGPT Web";
+const analystLocal = "Idea Analyst · Ollama";
+const plannerLocal = "Project Planner · Ollama";
+function fields(label: string) {
   const box = Array.from(host.querySelectorAll("fieldset")).find(
-    (f) =>
-      f.querySelector("legend")?.textContent === "Observations: " + harness,
+    (f) => f.querySelector("legend")?.textContent === "Observations: " + label,
   );
   if (!box) {
-    throw new Error("Missing observation form: " + harness);
+    throw new Error("Missing observation form: " + label);
   }
   return Array.from(box.querySelectorAll("select"));
 }
-async function setFact(harness: string, index: number, value: string) {
-  const select = fields(harness)[index];
+async function setFact(label: string, index: number, value: string) {
+  const select = fields(label)[index];
   if (!select) {
     throw new Error("Unidentified environment or missing fact");
   }
   await input(select, value);
 }
-async function attest(harness: string) {
-  await setFact(harness, 0, "current");
+async function attest(label: string) {
+  await setFact(label, 0, "current");
   for (let i = 1; i <= 5; i++) {
-    await setFact(harness, i, "confirmed");
+    await setFact(label, i, "confirmed");
   }
 }
 it("walks the shipped private route from conditional declarations to a human tie, then withdraws editor and evidence together", async () => {
@@ -353,7 +355,7 @@ it("walks the shipped private route from conditional declarations to a human tie
   await press(btn("Assess this request"));
   advice("Confirmation needed");
   advice("Possible configuration, not a verified recommendation");
-  expect(host.querySelectorAll("article")).toHaveLength(2);
+  expect(host.querySelectorAll("article")).toHaveLength(4);
   expect(
     Array.from(host.querySelectorAll("article dd"), (e) => e.textContent),
   ).toEqual([
@@ -365,25 +367,33 @@ it("walks the shipped private route from conditional declarations to a human tie
     "Qwen3 Abliterated 8B",
     "Thinking on",
     "Idea Analyst",
+    "ChatGPT Web",
+    "GPT-6.2 Sol",
+    "Medium",
+    "Project Planner",
+    "Ollama",
+    "Qwen3 Abliterated 8B",
+    "Thinking on",
+    "Project Planner",
   ]);
   expect(btn("Show original for manual handoff")).toBeUndefined();
-  await attest("ChatGPT Web");
+  await attest(analystCloud);
   advice("Recommended profile");
   expect(host.querySelectorAll("article")).toHaveLength(1);
-  await attest("Ollama");
+  await attest(analystLocal);
   advice("Equally suitable profiles");
   expect(btn("Show original for manual handoff")).toBeUndefined();
-  await press(btn("Choose Ollama"));
+  await press(btn("Choose " + analystLocal));
   await press(btn("Show original for manual handoff"));
   expect(get<HTMLTextAreaElement>("#routing-original").value).toBe(marker);
-  await setFact("Ollama", 1, "unknown");
+  await setFact(analystLocal, 1, "unknown");
   expect(host.querySelector("#routing-original")).toBeNull();
   advice("GPT-6.2 Sol");
   await edit(marker + "!");
   await edit(marker);
   await press(btn("Assess this request"));
   advice("Confirmation needed");
-  expect(fields("Ollama")[0]?.value).toBe("");
+  expect(fields(analystLocal)[0]?.value).toBe("");
   expect(host.querySelector("#routing-original")).toBeNull();
 });
 it("never substitutes a cloud profile when local Thinking cannot be confirmed and clears observations on identity change", async () => {
@@ -391,22 +401,27 @@ it("never substitutes a cloud profile when local Thinking cannot be confirmed an
   await edit(marker);
   await press(destination("Ollama (local)"));
   await press(btn("Assess this request"));
-  expect(host.querySelectorAll("article")).toHaveLength(1);
+  expect(host.querySelectorAll("article")).toHaveLength(2);
   advice("Ollama");
   expect(host.querySelector("article")?.textContent).not.toContain(
     "GPT-6.2 Sol",
   );
-  await attest("Ollama");
+  await attest(analystLocal);
   await press(btn("Show original for manual handoff"));
-  await setFact("Ollama", 1, "denied");
+  await setFact(analystLocal, 1, "denied");
+  advice("Confirmation needed");
+  expect(host.querySelectorAll("article")).toHaveLength(1);
+  advice(plannerLocal);
+  await setFact(plannerLocal, 0, "current");
+  await setFact(plannerLocal, 1, "denied");
   expect(host.querySelector("article")).toBeNull();
   expect(host.querySelector("#routing-original")).toBeNull();
   expect(btn("Show original for manual handoff")).toBeUndefined();
-  await setFact("Ollama", 1, "unknown");
+  await setFact(analystLocal, 1, "unknown");
   advice("Confirmation needed");
-  await setFact("Ollama", 0, "alternate");
+  await setFact(analystLocal, 0, "alternate");
   expect(
-    fields("Ollama")
+    fields(analystLocal)
       .slice(1)
       .every((s) => s.value === "unknown"),
   ).toBe(true);
@@ -448,9 +463,11 @@ it.each([
     await edit(marker);
     await press(destination("Ollama (local)"));
     await press(btn("Assess this request"));
-    await attest("Ollama");
+    await attest(analystLocal);
     await press(btn("Show original for manual handoff"));
-    await setFact("Ollama", facet, "denied");
+    await setFact(analystLocal, facet, "denied");
+    await setFact(plannerLocal, 0, "current");
+    await setFact(plannerLocal, facet, "denied");
     advice(en);
     expect(host.querySelector("article")).toBeNull();
     expect(host.querySelector("#routing-original")).toBeNull();
@@ -462,6 +479,50 @@ it.each([
     expect(host.querySelector("#routing-original")).toBeNull();
   },
 );
+
+it("names the local Planner independently in French on the card, in missing observations and on the confirmed result", async () => {
+  await mount();
+  await act(async () => {
+    await i18n.changeLanguage("fr");
+  });
+  await edit(
+    "  Nous avons choisi un journal.\nPlanifie les étapes de son essai.  ",
+  );
+  await input(get("#routing-intent"), "plan");
+  await press(destination("Ollama (local)"));
+  await press(btn("Évaluer la demande"));
+  const label = "Planificateur de projet · Ollama";
+  const article = Array.from(host.querySelectorAll("article")).find(
+    (el) => el.querySelector("h4")?.textContent === label,
+  );
+  if (!article) {
+    throw new Error("Missing French Planner card");
+  }
+  expect(
+    Array.from(article.querySelectorAll("dd")).map((e) => e.textContent),
+  ).toEqual([
+    "Ollama",
+    "Qwen3 Abliterated 8B",
+    "Thinking on",
+    "Planificateur de projet",
+  ]);
+  expect(article.textContent).toContain("découper un objectif");
+  advice(label + " : environnement à confirmer");
+  const area = Array.from(host.querySelectorAll("fieldset")).find(
+    (f) => f.querySelector("legend")?.textContent === "Observations : " + label,
+  );
+  const scope = area?.querySelector("select");
+  if (!area || !scope) {
+    throw new Error("Missing French Planner observation group");
+  }
+  await input(scope, "current");
+  for (const field of Array.from(area.querySelectorAll("select")).slice(1)) {
+    await input(field, "confirmed");
+  }
+  advice("Profil recommandé");
+  advice(label);
+  expect(host.querySelectorAll("article")).toHaveLength(1);
+});
 
 const originalText =
   "Nous avons choisi l’exposition « Cerf-volant ».\n\n\tPrépare trois étapes pour son pilote.  \nNote réservée à l’atelier : ORIGINAL-234.\n";

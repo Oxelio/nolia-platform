@@ -7,6 +7,7 @@ import {
   observationFacets,
   type ObservationPanel,
 } from "./observations";
+import { profileLabel } from "./profile-label";
 import type { TaskFacts } from "./routing-adapter";
 import { controlStyle } from "./TaskDetails";
 
@@ -42,7 +43,7 @@ export function ObservationControls({
           className="rounded-xl border border-slate-700 p-3"
         >
           <legend>
-            {t("router.observeProfile", { name: profile.harness })}
+            {t("router.observeProfile", { name: profileLabel(profile, t) })}
           </legend>
           <label>
             {t("router.environmentContext")}

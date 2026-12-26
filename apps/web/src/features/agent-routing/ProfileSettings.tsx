@@ -1,6 +1,7 @@
 import { useTranslation } from "react-i18next";
 
-import { declaredKind, localVariant } from "./declarations";
+import { declaredProfile, localVariant } from "./declarations";
+import { profileLabel } from "./profile-label";
 import type { RoutingProfile } from "./routing-adapter";
 
 export function ProfileSettings({
@@ -9,12 +10,10 @@ export function ProfileSettings({
   readonly profile: RoutingProfile;
 }) {
   const { t } = useTranslation();
-  const kind = declaredKind(profile);
+  const declaration = declaredProfile(profile);
   return (
     <>
-      <h4 className="font-semibold">
-        {kind ? profile.harness + " · " + profile.model : profile.id}
-      </h4>
+      <h4 className="font-semibold">{profileLabel(profile, t)}</h4>
       <dl className="my-2 grid grid-cols-2 gap-2">
         {(["harness", "model", "effort", "persona"] as const).map((key) => (
           <div key={key}>
@@ -22,16 +21,19 @@ export function ProfileSettings({
               {t("router.settings." + key)}
             </dt>
             <dd>
-              {kind && key === "persona"
-                ? t("router.ideaAnalyst")
+              {declaration && key === "persona"
+                ? t("router.personas." + declaration.persona)
                 : profile[key]}
             </dd>
           </div>
         ))}
       </dl>
-      {kind && (
+      {declaration && (
         <p className="text-sm text-slate-300">
-          {t("router.profileLimit." + kind, { variant: localVariant })}
+          {t("router.profileFit." + declaration.persona)}{" "}
+          {t("router.profileLimit." + declaration.location, {
+            variant: localVariant,
+          })}
         </p>
       )}
     </>
