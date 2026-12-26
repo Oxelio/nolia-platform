@@ -116,7 +116,7 @@ addendum, not a replacement for the private path. It records the maintainer's
 accepted recipients and per-send consent rule for optional analysis on the
 Nolia installation. The optional Compose transport is disabled by default.
 
-[ADR-0022](0022-private-agent-profile-management.md) is **Proposed**, not accepted or effective. It would separate authenticated personal-profile management and account-data rights from private, network-free routing. The [scoped design](../../technical-designs/TD-AI-PROFILES-001.md) describes the candidate.
+[ADR-0022](0022-private-agent-profile-management.md) records the [maintainer-accepted target](https://github.com/Oxelio/nolia-platform/issues/238#issuecomment-8102927915) to separate authenticated personal-profile management and account-data rights from private, network-free routing. This target is not yet effective. The [scoped design](../../technical-designs/TD-AI-PROFILES-001.md) describes the candidate.
 
 ## Open decisions
 
