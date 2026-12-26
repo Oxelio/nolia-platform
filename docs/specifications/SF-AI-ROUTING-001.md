@@ -88,7 +88,7 @@ Questionnaire-only intake was rejected as the main journey; it remains a private
 
 1. **What counts as verified?** Current, direct confirmation from someone responsible for the relevant account, host or resource may establish availability, access or authority only for the stated subject, action, scope and time. Expired or conflicting evidence, a material change, or the end of the request’s scope makes the evidence unknown. An immutable model revision is required only when the task itself requires it.
 2. **What if only a preference cannot be met?** Show the verified alternative immediately with the trade-off explained. Do not relax hard requirements, invent a tie-break or present unverified profiles as usable. Apply the preference and clarification rule in §5 and show genuine ties.
-3. **Catalogue authority.** The maintainer [validates the entries](https://github.com/Oxelio/nolia-platform/issues/234#issuecomment-7842877451). This is not a decision selecting a named profile, provider, model or account and is not authority for any particular access, disclosure, or execution.
+3. **Catalogue authority.** The maintainer [validates the shared entries](https://github.com/Oxelio/nolia-platform/issues/234#issuecomment-7842877451). In the [approved private-only extension](SF-AI-PROFILES-001.md), an individual owner can also admit their own active declarations to an explicitly loaded, short-lived catalogue. Neither source of catalogue membership selects a provider or account on the user's behalf, verifies compatibility, or grants access, disclosure or execution. The router itself still does not create, edit or fetch profiles.
 
 ## 13. Acceptance criteria
 
