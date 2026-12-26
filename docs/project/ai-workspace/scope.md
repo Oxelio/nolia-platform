@@ -25,6 +25,10 @@ unknown, say what needs confirming; if no suitable profile is available, say
 so. Confidentiality matters before any remote analysis of the request, not
 just before the user transfers it to the agent.
 
+## Approved follow-on: private personal profiles
+
+[Work #238](https://github.com/Oxelio/nolia-platform/issues/238) has a separate [approved functional specification](../../specifications/SF-AI-PROFILES-001.md) for private profile management in the existing Web app. It preserves the four starters and the private, recommendation-only router. It is not part of the original routing increment or a claim that personal profiles have shipped. Publication and sale remain a [separate future idea](https://github.com/Oxelio/nolia-platform/issues/363).
+
 ## Outside the first increment
 
 - Creating or editing profiles, graphical profile administration or changing a
