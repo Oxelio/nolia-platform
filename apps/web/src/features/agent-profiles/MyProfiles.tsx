@@ -19,6 +19,16 @@ interface Props {
 }
 const style =
   "mr-2 my-1 rounded border border-slate-600 px-3 py-1 hover:bg-slate-800";
+function failureLabel(code?: string) {
+  switch (code) {
+    case "agent-profiles.conflict":
+      return "conflict";
+    case "agent-profiles.invalid":
+      return "invalid";
+    default:
+      return "failure";
+  }
+}
 function ActionButton({
   label,
   disabled,
@@ -100,13 +110,7 @@ export default function MyProfiles({
       if (!ctrl.signal.aborted) {
         const failure = e instanceof api.ManagementError ? e : null;
         setInvalid(failure?.fields ?? []);
-        setError(
-          failure?.code === "agent-profiles.conflict"
-            ? "conflict"
-            : failure?.code === "agent-profiles.invalid"
-              ? "invalid"
-              : "failure",
-        );
+        setError(failureLabel(failure?.code));
       }
     } finally {
       requests.delete(ctrl);
@@ -191,6 +195,7 @@ export default function MyProfiles({
       capabilities: [...p.capabilities],
     });
   }
+  const noticeKey = busy ? "working" : notice;
   return (
     <section className="mx-auto max-w-4xl space-y-5 rounded-3xl bg-slate-900 p-6">
       <h2 className="text-3xl font-semibold">{f("title")}</h2>
@@ -202,7 +207,7 @@ export default function MyProfiles({
             : f(error)}
         </p>
       )}
-      <output>{busy ? f("working") : notice ? f(notice) : ""}</output>
+      <output>{noticeKey ? f(noticeKey) : ""}</output>
       <section>
         <h3>{f("starters")}</h3>
         {starters.map((p) => (

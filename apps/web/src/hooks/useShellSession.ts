@@ -121,6 +121,7 @@ export function useShellSession(location: {
   const cached = client.getQueryData<CurrentUser | null>(identityKey);
   return {
     identity,
+    onPrivateEditor: routerMatch !== null,
     user: onRouter && cached?.userId !== user?.userId ? null : user,
     unread,
     suspended,

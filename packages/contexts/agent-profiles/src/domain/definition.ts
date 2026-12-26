@@ -96,7 +96,8 @@ function choice<T extends string>(
   input: unknown,
   allowed: readonly T[],
 ): input is T {
-  return allowed.some((v) => v === input);
+  const candidates: readonly unknown[] = allowed;
+  return candidates.includes(input);
 }
 function validReasoning(input: unknown): input is Reasoning | null {
   if (input === null) {
@@ -109,6 +110,14 @@ function validReasoning(input: unknown): input is Reasoning | null {
     shape(input, ["kind", "value"]) &&
     input.kind === "fixed" &&
     identifier(input.value, 80)
+  );
+}
+function validCapabilities(input: unknown): input is Capability[] {
+  return (
+    Array.isArray(input) &&
+    input.length <= capabilities.length &&
+    input.every((item) => choice(item, capabilities)) &&
+    new Set(input).size === input.length
   );
 }
 const keys = Object.keys(blankDefinition());
@@ -139,13 +148,7 @@ export function parseDefinition(input: unknown): Definition {
   if (!validReasoning(input.reasoning)) {
     errors.push("reasoning");
   }
-  const caps = input.capabilities;
-  if (
-    !Array.isArray(caps) ||
-    caps.length > capabilities.length ||
-    !caps.every((v) => choice(v, capabilities)) ||
-    new Set(caps).size !== caps.length
-  ) {
+  if (!validCapabilities(input.capabilities)) {
     errors.push("capabilities");
   }
   if (errors.length) {

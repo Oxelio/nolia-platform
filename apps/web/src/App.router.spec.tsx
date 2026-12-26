@@ -70,7 +70,10 @@ async function mount() {
 }
 const editor = () => host.querySelector<HTMLTextAreaElement>("#routing-editor");
 async function waitEditor() {
-  await vi.waitFor(() => expect(editor()).not.toBeNull());
+  await vi.waitFor(async () => {
+    await settle();
+    expect(editor()).not.toBeNull();
+  });
 }
 async function settle() {
   await act(async () => {
@@ -475,6 +478,6 @@ it("requires explicit management load, admits one personal declaration in the ex
   const seen = f.mock.calls.length;
   await input(editor(), "ANOTHER-PRIVATE-TASK");
   await click(button("Assess this request"));
-  expect(f.mock.calls.length).toBe(seen);
+  expect(f.mock.calls).toHaveLength(seen);
   expect(JSON.stringify(f.mock.calls)).not.toContain("PRIVATE-TASK");
 });

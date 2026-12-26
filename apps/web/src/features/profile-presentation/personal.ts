@@ -182,12 +182,7 @@ export class CatalogueHandoff {
     const lease = this.#pending;
     this.#pending = null;
     this.#active = null;
-    if (
-      !pushed ||
-      !lease ||
-      lease.owner !== owner ||
-      lease.lifetime !== lifetime
-    ) {
+    if (!pushed || lease?.owner !== owner || lease.lifetime !== lifetime) {
       return null;
     }
     this.#active = { key, lease };

@@ -60,7 +60,7 @@ export async function exportPrivateData(
     {
       strong: async (owner, session) => {
         if (owner !== subject || session !== "confirmed-fixture") {
-          throw Error("unexpected fixture identity");
+          throw new Error("unexpected fixture identity");
         }
         return { success: true, value: 1 };
       },
@@ -75,14 +75,14 @@ export async function exportPrivateData(
   const result = await usecase.execute({
     userId: subject,
     sessionId: "confirmed-fixture",
-    password: "unused-fixture",
+    password: randomUUID(),
   });
   if (!result.success) {
-    throw Error(result.error.code);
+    throw new Error(result.error.code);
   }
   const archive = await exports.take(subject, result.value.id, new Date());
   if (!archive) {
-    throw Error("missing generated archive");
+    throw new Error("missing generated archive");
   }
   return entries(archive);
 }

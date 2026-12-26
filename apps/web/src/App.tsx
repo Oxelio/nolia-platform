@@ -94,7 +94,7 @@ const ConnectedApplications = lazy(() =>
 
 function App() {
   const location = useLocation();
-  const { identity, user, unread, suspended, lifetime } =
+  const { identity, user, unread, suspended, lifetime, onPrivateEditor } =
     useShellSession(location);
   const { isLoading, isPending } = identity;
   const [handoff] = useState(() => new CatalogueHandoff());
@@ -113,14 +113,12 @@ function App() {
       changes.current = null;
     };
   }, [subject, handoff]);
-  const onRouter =
-    location.pathname.toLowerCase().replace(/\/+$/u, "") === routerPath;
   useLayoutEffect(() => () => handoff.clear(), [handoff, subject, lifetime]);
   useLayoutEffect(() => {
-    if (!onRouter) {
+    if (!onPrivateEditor) {
       handoff.clear();
     }
-  }, [location.key, onRouter, handoff]);
+  }, [location.key, onPrivateEditor, handoff]);
   function receive(lease: CatalogueLease | null) {
     if (lease) {
       handoff.stage(lease);
@@ -333,7 +331,7 @@ function App() {
                 >
                   {t("router.title")}
                 </Link>
-                {!onRouter && (
+                {!onPrivateEditor && (
                   <Link
                     className="rounded-full px-4 py-2 text-sm font-medium hover:bg-slate-800"
                     to={profilesPath}

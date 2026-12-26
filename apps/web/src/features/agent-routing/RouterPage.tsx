@@ -262,7 +262,8 @@ export default function RouterPage({
       {manage && (
         <div>
           {leaving ? (
-            <div role="group" aria-label={t("profiles.manage")}>
+            <fieldset>
+              <legend className="sr-only">{t("profiles.manage")}</legend>
               <p>{t("profiles.discard")}</p>
               <button
                 type="button"
@@ -274,7 +275,7 @@ export default function RouterPage({
               <button type="button" className={buttonStyle} onClick={manage}>
                 {t("profiles.leave")}
               </button>
-            </div>
+            </fieldset>
           ) : (
             <button
               type="button"

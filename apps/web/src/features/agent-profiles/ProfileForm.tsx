@@ -4,6 +4,12 @@ import {
   type Definition,
 } from "@nolia/agent-profiles";
 import { useTranslation } from "react-i18next";
+function blankReasoning(kind: string): Definition["reasoning"] {
+  if (kind === "fixed") {
+    return { kind, value: "" };
+  }
+  return kind === "not-configurable" ? { kind } : null;
+}
 interface Props {
   d: Definition;
   set(d: Definition): void;
@@ -80,16 +86,7 @@ export function ProfileForm({ d, set, invalid }: Readonly<Props>) {
         <select
           value={d.reasoning?.kind ?? ""}
           aria-invalid={mark("reasoning")}
-          onChange={(e) =>
-            update(
-              "reasoning",
-              e.target.value === "fixed"
-                ? { kind: "fixed", value: "" }
-                : e.target.value === "not-configurable"
-                  ? { kind: "not-configurable" }
-                  : null,
-            )
-          }
+          onChange={(e) => update("reasoning", blankReasoning(e.target.value))}
         >
           <option value="">{f("choose")}</option>
           <option value="fixed">{f("fixed")}</option>

@@ -11,6 +11,17 @@ export function ProfileSettings({
 }) {
   const { t } = useTranslation();
   const declaration = declaredProfile(profile);
+  const settings = {
+    harness: profile.harness,
+    model: profile.model,
+    effort:
+      profile.effort === "not-configurable"
+        ? t("profiles.nonconfig")
+        : profile.effort,
+    persona: declaration
+      ? t("router.personas." + declaration.persona)
+      : profile.persona,
+  };
   return (
     <>
       <h4 className="font-semibold">{profileLabel(profile, t)}</h4>
@@ -20,13 +31,7 @@ export function ProfileSettings({
             <dt className="text-sm text-slate-400">
               {t("router.settings." + key)}
             </dt>
-            <dd>
-              {declaration && key === "persona"
-                ? t("router.personas." + declaration.persona)
-                : key === "effort" && profile[key] === "not-configurable"
-                  ? t("profiles.nonconfig")
-                  : profile[key]}
-            </dd>
+            <dd>{settings[key]}</dd>
           </div>
         ))}
       </dl>

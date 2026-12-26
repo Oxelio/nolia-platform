@@ -45,11 +45,14 @@ async function api(
   }
   return value.data;
 }
+function isProfileState(value: unknown): value is PersonalProfile["state"] {
+  return value === "draft" || value === "active" || value === "archived";
+}
 function row(x: unknown): PersonalProfile {
   if (
     !record(x) ||
     typeof x.id !== "string" ||
-    !["draft", "active", "archived"].includes(String(x.state)) ||
+    !isProfileState(x.state) ||
     typeof x.writeVersion !== "number" ||
     typeof x.materialRevision !== "number" ||
     typeof x.createdAt !== "string" ||
@@ -59,7 +62,7 @@ function row(x: unknown): PersonalProfile {
   }
   return {
     id: x.id,
-    state: x.state as PersonalProfile["state"],
+    state: x.state,
     writeVersion: x.writeVersion,
     materialRevision: x.materialRevision,
     createdAt: x.createdAt,
