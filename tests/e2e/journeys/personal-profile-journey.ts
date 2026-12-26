@@ -1,9 +1,15 @@
 import { expect, type Page, type Request } from "@playwright/test";
+
+import type { Checkpoint } from "../checkpoints.ts";
 const marker = "Un changement synthétique.\nDeuxième ligne inchangée.";
 const btn = (page: Page, name: string) =>
   page.getByRole("button", { name, exact: true });
 /** Exercises the delivered Web surfaces. No provider, real profile text or account secrets. */
-export async function personalProfileJourney(page: Page) {
+export async function personalProfileJourney(
+  page: Page,
+  progress?: (phase: Checkpoint) => void,
+) {
+  progress?.("personal-catalogue-open");
   await page.goto("/ai/profiles");
   await btn(page, "Copy as draft").first().click();
   await page.getByLabel("Profile name", { exact: true }).fill("Design fixture");
@@ -15,6 +21,7 @@ export async function personalProfileJourney(page: Page) {
   await page
     .getByLabel("Reusable instructions")
     .fill("PRIVATE-SYNTHETIC-DEFINITION");
+  progress?.("personal-catalogue-save");
   await btn(page, "Save").click();
   await btn(page, "Activate").click();
   await expect(
@@ -23,6 +30,7 @@ export async function personalProfileJourney(page: Page) {
       .locator("..")
       .getByText("Design fixture", { exact: true }),
   ).toBeVisible();
+  progress?.("personal-catalogue-load");
   await btn(page, "Use my catalogue in the router").click();
   await expect(page).toHaveURL(/\/ai\/router$/u);
   await expect(
@@ -48,6 +56,9 @@ export async function personalProfileJourney(page: Page) {
   page.on("request", monitor);
   try {
     await page.locator("#routing-editor").fill(marker);
+    progress?.("personal-private-intent");
+    // Open the same disclosure the user opens, instead of interacting with hidden controls.
+    await page.locator("summary").filter({ hasText: "Task details" }).click();
     await page.locator("#routing-intent").selectOption("design");
     await page.getByLabel("Review desk", { exact: true }).check();
     await btn(page, "Assess this request").click();
@@ -57,6 +68,7 @@ export async function personalProfileJourney(page: Page) {
       name: "Observations: Design fixture (personal · ChatGPT Web)",
       exact: true,
     });
+    progress?.("personal-private-observations");
     const answers = observer.getByRole("combobox");
     await answers.nth(0).selectOption("current");
     for (let i = 1; i <= 5; i++) {
@@ -78,6 +90,7 @@ export async function personalProfileJourney(page: Page) {
   await btn(page, "Use my profiles").click();
   await btn(page, "Discard and leave").click();
   await expect(page).toHaveURL(/\/ai\/profiles$/u);
+  progress?.("personal-catalogue-archive");
   await btn(page, "Archive").click();
   await btn(page, "Use my catalogue in the router").click();
   await expect(

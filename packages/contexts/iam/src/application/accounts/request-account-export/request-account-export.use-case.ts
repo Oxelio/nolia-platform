@@ -22,13 +22,13 @@ import {
 export class RequestAccountExportUseCase implements RequestAccountExport {
   constructor(
     private readonly policies: AccountSecurityPolicyReader,
-    private readonly reauthentication: Reauthentication,
+    private readonly reauthentication: Pick<Reauthentication, "strong">,
     private readonly store: AccountExportStore,
-    private readonly sessions: SessionRepository,
+    private readonly sessions: Pick<SessionRepository, "findActiveForUser">,
     private readonly audit: AccountAuditData,
     private readonly profiles: AccountProfileData,
     private readonly archive: AccountArchiveBuilder,
-    private readonly tokens: SecurityTokens,
+    private readonly tokens: Pick<SecurityTokens, "identifier">,
   ) {}
   async execute(
     input: RequestAccountExportInput,

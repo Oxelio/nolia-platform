@@ -1,5 +1,6 @@
 import { randomUUID } from "node:crypto";
 
+import { UserIdentifierValueObject } from "@architecture/iam/domain";
 import {
   type IamDatabase,
   KyselyAccountDeletionAdapter,
@@ -20,6 +21,7 @@ import { expect, it } from "vitest";
 
 import { NodeAccountArchiveAdapter } from "#adapters/iam/node-account-archive.adapter";
 
+import { exportPrivateData } from "../../../test/agent-profiles/account-export.js";
 import { disposable, url } from "../../../test/agent-profiles/disposable.js";
 import { authPlugin } from "../../auth.js";
 import { bindPrivateProfiles } from "../../composition-root/agent-profiles.module.js";
@@ -64,9 +66,9 @@ it.skipIf(!url)(
   "uses the real authenticated endpoints and PostgreSQL transaction; isolates another session, admin, races, retained and erased declarations",
   async () =>
     disposable(async (db, api) => {
-      const A = randomUUID(),
-        B = randomUUID(),
-        admin = randomUUID();
+      const A = UserIdentifierValueObject.generate().value,
+        B = UserIdentifierValueObject.generate().value,
+        admin = UserIdentifierValueObject.generate().value;
       const sessions = new Map([
         ["A", A],
         ["A2", A],
@@ -206,6 +208,12 @@ it.skipIf(!url)(
           materialRevision: 2,
           writeVersion: 3,
         });
+        const incomplete = unpack(
+          await a("POST", "", {
+            ...blankDefinition(),
+            name: "Private incomplete draft",
+          }),
+        );
         const rows = await profiles.list(A);
         expect(rows.map((p) => p.id)).not.toContain(foreign.id);
         const auditEvents = await db
@@ -242,6 +250,19 @@ it.skipIf(!url)(
         expect(await exports.take(A, oldId, now)).toEqual(
           new Uint8Array(historical),
         );
+        const exported = await exportPrivateData(api, A);
+        expect(exported.get("manifest.json")).toMatchObject({ version: 4 });
+        const own = exported.get("agent-profiles.json");
+        expect(own).toEqual(
+          expect.arrayContaining([
+            expect.objectContaining({ id: incomplete.id, state: "draft" }),
+            expect.objectContaining({ id: draft.id, state: "active" }),
+            expect.objectContaining({ id: copy.id, state: "archived" }),
+          ]),
+        );
+        expect(JSON.stringify(own)).toContain(definition.instructions);
+        expect(JSON.stringify([...exported])).not.toContain("B PRIVATE 052");
+        expect(JSON.stringify(own)).not.toContain("confirmed-fixture");
         const erase = new KyselyAccountDeletionAdapter(
             api.$pickTables<keyof IamDatabase>(),
             outbox,
@@ -273,7 +294,7 @@ it.skipIf(!url)(
             .select("id")
             .where("owner_id", "=", A)
             .execute(),
-        ).toHaveLength(2);
+        ).toHaveLength(3);
         await db
           .updateTable("iam_account_deletions")
           .set({ cancelled_at: null })
