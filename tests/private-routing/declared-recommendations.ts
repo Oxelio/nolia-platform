@@ -20,8 +20,19 @@ export async function witnessDeclaredCatalogue(
   session: string,
 ) {
   await controls(browser, origin, markers);
+  for (const language of ["en", "fr"] as const) {
+    await witnessLanguage(browser, origin, session, language);
+  }
+}
+
+async function witnessLanguage(
+  browser: Browser,
+  origin: string,
+  session: string,
+  language: Language,
+) {
   const context = await browser.newContext({
-    locale: "en-US",
+    locale: language === "en" ? "en-US" : "fr-FR",
     serviceWorkers: "block",
   });
   try {
@@ -72,7 +83,7 @@ export async function witnessDeclaredCatalogue(
       return seen;
     });
     assert.equal(arbitraryNullIsObserved, true);
-    await verifyDeclaredRecommendations(page);
+    await verifyDeclaredRecommendations(page, language);
     const unexpected = await page.evaluate(async () => {
       await window.__noliaQaFlush();
       return window.__noliaQaReceipts
@@ -95,88 +106,202 @@ export async function witnessDeclaredCatalogue(
   }
 }
 
-/** Run on the ordinary signed-in built Web, with managed analysis disabled. No provider fixture is needed. */
-export async function verifyDeclaredRecommendations(page: Page) {
-  const marker = "FICTIVE-359";
-  const original =
-    "  Nous perdons nos décisions de réunion.\r\nUn journal partagé pourrait-il nous aider ? " +
-    marker +
-    "  ";
+type Language = "en" | "fr";
+const words = {
+  en: {
+    assess: "Assess this request",
+    destination: "Where may the original go?",
+    analyst: "Idea Analyst",
+    planner: "Project Planner",
+    observations: "Observations: ",
+    context: "Identified environment for this request",
+    offer: "Show original for manual handoff",
+    choose: "Choose ",
+    unmet: "Trade-off: Role fit not met.",
+    question: "What do you want to do?",
+    explore:
+      "  We keep losing decisions.\r\nWould a shared journal help? FICTIVE-359  ",
+    plan: "  We agreed to pilot a journal.\n\nPlan its first three steps. FICTIVE-359  ",
+  },
+  fr: {
+    assess: "Évaluer la demande",
+    destination: "Où l’original peut-il être transféré ?",
+    analyst: "Analyste d’idées",
+    planner: "Planificateur de projet",
+    observations: "Observations : ",
+    context: "Contexte identifié pour cette demande",
+    offer: "Afficher l’original pour un transfert manuel",
+    choose: "Choisir ",
+    unmet: "Compromis : Adéquation du rôle non satisfait.",
+    question: "Quelle activité souhaitez-vous accomplir ?",
+    explore:
+      "  Nous perdons nos décisions.\r\nUn journal partagé pourrait-il nous aider ? FICTIVE-359  ",
+    plan: "  Nous avons décidé de tester un journal.\n\nPlanifie ses trois premières étapes. FICTIVE-359  ",
+  },
+} as const;
+
+function controlsFor(page: Page, language: Language) {
+  const ui = words[language];
   const editor = page.locator("#routing-editor");
-  await expect(editor).toBeVisible();
+  const button = (name: string) =>
+    page.getByRole("button", { name, exact: true });
+  const form = (label: string) =>
+    page.getByRole("group", { name: ui.observations + label, exact: true });
+  const attest = async (label: string) => {
+    const group = form(label);
+    await group.getByLabel(ui.context).selectOption("current");
+    for (const select of (await group.getByRole("combobox").all()).slice(1)) {
+      await select.selectOption("confirmed");
+    }
+  };
+  return {
+    ui,
+    editor,
+    form,
+    attest,
+    button,
+    assess: button(ui.assess),
+    offer: button(ui.offer),
+    original: page.locator("#routing-original"),
+    articles: page.locator("article"),
+    local: page.getByLabel("Ollama (local)", { exact: true }),
+    cloud: page.getByLabel("ChatGPT Web", { exact: true }),
+    cloudAnalyst: ui.analyst + " · ChatGPT Web",
+    localAnalyst: ui.analyst + " · Ollama",
+    cloudPlanner: ui.planner + " · ChatGPT Web",
+    localPlanner: ui.planner + " · Ollama",
+  };
+}
+
+async function verifyExploration(
+  page: Page,
+  c: ReturnType<typeof controlsFor>,
+) {
+  const exact = c.ui.explore.replaceAll("\r\n", "\n");
+  await c.editor.fill(c.ui.explore);
+  await expect(c.editor).toHaveValue(exact);
+  await c.assess.click();
+  await expect(page.getByText(c.ui.destination, { exact: true })).toBeVisible();
+  await page.locator("#routing-intent").selectOption("explore");
+  await page.locator("#routing-purpose").fill("FACT-359");
+  await c.local.check();
+  await c.assess.click();
+  await expect(c.articles).toHaveCount(2);
+  await expect(
+    c.articles.filter({ hasText: "Qwen3 Abliterated 8B" }),
+  ).toHaveCount(2);
+  await expect(c.offer).toHaveCount(0);
+  await c.attest(c.localAnalyst);
+  await c.offer.click();
+  await expect(c.original).toHaveValue(exact);
+  await c.cloud.check();
+  await expect(c.original).toHaveCount(0);
+  await c.assess.click();
+  await expect(c.articles).toHaveCount(4);
+  const labels = [
+    c.cloudAnalyst,
+    c.localAnalyst,
+    c.cloudPlanner,
+    c.localPlanner,
+  ];
+  for (const label of labels) {
+    await expect(c.form(label)).toBeVisible();
+    await expect(
+      page.getByRole("heading", { name: label, exact: true }),
+    ).toBeVisible();
+  }
+  for (const label of labels) {
+    await c.attest(label);
+  }
+  await expect(c.articles).toHaveCount(2);
+  await expect(c.button(c.ui.choose + c.cloudAnalyst)).toHaveAttribute(
+    "aria-pressed",
+    "false",
+  );
+  await expect(c.button(c.ui.choose + c.localAnalyst)).toHaveAttribute(
+    "aria-pressed",
+    "false",
+  );
+  await expect(c.offer).toHaveCount(0);
+  await c.button(c.ui.choose + c.localAnalyst).click();
+  await c.offer.click();
+  await expect(c.original).toHaveValue(exact);
+}
+
+async function verifyPlanning(page: Page, c: ReturnType<typeof controlsFor>) {
+  await c.editor.fill(c.ui.plan);
+  await expect(c.original).toHaveCount(0);
+  await page.locator("#routing-intent").selectOption("plan");
+  await c.assess.click();
+  for (const label of [
+    c.cloudAnalyst,
+    c.localAnalyst,
+    c.cloudPlanner,
+    c.localPlanner,
+  ]) {
+    await expect(c.form(label).getByLabel(c.ui.context)).toHaveValue("");
+  }
+  // Existing access for the Analyst in this request does not verify its Planner sibling.
+  await c.attest(c.localAnalyst);
+  await expect(c.articles).toHaveCount(1);
+  await expect(c.articles).toContainText(c.ui.unmet);
+  await expect(c.form(c.localPlanner).getByLabel(c.ui.context)).toHaveValue("");
+  await c.attest(c.cloudAnalyst);
+  await c.attest(c.cloudPlanner);
+  await c.attest(c.localPlanner);
+  await expect(c.articles).toHaveCount(2);
+  await expect(c.button(c.ui.choose + c.cloudPlanner)).toHaveAttribute(
+    "aria-pressed",
+    "false",
+  );
+  await expect(c.button(c.ui.choose + c.localPlanner)).toHaveAttribute(
+    "aria-pressed",
+    "false",
+  );
+  await expect(c.offer).toHaveCount(0);
+  await c.button(c.ui.choose + c.cloudPlanner).click();
+  await c.offer.click();
+  await expect(c.original).toHaveValue(c.ui.plan);
+  await c.editor.fill(c.ui.plan + "!");
+  await c.editor.fill(c.ui.plan);
+  await c.assess.click();
+  await expect(c.offer).toHaveCount(0);
+  await expect(c.form(c.cloudPlanner).getByLabel(c.ui.context)).toHaveValue("");
+
+  // Cloud only. An absent intent is relevant only when both roles are eligible.
+  await c.local.uncheck();
+  await page.locator("#routing-intent").selectOption("");
+  await c.assess.click();
+  await expect(c.articles).toHaveCount(2);
+  await c.attest(c.cloudPlanner);
+  await expect(c.offer).toBeVisible();
+  await c.attest(c.cloudAnalyst);
+  await expect(page.getByText(c.ui.question, { exact: true })).toBeVisible();
+  await expect(c.offer).toHaveCount(0);
+}
+
+/** Ordinary, authenticated, built Web: the optional interpreter is off; private questionnaire answers drive assessment. */
+async function verifyDeclaredRecommendations(page: Page, language: Language) {
+  const c = controlsFor(page, language);
+  await expect(c.editor).toBeVisible();
   await expect(page.locator("#routing-brief")).toHaveCount(0);
   const transfers: string[] = [];
   const origin = new URL(page.url()).origin;
   const observe = (request: Request) => {
     const url = new URL(request.url());
-    const ordinary =
-      url.origin === origin &&
-      request.method() === "GET" &&
-      !url.search &&
-      shellReads.includes(url.pathname);
-    if (!ordinary || request.url().includes(marker)) {
+    if (
+      url.origin !== origin ||
+      request.method() !== "GET" ||
+      url.search ||
+      !shellReads.includes(url.pathname)
+    ) {
       transfers.push(request.resourceType());
     }
   };
   page.on("request", observe);
   try {
-    await editor.fill(original);
-    const exact = original.replaceAll("\r\n", "\n");
-    await expect(editor).toHaveValue(exact);
-    const assess = page.getByRole("button", { name: "Assess this request" });
-    await assess.click();
-    await expect(page.getByText("Where may the original go?")).toBeVisible();
-    await page.locator("#routing-intent").selectOption("explore");
-    await page.locator("#routing-purpose").fill("Private advice FACT-359");
-    const local = page.getByLabel("Ollama (local)", { exact: true });
-    const cloud = page.getByLabel("ChatGPT Web", { exact: true });
-    await local.check();
-    await assess.click();
-    await expect(page.locator("article")).toHaveCount(1);
-    await expect(page.locator("article")).toContainText("Qwen3 Abliterated 8B");
-    const offer = page.getByRole("button", {
-      name: "Show original for manual handoff",
-    });
-    await expect(offer).toHaveCount(0);
-    const attest = async (label: string) => {
-      const area = page.getByRole("group", {
-        name: "Observations: " + label,
-        exact: true,
-      });
-      await area
-        .getByLabel("Identified environment for this request")
-        .selectOption("current");
-      for (const select of (await area.getByRole("combobox").all()).slice(1)) {
-        await select.selectOption("confirmed");
-      }
-    };
-    await attest("Ollama");
-    await offer.click();
-    await expect(page.locator("#routing-original")).toHaveValue(exact);
-    await cloud.check();
-    await expect(page.locator("#routing-original")).toHaveCount(0);
-    await assess.click();
-    await expect(page.locator("article")).toHaveCount(2);
-    await attest("ChatGPT Web");
-    await expect(page.locator("article")).toHaveCount(1);
-    await expect(page.locator("article")).toContainText("GPT-6.2 Sol");
-    await attest("Ollama");
-    await expect(page.getByText("Equally suitable profiles")).toBeVisible();
-    await expect(offer).toHaveCount(0);
-    await page
-      .getByRole("button", { name: "Choose Ollama", exact: true })
-      .click();
-    await offer.click();
-    await expect(page.locator("#routing-original")).toHaveValue(exact);
-    await editor.fill(exact + "!");
-    await editor.fill(exact);
-    await assess.click();
-    await expect(offer).toHaveCount(0);
-    await expect(
-      page
-        .getByRole("group", { name: "Observations: Ollama", exact: true })
-        .getByLabel("Identified environment for this request"),
-    ).toHaveValue("");
+    await verifyExploration(page, c);
+    await verifyPlanning(page, c);
     assert.deepEqual(
       transfers,
       [],

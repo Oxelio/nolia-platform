@@ -1,6 +1,6 @@
 import { useTranslation } from "react-i18next";
 
-import { declaredKind } from "./declarations";
+import { profileLabel } from "./profile-label";
 import { ProfileSettings } from "./ProfileSettings";
 import type { Advice, RoutingCatalogue } from "./routing-adapter";
 
@@ -76,9 +76,7 @@ export function AdvicePanel({
                 onClick={() => choose(c.profile.id)}
               >
                 {t("router.choose", {
-                  id: declaredKind(c.profile)
-                    ? c.profile.harness
-                    : c.profile.id,
+                  id: profileLabel(c.profile, t),
                 })}
               </button>
             )}
@@ -109,6 +107,10 @@ function UnverifiedAdvice({
   readonly catalogue: RoutingCatalogue;
 }) {
   const { t } = useTranslation();
+  const name = (id: string) => {
+    const profile = catalogue.profiles.find((p) => p?.id === id);
+    return profile ? profileLabel(profile, t) : id;
+  };
   return (
     <>
       <h3>
@@ -132,9 +134,7 @@ function UnverifiedAdvice({
         {advice.checks?.map((f) => (
           <li key={f.profileId + ":" + f.facet}>
             {t(f.verifier ? "router.check" : "router.unknown", {
-              id:
-                catalogue.profiles.find((p) => p?.id === f.profileId)
-                  ?.harness ?? f.profileId,
+              id: name(f.profileId),
               facet: t("router.facets." + f.facet),
               owner:
                 f.verifier &&

@@ -49,4 +49,6 @@ pnpm --filter api... run build
 pnpm --filter api exec vitest run test/managed-analysis/transport.spec.ts
 ```
 
+Before enabling the synthetic analyzer, the same signed-in built page is exercised in French and English. Choose private exploration or planning, attest the two roles independently on each permitted destination, verify ties require a selection, and reveal the unchanged original only for a current recommendation. Neither catalogue declarations nor these synthetic checks qualify a real account or model.
+
 The witness creates an ephemeral private CA, closed-loop synthetic session, loopback HTTP choice stand-in, Redis process and temporary browser profile. It verifies both send counts and actual request bodies using the built page and repository Caddyfile. The first minute exercises the replay guard's real continuity quarantine. Absent tools cause an explicit skip, not green end-to-end evidence. No model or real account is needed.
