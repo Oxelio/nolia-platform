@@ -382,3 +382,21 @@ it.skipIf(!url)(
     }),
   30_000,
 );
+
+it.skipIf(!url)(
+  "can undo and reapply 016 only on an empty profile store",
+  async () =>
+    disposable(async (db) => {
+      await migrateDatabase(db, "down");
+      const hasProfiles = async () =>
+        (await db.introspection.getTables()).some(
+          (table) => table.name === "ai_agent_profiles",
+        );
+      expect(await hasProfiles()).toBe(false);
+      await migrateDatabase(db, "up");
+      expect(await hasProfiles()).toBe(true);
+      expect(
+        await db.selectFrom("ai_agent_profiles").select("id").execute(),
+      ).toEqual([]);
+    }),
+);

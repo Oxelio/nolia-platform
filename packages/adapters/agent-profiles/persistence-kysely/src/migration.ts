@@ -31,13 +31,19 @@ async function up(db: Kysely<unknown>) {
 export const agentProfileMigrations: Record<string, Migration> = {
   "016_create_private_agent_profiles": {
     up,
-    down: () => {
-      // The table is also part of account export/erasure. Never remove it through a generic downgrade.
-      return Promise.reject(
-        new Error(
-          "Private profile storage is forward-only. Preserve account export and erasure.",
-        ),
-      );
+    down: async (db) => {
+      // Check and drop under a single exclusive lock: a concurrent writer can never slip between them.
+      await sql`
+        do $guard$
+        begin
+          lock table ai_agent_profiles in access exclusive mode;
+          if exists (select 1 from ai_agent_profiles) then
+            raise exception 'Saved private profiles require a forward migration; preserve account export and erasure.';
+          end if;
+          drop table ai_agent_profiles;
+        end;
+        $guard$
+      `.execute(db);
     },
   },
 };
