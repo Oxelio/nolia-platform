@@ -124,6 +124,7 @@ const accessTokenColumns = [
 ] as const;
 
 const api: AccessInventory = {
+  ai_agent_profiles: writes,
   iam_users: lifecycle,
   iam_login_identities: writes,
   iam_password_authenticators: writes,
@@ -284,6 +285,16 @@ const auditColumns = [
 export const requiredRuntimeColumns: Readonly<
   Record<string, readonly string[]>
 > = {
+  ai_agent_profiles: [
+    "id",
+    "owner_id",
+    "state",
+    "write_version",
+    "material_revision",
+    "definition",
+    "created_at",
+    "updated_at",
+  ],
   audit_events: auditColumns,
   iam_users: [
     "id",

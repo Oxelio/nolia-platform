@@ -35,6 +35,7 @@
     "@architecture/messaging-persistence-kysely": "workspace:*",
     "@architecture/notifications-persistence-kysely": "workspace:*",
     "@mongodb-js/saslprep": "1.6.3",
+    "@nolia/agent-profiles-persistence-kysely": "workspace:*",
     "kysely": "^0.29.4",
     "pg": "^8.22.0"
   },

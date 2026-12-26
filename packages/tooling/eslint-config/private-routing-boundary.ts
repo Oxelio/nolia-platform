@@ -93,7 +93,12 @@ function permitted(root: string, file: string, from: string, spec: string) {
   }
   // The feature has only local presentation/contract dependencies. Core/session remains in the shell.
   if (spec.startsWith(".") || spec.startsWith("#")) {
-    return inside(dest, feature);
+    return (
+      inside(dest, feature) ||
+      /^apps\/web\/src\/features\/profile-presentation\/(?:starters|personal)(?:\.ts)?$/u.test(
+        dest,
+      )
+    );
   }
   return ["react", "react-i18next"].includes(spec);
 }

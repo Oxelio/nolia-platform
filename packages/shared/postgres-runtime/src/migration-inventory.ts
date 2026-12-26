@@ -17,6 +17,7 @@ import {
 } from "@architecture/iam-persistence-kysely";
 import { messagingMigrations } from "@architecture/messaging-persistence-kysely";
 import { notificationMigrations } from "@architecture/notifications-persistence-kysely";
+import { agentProfileMigrations } from "@nolia/agent-profiles-persistence-kysely";
 import type { Migration } from "kysely/migration";
 
 export interface DatabaseMigrationOptions {
@@ -44,5 +45,6 @@ export const getAllMigrations = (
     ...messagingMigrations,
     ...auditMigrations,
     ...notificationMigrations,
+    ...agentProfileMigrations,
   };
 };

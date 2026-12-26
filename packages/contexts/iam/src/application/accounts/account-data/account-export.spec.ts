@@ -11,9 +11,11 @@ describe("account export orchestration", () => {
       fail = vi.fn(async () => undefined);
     const store = {
       reserve: async () => ({ id: "export", status: "pending", created: true }),
-      readData: async () => {
-        throw failure;
-      },
+      readData: async () => ({
+        account: {},
+        requests: {},
+        delegatedAuthorizations: [],
+      }),
       fail,
     };
     const useCase = new RequestAccountExportUseCase(
@@ -22,6 +24,11 @@ describe("account export orchestration", () => {
       store as never,
       { findActiveForUser: async () => [] } as never,
       { exportFor: async () => [] } as never,
+      {
+        exportFor: async () => {
+          throw failure;
+        },
+      },
       {} as never,
       { identifier: () => "export" } as never,
     );
@@ -57,6 +64,7 @@ describe("account export orchestration", () => {
       store as never,
       { findActiveForUser: async () => [session] } as never,
       { exportFor: async () => [] } as never,
+      { exportFor: async () => [{ id: "fixture", state: "draft" }] },
       { build },
       { identifier: () => "export" } as never,
     );
@@ -74,6 +82,8 @@ describe("account export orchestration", () => {
     );
     expect(build).toHaveBeenCalledWith(
       expect.objectContaining({
+        "manifest.json": expect.stringContaining('"version": 4'),
+        "agent-profiles.json": expect.stringContaining("fixture"),
         "sessions.json": expect.stringContaining("expiresAt"),
       }),
     );

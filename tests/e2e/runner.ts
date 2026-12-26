@@ -31,7 +31,7 @@ export function argumentsFor(mode: Mode, origin: string) {
 }
 
 const row =
-  /^(?:chromium|firefox|webkit) E2E-(?:0[1-9]|1[0-5]) (?:passed|failed|skipped|missing|flaky|timedOut|interrupted) \d+ms retries=\d+$/u;
+  /^(?:chromium|firefox|webkit) E2E-(?:0[1-9]|1[0-6]) (?:passed|failed|skipped|missing|flaky|timedOut|interrupted) \d+ms retries=\d+$/u;
 const totals =
   /^suite (?:passed|failed|timedout|interrupted) cases=\d+ missing=\d+ skipped=\d+ duration=\d+ms$/u;
 

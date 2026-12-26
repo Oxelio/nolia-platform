@@ -69,6 +69,9 @@
     "@fastify/cors": "^11.3.0",
     "@fastify/swagger": "^9.8.1",
     "@fastify/swagger-ui": "^6.1.0",
+    "@nolia/agent-profiles": "workspace:*",
+    "@nolia/agent-profiles-persistence-kysely": "workspace:*",
+    "@nolia/managed-analysis": "workspace:*",
     "@sinclair/typebox": "^0.34.52",
     "dotenv": "^17.4.2",
     "fastify": "5.12.8",
@@ -77,8 +80,7 @@
     "kysely": "^0.29.4",
     "pg": "^8.22.0",
     "qrcode": "^1.5.4",
-    "zod": "^4.4.3",
-    "@nolia/managed-analysis": "workspace:*"
+    "zod": "^4.4.3"
   },
   "devDependencies": {
     "@architecture/eslint-config": "workspace:*",

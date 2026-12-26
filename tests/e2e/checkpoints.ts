@@ -11,6 +11,12 @@ export const backupSignOutCheckpoints = {
 export type SignOutPhase = keyof typeof backupSignOutCheckpoints;
 
 const checkpoints = [
+  "personal-catalogue-open",
+  "personal-catalogue-save",
+  "personal-catalogue-load",
+  "personal-private-intent",
+  "personal-private-observations",
+  "personal-catalogue-archive",
   "isolation-accounts",
   "isolation-sessions",
   "preferences-open",

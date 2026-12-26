@@ -11,7 +11,7 @@
     "dev:mcp-gateway": "pnpm --filter mcp-gateway dev",
     "dev:oauth": "node scripts/installation.ts native oauth",
     "dev:worker": "node scripts/installation.ts native worker",
-    "dev:web": "pnpm --filter @nolia/agent-routing --filter @nolia/managed-analysis run build && pnpm --filter web dev",
+    "dev:web": "pnpm --filter @nolia/agent-profiles --filter @nolia/agent-routing --filter @nolia/managed-analysis run build && pnpm --filter web dev",
     "migrate:up": "node scripts/installation.ts dependencies",
     "migrate:down": "pnpm --filter api migrate:down",
     "build": "pnpm -r --if-present run build",

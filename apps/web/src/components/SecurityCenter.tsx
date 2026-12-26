@@ -3,6 +3,7 @@ import { useState } from "react";
 import { useTranslation } from "react-i18next";
 import { Link } from "react-router-dom";
 
+import { announceSessionChange } from "#app/lib/session-change";
 import {
   accountExportDownloadUrl,
   beginMfaEnrollment,
@@ -53,11 +54,17 @@ export function SecurityCenter() {
   });
   const finalize = useMutation({
     mutationFn: () => finalizeMfaEnrollment(backupConfirmationId ?? ""),
-    onSuccess: () => window.location.assign("/signin"),
+    onSuccess: () => {
+      announceSessionChange();
+      window.location.assign("/signin");
+    },
   });
   const disable = useMutation({
     mutationFn: () => disableMfa(password, mfaCode),
-    onSuccess: () => window.location.assign("/signin"),
+    onSuccess: () => {
+      announceSessionChange();
+      window.location.assign("/signin");
+    },
   });
   const createExport = useMutation({
     mutationFn: () => requestAccountExport(password, mfaCode || undefined),

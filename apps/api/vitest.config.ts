@@ -5,6 +5,18 @@ import { defineConfig } from "vitest/config";
 export default defineConfig({
   resolve: {
     alias: {
+      "@nolia/agent-profiles-persistence-kysely": fileURLToPath(
+        new URL(
+          "../../packages/adapters/agent-profiles/persistence-kysely/src/index.ts",
+          import.meta.url,
+        ),
+      ),
+      "@nolia/agent-profiles": fileURLToPath(
+        new URL(
+          "../../packages/contexts/agent-profiles/src/index.ts",
+          import.meta.url,
+        ),
+      ),
       "@architecture/audit-persistence-kysely": fileURLToPath(
         new URL(
           "../../packages/adapters/audit/persistence-kysely/src/index.ts",
@@ -41,6 +53,8 @@ export default defineConfig({
       allowExternal: true,
       include: [
         "src/**/*.ts",
+        "../../packages/adapters/agent-profiles/persistence-kysely/src/**/*.ts",
+        "../../packages/contexts/agent-profiles/src/**/*.ts",
         "test/manual-oauth/**/*.ts",
         "../../packages/adapters/audit/persistence-kysely/src/**/*.ts",
         "../../packages/adapters/iam/persistence-kysely/src/**/*.ts",

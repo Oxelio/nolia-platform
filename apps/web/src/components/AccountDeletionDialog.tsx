@@ -2,6 +2,7 @@ import { useMutation } from "@tanstack/react-query";
 import { type SyntheticEvent, useEffect, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 
+import { announceSessionChange } from "#app/lib/session-change";
 import { ApiRequestError, requestAccountDeletion } from "#services/api";
 
 type PolicyConflictCode =
@@ -40,7 +41,10 @@ export function AccountDeletionDialog({
         gracePeriodDays,
         mfaEnabled ? mfaCode.trim() : undefined,
       ),
-    onSuccess: () => window.location.assign("/"),
+    onSuccess: () => {
+      announceSessionChange();
+      window.location.assign("/");
+    },
     onError: (error: unknown) => {
       const code = error instanceof ApiRequestError ? error.code : "";
       if (

@@ -300,6 +300,12 @@ importers:
       '@fastify/swagger-ui':
         specifier: ^6.1.0
         version: 6.1.0
+      '@nolia/agent-profiles':
+        specifier: workspace:*
+        version: link:../../packages/contexts/agent-profiles
+      '@nolia/agent-profiles-persistence-kysely':
+        specifier: workspace:*
+        version: link:../../packages/adapters/agent-profiles/persistence-kysely
       '@nolia/managed-analysis':
         specifier: workspace:*
         version: link:../../packages/shared/managed-analysis
@@ -613,6 +619,9 @@ importers:
       '@hookform/resolvers':
         specifier: 7.0.6
         version: 7.0.6(@standard-schema/spec@1.1.0)(ajv-formats@3.0.1(ajv@8.20.0))(ajv@8.20.0)(react-hook-form@7.83.0(react@19.2.8))(zod@4.4.3)
+      '@nolia/agent-profiles':
+        specifier: workspace:*
+        version: link:../../packages/contexts/agent-profiles
       '@nolia/agent-routing':
         specifier: workspace:*
         version: link:../../packages/contexts/agent-routing
@@ -795,6 +804,37 @@ importers:
       tsx:
         specifier: ^4.23.1
         version: 4.23.1
+      typescript:
+        specifier: ^5.9.3
+        version: 5.9.3
+      vitest:
+        specifier: ^4.1.10
+        version: 4.1.10(@types/node@25.9.5)(@vitest/coverage-v8@4.1.10)(jsdom@31.0.1)(vite@8.1.5(@types/node@25.9.5)(esbuild@0.28.1)(jiti@2.6.1)(tsx@4.23.1)(yaml@2.9.1))
+
+  packages/adapters/agent-profiles/persistence-kysely:
+    dependencies:
+      '@nolia/agent-profiles':
+        specifier: workspace:*
+        version: link:../../../contexts/agent-profiles
+      kysely:
+        specifier: ^0.29.4
+        version: 0.29.4
+    devDependencies:
+      '@architecture/eslint-config':
+        specifier: workspace:*
+        version: link:../../../tooling/eslint-config
+      '@types/node':
+        specifier: ^25.9.5
+        version: 25.9.5
+      '@vitest/coverage-v8':
+        specifier: ^4.1.10
+        version: 4.1.10(@types/node@25.9.5)(vite@8.1.5(@types/node@25.9.5)(esbuild@0.28.1)(jiti@2.6.1)(tsx@4.23.1)(yaml@2.9.1))(vitest@4.1.10)
+      eslint:
+        specifier: ^9.39.5
+        version: 9.39.5(jiti@2.6.1)(supports-color@7.2.0)
+      prettier:
+        specifier: ^3.9.6
+        version: 3.9.6
       typescript:
         specifier: ^5.9.3
         version: 5.9.3
@@ -1314,6 +1354,27 @@ importers:
         specifier: ^4.1.10
         version: 4.1.10(@types/node@25.9.5)(@vitest/coverage-v8@4.1.10)(jsdom@31.0.1)(vite@8.1.5(@types/node@25.9.5)(esbuild@0.28.1)(jiti@2.6.1)(tsx@4.23.1)(yaml@2.9.1))
 
+  packages/contexts/agent-profiles:
+    devDependencies:
+      '@architecture/eslint-config':
+        specifier: workspace:*
+        version: link:../../tooling/eslint-config
+      '@vitest/coverage-v8':
+        specifier: ^4.1.10
+        version: 4.1.10(@types/node@24.13.3)(vite@8.1.5(@types/node@24.13.3)(esbuild@0.28.1)(jiti@2.6.1)(tsx@4.23.1)(yaml@2.9.1))(vitest@4.1.10)
+      eslint:
+        specifier: ^9.39.5
+        version: 9.39.5(jiti@2.6.1)(supports-color@7.2.0)
+      prettier:
+        specifier: ^3.9.6
+        version: 3.9.6
+      typescript:
+        specifier: ^5.9.3
+        version: 5.9.3
+      vitest:
+        specifier: ^4.1.10
+        version: 4.1.10(@types/node@24.13.3)(@vitest/coverage-v8@4.1.10)(jsdom@31.0.1)(vite@8.1.5(@types/node@24.13.3)(esbuild@0.28.1)(jiti@2.6.1)(tsx@4.23.1)(yaml@2.9.1))
+
   packages/contexts/agent-routing:
     devDependencies:
       '@architecture/eslint-config':
@@ -1555,6 +1616,9 @@ importers:
       '@mongodb-js/saslprep':
         specifier: 1.6.3
         version: 1.6.3
+      '@nolia/agent-profiles-persistence-kysely':
+        specifier: workspace:*
+        version: link:../../adapters/agent-profiles/persistence-kysely
       kysely:
         specifier: ^0.29.4
         version: 0.29.4

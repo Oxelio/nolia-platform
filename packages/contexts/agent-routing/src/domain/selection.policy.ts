@@ -25,7 +25,11 @@ function choices(
     const matches: Preference[] = [],
       unmet: Preference[] = [];
     if (persona) {
-      (v.profile.persona === persona ? matches : unmet).push("persona");
+      const matchesIntent =
+        v.profile.activity === undefined
+          ? v.profile.persona === persona
+          : v.profile.activity === intent;
+      (matchesIntent ? matches : unmet).push("persona");
     }
     if (a.preferReadOnly) {
       (v.profile.capabilities.includes("read-only") ? matches : unmet).push(

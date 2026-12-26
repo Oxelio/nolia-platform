@@ -11,7 +11,7 @@ import type {
 import { checkpointType, isCheckpoint } from "./checkpoints.ts";
 
 // Use tags, not titles: a single journey can cover multiple design groups.
-const group = /^@E2E-(?:0[1-9]|1[0-5])$/u;
+const group = /^@E2E-(?:0[1-9]|1[0-6])$/u;
 const browsers = ["chromium", "firefox", "webkit"];
 
 function outcome(test: TestCase) {
@@ -82,7 +82,7 @@ export default class SummaryReporter implements Reporter {
       }
     }
     // An absent project or evidence group must not turn a partial run green.
-    const missing = expected.length * 15 - covered.size;
+    const missing = expected.length * 16 - covered.size;
     if (missing !== 0) {
       passed = false;
     }

@@ -11,6 +11,7 @@ import {
   cases,
   fixture,
 } from "../../../../../tests/managed-analysis/fixtures.js";
+import { beginLoad, CatalogueLease } from "../profile-presentation/personal";
 import { initialFacts } from "./interaction";
 import { ManagedInterpreter } from "./managed-interpreter";
 import RouterPage from "./RouterPage";
@@ -325,8 +326,10 @@ const analystCloud = "Idea Analyst · ChatGPT Web";
 const analystLocal = "Idea Analyst · Ollama";
 const plannerLocal = "Project Planner · Ollama";
 function fields(label: string) {
-  const box = Array.from(host.querySelectorAll("fieldset")).find(
-    (f) => f.querySelector("legend")?.textContent === "Observations: " + label,
+  const box = Array.from(host.querySelectorAll("fieldset")).find((f) =>
+    f
+      .querySelector("legend")
+      ?.textContent?.startsWith("Observations: " + label + " · "),
   );
   if (!box) {
     throw new Error("Missing observation form: " + label);
@@ -508,8 +511,10 @@ it("names the local Planner independently in French on the card, in missing obse
   ]);
   expect(article.textContent).toContain("découper un objectif");
   advice(label + " : environnement à confirmer");
-  const area = Array.from(host.querySelectorAll("fieldset")).find(
-    (f) => f.querySelector("legend")?.textContent === "Observations : " + label,
+  const area = Array.from(host.querySelectorAll("fieldset")).find((f) =>
+    f
+      .querySelector("legend")
+      ?.textContent?.startsWith("Observations : " + label + " · "),
   );
   const scope = area?.querySelector("select");
   if (!area || !scope) {
@@ -877,3 +882,121 @@ it("expires a managed preview confirmed just before its deadline without waiting
     vi.useRealTimers();
   }
 });
+
+it("recommends the fifth custom profile for its declared activity, not its name, and permits only manual handoff while this lease and its observations remain valid", async () => {
+  const id = "00000000-0000-4000-8000-000000000022";
+  const definition = {
+    name: "Field writer",
+    activity: "design",
+    destination: "Review desk",
+    location: "remote",
+    harness: "ChatGPT Web",
+    model: "GPT-6.2 Sol",
+    variant: "",
+    reasoning: { kind: "fixed", value: "Medium" },
+    persona: "Custom architect",
+    capabilities: ["text"],
+  };
+  const lease = new CatalogueLease(
+    {
+      owner: "A",
+      count: 1,
+      profiles: [{ id, writeVersion: 3, materialRevision: 2, definition }],
+    },
+    "A",
+    1,
+    beginLoad(),
+  );
+  const fetch = vi.fn();
+  vi.stubGlobal("fetch", fetch);
+  await act(async () => root.render(<RouterPage lease={lease} />));
+  expect(host.textContent).toContain("4 common starters + 1 personal");
+  await edit(marker);
+  await input(get("#routing-intent"), "design");
+  await press(destination("Review desk"));
+  await press(btn("Assess this request"));
+  expect(btn("Show original for manual handoff")).toBeUndefined();
+  const label = "Field writer (personal · ChatGPT Web)";
+  await attest(label);
+  advice("Recommended profile");
+  advice("Custom architect");
+  await press(btn("Show original for manual handoff"));
+  expect(get<HTMLTextAreaElement>("#routing-original").value).toBe(marker);
+  expect(fetch).not.toHaveBeenCalled();
+  await act(async () => lease.invalidate());
+  expect(host.querySelector("#routing-original")).toBeNull();
+  expect(btn("Show original for manual handoff")).toBeUndefined();
+  expect(fetch).not.toHaveBeenCalled();
+});
+
+it.each(["en", "fr"])(
+  "identifies each real hosted Ollama recipient and variant before attestation (%s)",
+  async (language) => {
+    await i18n.changeLanguage(language);
+    const french = language === "fr";
+    const make = (n: number) => ({
+      id: "00000000-0000-4000-8000-00000000000" + n,
+      materialRevision: 1,
+      writeVersion: 1,
+      definition: {
+        name: "Twin",
+        activity: "design",
+        harness: "Ollama",
+        model: "Fictional 8B",
+        variant: "variant-" + n,
+        destination: "Studio " + n,
+        location: "remote",
+        reasoning: { kind: "fixed", value: "Thinking on" },
+        persona: "Architect " + n,
+        capabilities: ["text"],
+      },
+    });
+    const lease = new CatalogueLease(
+      { owner: "A", count: 2, profiles: [make(1), make(2)] },
+      "A",
+      1,
+      beginLoad(),
+    );
+    const network = vi.fn();
+    vi.stubGlobal("fetch", network);
+    await act(async () => root.render(<RouterPage lease={lease} />));
+    await edit(marker);
+    await input(get("#routing-intent"), "design");
+    await press(destination("Studio 1"));
+    await press(destination("Studio 2"));
+    await press(btn(i18n.t("router.assess")));
+    const panel = (n: number) => {
+      const fieldset = Array.from(host.querySelectorAll("fieldset")).find(
+        (el) =>
+          el.querySelector("legend")?.textContent?.includes("Studio " + n),
+      );
+      expect(fieldset?.querySelector("legend")?.textContent).toContain(
+        "variant-" + n,
+      );
+      expect(fieldset?.querySelector("legend")?.textContent).toContain(
+        "Architect " + n,
+      );
+      const selects = Array.from(fieldset?.querySelectorAll("select") ?? []);
+      expect(selects[0]?.options[1]?.textContent).toContain(
+        french ? "instance distante Ollama" : "hosted Ollama instance",
+      );
+      expect(selects[0]?.options[1]?.textContent).toContain("Studio " + n);
+      expect(selects[0]?.textContent).not.toContain("ChatGPT");
+      return selects;
+    };
+    const b = panel(2)[0];
+    if (!b) {
+      throw new Error("Missing recipient");
+    }
+    await input(b, "current");
+    const controls = panel(2);
+    for (const c of controls.slice(1)) {
+      await input(c, "confirmed");
+    }
+    expect(panel(1)).toHaveLength(1);
+    expect(panel(1)[0]?.value).toBe("");
+    expect(host.querySelector("article h4")?.textContent).toContain("Twin");
+    expect(host.querySelector("article")?.textContent).toContain("Architect 2");
+    expect(network).not.toHaveBeenCalled();
+  },
+);

@@ -22,15 +22,11 @@ import { expect, it } from "vitest";
 
 import { createPostgresDatabase, type RuntimeDatabase } from "./database.js";
 import { getAllMigrations } from "./migration-inventory.js";
-import {
-  migrateDatabase,
-  prepareDatabase,
-  type RuntimeLogin,
-} from "./preparation.js";
+import { prepareDatabase, type RuntimeLogin } from "./preparation.js";
 import { verifyRuntimeDatabase } from "./runtime-preflight.js";
 
 const integrationUrl = process.env["IAM_INTEGRATION_DATABASE_URL"];
-const migration = "015_isolate_iam_oauth_access_tokens";
+const beforeOAuthIsolation = "014_add_iam_critical_client_attempts";
 const postgresDenied = { code: "42501" };
 const audience = "https://issuer.example.test/mcp";
 
@@ -72,12 +68,12 @@ it.skipIf(!integrationUrl)(
     const worker = runtime(logins.worker);
     try {
       await sql`create database ${sql.id(database)}`.execute(admin);
-      const { [migration]: transition, ...inventory } = getAllMigrations();
-      expect(transition).toBeDefined();
-      const baseline = await new Migrator({
+      // Target the real historical schema, even as later migrations are added.
+      const migrator = new Migrator({
         db: owner,
-        provider: { getMigrations: () => Promise.resolve(inventory) },
-      }).migrateToLatest();
+        provider: { getMigrations: () => Promise.resolve(getAllMigrations()) },
+      });
+      const baseline = await migrator.migrateTo(beforeOAuthIsolation);
       expect(baseline.error).toBeUndefined();
       await initializeIamConfiguration(owner.$pickTables<keyof IamDatabase>());
       const fixture = await seedLegacyState(owner);
@@ -203,8 +199,12 @@ it.skipIf(!integrationUrl)(
 
       // A down migration must also fail once new credentials and facts exist.
       const liveBusiness = await businessState(owner);
-      await expect(migrateDatabase(owner, "down")).rejects.toThrow(
-        "Database migration failed",
+      // Go back across OAuth isolation, not only the newest migration.
+      const rollback = await migrator.migrateTo(beforeOAuthIsolation);
+      expect(rollback.error).toEqual(
+        new Error(
+          "OAuth credential storage requires controlled recovery or a forward migration",
+        ),
       );
       await verifyRuntimeDatabase(api, "api", logins.api.user);
       expect(await businessState(owner)).toEqual(liveBusiness);
