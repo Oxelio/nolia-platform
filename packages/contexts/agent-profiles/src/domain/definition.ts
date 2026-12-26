@@ -120,11 +120,7 @@ function validCapabilities(input: unknown): input is Capability[] {
     new Set(input).size === input.length
   );
 }
-const keys = Object.keys(blankDefinition());
-export function parseDefinition(input: unknown): Definition {
-  if (!shape(input, keys)) {
-    throw new ProfileError("invalid", ["definition"]);
-  }
+function invalidTextFields(input: Record<string, unknown>): string[] {
   const errors: string[] = [];
   for (const name of ["name", "persona"]) {
     if (!plain(input[name], 120)) {
@@ -139,6 +135,14 @@ export function parseDefinition(input: unknown): Definition {
   if (!plain(input.instructions, 4000)) {
     errors.push("instructions");
   }
+  return errors;
+}
+const keys = Object.keys(blankDefinition());
+export function parseDefinition(input: unknown): Definition {
+  if (!shape(input, keys)) {
+    throw new ProfileError("invalid", ["definition"]);
+  }
+  const errors = invalidTextFields(input);
   if (input.activity !== null && !choice(input.activity, activities)) {
     errors.push("activity");
   }
