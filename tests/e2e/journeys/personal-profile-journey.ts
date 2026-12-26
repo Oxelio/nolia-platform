@@ -65,7 +65,7 @@ export async function personalProfileJourney(
     const original = btn(page, "Show original for manual handoff");
     await expect(original).toHaveCount(0);
     const observer = page.getByRole("group", {
-      name: "Observations: Design fixture (personal · ChatGPT Web)",
+      name: "Observations: Design fixture (personal · ChatGPT Web) · Destination: Review desk (Remote) · ChatGPT Web · GPT-6.2 Sol · Variant: Not specified · Reasoning: Medium · Persona: Custom architect",
       exact: true,
     });
     progress?.("personal-private-observations");

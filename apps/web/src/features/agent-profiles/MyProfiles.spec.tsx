@@ -13,6 +13,7 @@ import { describe, expect, it, vi } from "vitest";
 
 import i18n from "#app/i18n";
 
+import { CatalogueHandoff } from "../profile-presentation/personal";
 import MyProfiles from "./MyProfiles";
 const id = "00000000-0000-4000-8000-000000000033",
   now = new Date().toISOString();
@@ -22,9 +23,11 @@ async function exercise(
     press: (name: string, n?: number) => Promise<void>;
     open: ReturnType<typeof vi.fn>;
     changed: ReturnType<typeof vi.fn>;
+    retire: ReturnType<typeof vi.fn>;
+    handoff: CatalogueHandoff;
     set: (label: string, value: string) => Promise<void>;
   }) => Promise<void>,
-  handler: (path: string, init: RequestInit) => Response,
+  handler: (path: string, init: RequestInit) => Response | Promise<Response>,
 ) {
   vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
   vi.stubGlobal(
@@ -36,7 +39,9 @@ async function exercise(
   document.body.append(host);
   const root = createRoot(host),
     open = vi.fn(),
-    changed = vi.fn();
+    changed = vi.fn(),
+    retire = vi.fn(),
+    handoff = new CatalogueHandoff();
   const press = async (name: string, n = 0) => {
     const b = Array.from(host.querySelectorAll("button")).filter(
       (v) => v.textContent === name,
@@ -72,12 +77,15 @@ async function exercise(
         <MyProfiles
           owner="A"
           lifetime={1}
+          sessionView="session-A"
+          retire={retire}
+          handoff={handoff}
           open={open}
           materialChange={changed}
         />,
       ),
     );
-    await fn({ host, press, set, open, changed });
+    await fn({ host, press, set, open, changed, retire, handoff });
   } finally {
     await act(async () => root.unmount());
     host.remove();
@@ -174,6 +182,100 @@ describe("private management controls", () => {
           );
         }
         return ok({ owner: "A", count: 1, profiles: [] });
+      },
+    );
+  });
+  it("binds every request to the session that opened the form and retires it only on a real refusal", async () => {
+    const draft = newDraft(
+      id,
+      { ...blankDefinition(), name: "Private A row" },
+      now,
+    );
+    let response: "offline" | "changed" = "offline";
+    await exercise(
+      async ({ host, press, set, retire }) => {
+        await press("New blank draft");
+        await set("Profile name", "Unsaved A");
+        await press("Save");
+        expect(host.querySelector("form")).not.toBeNull();
+        expect(host.textContent).toContain("Private A row");
+        expect(retire).not.toHaveBeenCalled();
+        response = "changed";
+        await press("Save");
+        expect(retire).toHaveBeenCalledExactlyOnceWith("A", "session-A");
+        expect(host.querySelector("form")).toBeNull();
+        expect(host.textContent).not.toContain("Private A row");
+      },
+      (_path, init) => {
+        expect(new Headers(init.headers).get("x-nolia-session-view")).toBe(
+          "session-A",
+        );
+        if (init.method === "GET") {
+          return ok([draft]);
+        }
+        if (response === "offline") {
+          throw new TypeError("offline");
+        }
+        return Response.json(
+          { error: { code: "agent-profiles.session-changed" } },
+          { status: 412 },
+        );
+      },
+    );
+  });
+  it("does not revive a catalogue withdrawn during the explicit read; a fresh explicit attempt may open it", async () => {
+    let finish!: (response: Response) => void,
+      reads = 0;
+    const pending = new Promise<Response>((resolve) => {
+      finish = resolve;
+    });
+    await exercise(
+      async ({ host, press, open, handoff }) => {
+        await press("Use my catalogue in the router");
+        expect(reads).toBe(1);
+        const valid = change(
+          newDraft(
+            id,
+            {
+              ...blankDefinition(),
+              name: "Withdrawn design",
+              activity: "design",
+              harness: "ChatGPT Web",
+              model: "GPT-6.2 Sol",
+              destination: "Studio A",
+              location: "remote",
+              persona: "Designer",
+              instructions: "Synthetic instructions",
+              reasoning: { kind: "fixed", value: "Medium" },
+              capabilities: ["text"],
+            },
+            now,
+          ),
+          1,
+          { kind: "activate" },
+          now,
+        );
+        handoff.notify("A", id);
+        await act(async () =>
+          finish(
+            ok({ owner: "A", count: 1, profiles: [snapshotRecord(valid)] }),
+          ),
+        );
+        expect(open).not.toHaveBeenCalled();
+        expect(host.querySelector('[role="alert"]')).not.toBeNull();
+        expect(reads).toBe(1);
+        await press("Use my catalogue in the router");
+        expect(reads).toBe(2);
+        expect(open).toHaveBeenCalledTimes(1);
+        expect(open.mock.calls[0]?.[0].profiles).toEqual([]);
+      },
+      (path) => {
+        if (!path.endsWith("active-catalogue")) {
+          return ok([]);
+        }
+        return ++reads === 1
+          ? pending
+          : ok({ owner: "A", count: 0, profiles: [] });
       },
     );
   });

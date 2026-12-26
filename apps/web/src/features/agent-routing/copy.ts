@@ -217,6 +217,11 @@ export const routerCopy = {
     "Resource: {{resource}} · Action: {{action}} · Purpose: {{purpose}}.",
   ],
   observeProfile: ["Observations : {{name}}", "Observations: {{name}}"],
+  observationTuple: [
+    "Destination : {{destination}} ({{location}}) · {{harness}} · {{model}} · Variante : {{variant}} · Réflexion : {{effort}} · Persona : {{persona}}",
+    "Destination: {{destination}} ({{location}}) · {{harness}} · {{model}} · Variant: {{variant}} · Reasoning: {{effort}} · Persona: {{persona}}",
+  ],
+  noVariant: ["Non précisée", "Not specified"],
   environmentContext: [
     "Contexte identifié pour cette demande",
     "Identified environment for this request",
@@ -226,20 +231,31 @@ export const routerCopy = {
     "I have not identified the environment",
   ],
   currentContext: {
-    local: [
-      "Mon installation Ollama actuelle",
-      "My current Ollama installation",
+    account: [
+      "Mon compte {{harness}} actuel pour {{destination}}",
+      "My current {{harness}} account for {{destination}}",
     ],
-    remote: ["Mon compte ChatGPT Web actuel", "My current ChatGPT Web account"],
+    local: [
+      "Mon installation locale {{harness}} pour {{destination}}",
+      "My local {{harness}} installation for {{destination}}",
+    ],
+    hosted: [
+      "Mon instance distante {{harness}} pour {{destination}}",
+      "My hosted {{harness}} instance for {{destination}}",
+    ],
   },
   otherContext: {
-    local: [
-      "Une autre installation précise que je gère",
-      "Another specific installation I manage",
+    account: [
+      "Un autre compte {{harness}} que je gère pour {{destination}}",
+      "Another {{harness}} account I manage for {{destination}}",
     ],
-    remote: [
-      "Un autre compte précis que je gère",
-      "Another specific account I manage",
+    local: [
+      "Une autre installation locale {{harness}} que je gère pour {{destination}}",
+      "Another local {{harness}} installation I manage for {{destination}}",
+    ],
+    hosted: [
+      "Une autre instance distante {{harness}} que je gère pour {{destination}}",
+      "Another hosted {{harness}} instance I manage for {{destination}}",
     ],
   },
   contextHint: [

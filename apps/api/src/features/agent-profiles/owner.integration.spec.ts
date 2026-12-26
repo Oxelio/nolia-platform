@@ -10,6 +10,7 @@ import {
   KyselyOutboxWriterAdapter,
   type MessagingDatabase,
 } from "@architecture/messaging-persistence-kysely";
+import { migrateDatabase } from "@architecture/postgres-runtime/preparation";
 import {
   blankDefinition,
   type Definition,
@@ -20,11 +21,13 @@ import type { Kysely } from "kysely";
 import { expect, it } from "vitest";
 
 import { NodeAccountArchiveAdapter } from "#adapters/iam/node-account-archive.adapter";
+import { authPlugin } from "#app/auth";
+import { bindPrivateProfiles } from "#composition-root/agent-profiles.module";
+import { createGetCurrentAccountController } from "#iam/get-current-account/get-current-account.controller";
+import { getCurrentAccountRouteOptions } from "#iam/get-current-account/get-current-account.route-options";
 
 import { exportPrivateData } from "../../../test/agent-profiles/account-export.js";
 import { disposable, url } from "../../../test/agent-profiles/disposable.js";
-import { authPlugin } from "../../auth.js";
-import { bindPrivateProfiles } from "../../composition-root/agent-profiles.module.js";
 import { privateProfileRoutes } from "./routes.js";
 const origin = "https://nolia.test",
   base = "/v1/me/agent-profiles",
@@ -50,12 +53,12 @@ const outbox = (trx: Kysely<IamDatabase>) =>
       }>()
       .$pickTables<keyof MessagingDatabase>(),
   );
-function client(app: FastifyInstance, token: string) {
+function client(app: FastifyInstance, token: string, view: string) {
   return (method: "GET" | "POST" | "PUT", suffix = "", body?: object) =>
     app.inject({
       method,
       url: base + suffix,
-      headers: { cookie: "sid=" + token, origin },
+      headers: { cookie: "sid=" + token, origin, "x-nolia-session-view": view },
       ...(body ? { payload: body } : {}),
     });
 }
@@ -111,12 +114,50 @@ it.skipIf(!url)(
       await app.register(privateProfileRoutes(profiles, origin), {
         prefix: "/v1",
       });
+      await app.register(async (iam) => {
+        iam.addHook("preHandler", iam.authenticate);
+        iam.get(
+          "/v1/iam/me",
+          getCurrentAccountRouteOptions,
+          createGetCurrentAccountController({
+            execute: async ({ actorUserId }) => ({
+              success: true,
+              value: {
+                userId: actorUserId,
+                email: null,
+                isEmailVerified: false,
+                role: "user",
+                loginIdentifiers: [],
+                createdAt: now.toISOString(),
+                updatedAt: now.toISOString(),
+              },
+            }),
+          }),
+        );
+      });
       await app.ready();
-      const a = client(app, "A"),
-        a2 = client(app, "A2"),
-        b = client(app, "B");
+      const sessionFor = async (token: string) => {
+        const response = await app.inject({
+          url: "/v1/iam/me",
+          headers: { cookie: "sid=" + token },
+        });
+        expect(response.statusCode).toBe(200);
+        const view: unknown = response.json().data.sessionView;
+        if (typeof view !== "string" || !view || view === token) {
+          throw new Error("Missing session view");
+        }
+        return view;
+      };
+      const aView = await sessionFor("A"),
+        a2View = await sessionFor("A2"),
+        bView = await sessionFor("B");
+      const a = client(app, "A", aView),
+        a2 = client(app, "A2", a2View),
+        b = client(app, "B", bView);
       try {
-        expect((await client(app, "absent")("GET")).statusCode).toBe(401);
+        expect((await client(app, "absent", aView)("GET")).statusCode).toBe(
+          401,
+        );
         expect(
           (
             await app.inject({
@@ -163,8 +204,24 @@ it.skipIf(!url)(
         const foreign = unpack(
           await b("POST", "", { ...definition, name: "B PRIVATE 052" }),
         );
+        // The same old editor cannot read a different account, write its draft there, or cross a new same-owner session.
+        expect(aView).not.toEqual(a2View);
+        for (const current of ["B", "A2"]) {
+          const stale = client(app, current, aView);
+          for (const response of [
+            await stale("GET"),
+            await stale("POST", "", definition),
+            await stale("GET", "/active-catalogue"),
+          ]) {
+            expect(response.statusCode).toBe(412);
+            expect(response.json()).toEqual({
+              error: { code: "agent-profiles.session-changed" },
+            });
+          }
+        }
+        expect((await b("GET")).json().data).toEqual([foreign]);
         for (const token of ["B", "Admin"]) {
-          const visit = client(app, token);
+          const visit = client(app, token, await sessionFor(token));
           expect((await visit("GET")).body).not.toContain(draft.id);
           expect(
             (await visit("GET", "/active-catalogue")).json().data.count,
@@ -250,6 +307,11 @@ it.skipIf(!url)(
         expect(await exports.take(A, oldId, now)).toEqual(
           new Uint8Array(historical),
         );
+        // Use the ordinary preparation entry point, not just the migration object.
+        await expect(migrateDatabase(db, "down")).rejects.toThrow(
+          "Database migration failed",
+        );
+        expect(unpack(await a("GET", id)).id).toBe(draft.id);
         const exported = await exportPrivateData(api, A);
         expect(exported.get("manifest.json")).toMatchObject({ version: 4 });
         const own = exported.get("agent-profiles.json");

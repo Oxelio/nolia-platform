@@ -73,6 +73,10 @@ export const profileCopy = {
     "Champs à vérifier : {{fields}}.",
     "Check these fields: {{fields}}.",
   ],
+  sessionChanged: [
+    "La session a changé. Rouvrez Mes profils pour continuer.",
+    "The session changed. Reopen My profiles to continue.",
+  ],
   failure: [
     "Impossible de terminer cette action. Aucune autre configuration n’a été choisie.",
     "Could not complete this action. No other configuration was chosen.",

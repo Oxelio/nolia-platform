@@ -10,11 +10,15 @@ import { BrowserRouter, Router } from "react-router-dom";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import App from "./App";
+import { profileChanges } from "./features/profile-presentation/changes";
+import { CatalogueHandoff } from "./features/profile-presentation/personal";
 import i18n from "./i18n";
+import { announceSessionChange } from "./lib/session-change";
 import type { CurrentUser } from "./services/api";
 
 const account = (id: string): CurrentUser => ({
   userId: id,
+  sessionView: "view:" + id,
   email: null,
   createdAt: "2026-01-01",
   updatedAt: "2026-01-01",
@@ -480,4 +484,184 @@ it("requires explicit management load, admits one personal declaration in the ex
   await click(button("Assess this request"));
   expect(f.mock.calls).toHaveLength(seen);
   expect(JSON.stringify(f.mock.calls)).not.toContain("PRIVATE-TASK");
+});
+
+it("dismisses a retired manager rather than painting a delayed response across account lifetimes", async () => {
+  window.history.replaceState(null, "", "/ai/profiles");
+  const delayed = deferred<Response>();
+  const profilePath = "/v1/me/agent-profiles";
+  let owner = "A",
+    visits = 0;
+  const emptyRow = (id: string, name: string) => ({
+    id,
+    state: "draft",
+    writeVersion: 1,
+    materialRevision: 1,
+    createdAt: "2026-01-01",
+    updatedAt: "2026-01-01",
+    definition: {
+      name,
+      activity: null,
+      harness: "",
+      destination: "",
+      location: null,
+      model: "",
+      variant: "",
+      reasoning: null,
+      persona: "",
+      instructions: "",
+      capabilities: [],
+    },
+  });
+  const requests = stub((p, init) => {
+    if (p === me) {
+      return response(account(owner));
+    }
+    if (p === unread) {
+      return response({ count: 0 });
+    }
+    if (p === caps) {
+      return publicCaps();
+    }
+    if (p === profilePath) {
+      expect(new Headers(init.headers).get("x-nolia-session-view")).toBe(
+        "view:" + owner,
+      );
+      if (owner === "B") {
+        return response([emptyRow("b", "Visible B")]);
+      }
+      return ++visits === 1
+        ? response([emptyRow("a", "Private A")])
+        : delayed.promise;
+    }
+    throw new Error("Unscheduled request");
+  });
+  await mount();
+  const button = (label: string) =>
+    Array.from(host.querySelectorAll("button")).find(
+      (el) => el.textContent === label,
+    );
+  await vi.waitFor(() => expect(host.textContent).toContain("Private A"));
+  await click(button("Edit"));
+  expect(host.querySelector("form")).not.toBeNull();
+  await click(button("Reload list"));
+  owner = "B";
+  await act(async () => {
+    await client.invalidateQueries({ queryKey: ["currentUser"] });
+  });
+  await vi.waitFor(() => expect(host.textContent).toContain("Visible B"));
+  await act(async () => delayed.resolve(response([emptyRow("a", "Stale A")])));
+  expect(host.textContent).not.toContain("Private A");
+  expect(host.textContent).not.toContain("Stale A");
+  expect(host.querySelector("form")).toBeNull();
+  expect(requests.mock.calls.filter(([p]) => p === profilePath)).toHaveLength(
+    3,
+  );
+});
+
+it("discards the private editor on a confirmed cross-tab session change without treating that notice as an identity", async () => {
+  let active = true;
+  const f = stub((p) => {
+    if (p === me) {
+      return active ? response(account("old")) : refuse();
+    }
+    if (p === caps) {
+      return publicCaps();
+    }
+    return response({ count: 0 });
+  });
+  await mount();
+  await waitEditor();
+  await input(editor(), "Old private text");
+  active = false;
+  await act(async () => {
+    announceSessionChange();
+    await vi.waitFor(() =>
+      expect(client.getQueryData(["currentUser"])).toBeNull(),
+    );
+  });
+  await vi.waitFor(() => expect(editor()).toBeNull());
+  expect(client.getQueryData(["currentUser"])).toBeNull();
+  expect(f.mock.calls.every(([p]) => [me, unread, caps].includes(p))).toBe(
+    true,
+  );
+});
+
+it("hears a material change in another tab during a management read and requires a new deliberate load", async () => {
+  window.history.replaceState(null, "", "/ai/profiles");
+  const owner = "owner-A",
+    path = "/v1/me/agent-profiles",
+    id = "00000000-0000-4000-8000-000000000033";
+  const delayed = deferred<Response>(),
+    fresh = { owner, count: 0, profiles: [] };
+  let reads = 0;
+  stub((p) => {
+    if (p === me) {
+      return response(account(owner));
+    }
+    if (p === unread) {
+      return response({ count: 0 });
+    }
+    if (p === path) {
+      return response([]);
+    }
+    if (p === path + "/active-catalogue") {
+      return ++reads === 1 ? delayed.promise : response(fresh);
+    }
+    throw new Error("Unscheduled request");
+  });
+  const button = () =>
+    Array.from(host.querySelectorAll("button")).find(
+      (el) => el.textContent === "Use my catalogue in the router",
+    );
+  await mount();
+  await vi.waitFor(() => expect(button()?.disabled).toBe(false));
+  await click(button());
+  const delivery = vi.spyOn(CatalogueHandoff.prototype, "notify");
+  const bus = profileChanges(owner, vi.fn());
+  try {
+    await act(async () => {
+      bus.publish(id);
+      await vi.waitFor(() => expect(delivery).toHaveBeenCalledWith(owner, id));
+    });
+    await act(async () =>
+      delayed.resolve(
+        response({
+          ...fresh,
+          count: 1,
+          profiles: [
+            {
+              id,
+              writeVersion: 1,
+              materialRevision: 1,
+              definition: {
+                name: "Archived",
+                activity: "design",
+                harness: "ChatGPT Web",
+                destination: "Desk",
+                location: "remote",
+                model: "GPT-6.2 Sol",
+                variant: "",
+                reasoning: { kind: "fixed", value: "Medium" },
+                persona: "Owner",
+                capabilities: ["text"],
+              },
+            },
+          ],
+        }),
+      ),
+    );
+    expect(location.pathname).toBe("/ai/profiles");
+    expect(host.querySelector('[role="alert"]')).not.toBeNull();
+    expect(editor()).toBeNull();
+    expect(reads).toBe(1);
+    await click(button());
+    await waitEditor();
+    expect(host.textContent).toContain("4 common starters + 0 personal");
+    expect(host.textContent).not.toContain("Archived");
+    expect(reads).toBe(2);
+  } finally {
+    bus.close();
+    delivery.mockRestore();
+  }
 });

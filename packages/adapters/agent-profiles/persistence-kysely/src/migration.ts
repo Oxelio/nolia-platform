@@ -31,8 +31,13 @@ async function up(db: Kysely<unknown>) {
 export const agentProfileMigrations: Record<string, Migration> = {
   "016_create_private_agent_profiles": {
     up,
-    down: async (db) => {
-      await db.schema.dropTable("ai_agent_profiles").execute();
+    down: () => {
+      // The table is also part of account export/erasure. Never remove it through a generic downgrade.
+      return Promise.reject(
+        new Error(
+          "Private profile storage is forward-only. Preserve account export and erasure.",
+        ),
+      );
     },
   },
 };

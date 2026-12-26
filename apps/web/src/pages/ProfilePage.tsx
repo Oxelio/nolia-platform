@@ -25,6 +25,7 @@ import { useTranslation } from "react-i18next";
 import { Link } from "react-router-dom";
 
 import { apiErrorKey, errorMessage } from "#app/lib/error-feedback";
+import { announceSessionChange } from "#app/lib/session-change";
 import { SecurityCenter } from "#components/SecurityCenter";
 import { SessionSummary } from "#components/SessionSummary";
 import { accountDisplayIdentifier, type CurrentUser } from "#services/api";
@@ -137,6 +138,7 @@ export function ProfilePage({ user }: Readonly<ProfilePageProps>) {
           session.sessionId === revokedSessionId && session.isCurrent,
       );
       if (revokedCurrentSession) {
+        announceSessionChange();
         queryClient.setQueryData(["currentUser"], null);
         window.location.assign("/signin");
         return;
@@ -161,6 +163,7 @@ export function ProfilePage({ user }: Readonly<ProfilePageProps>) {
   const signOutMutation = useMutation({
     mutationFn: signOut,
     onSuccess: () => {
+      announceSessionChange();
       queryClient.setQueryData(["currentUser"], null);
       window.location.assign("/signin");
     },

@@ -85,3 +85,24 @@ it("anchors expiry at request start and never renews after rollback, stale route
   expect(box.forRouter("next", "A", 4, true)).toBeNull();
   expect(snapshotLifetime).toBe(900000);
 });
+
+it("only retires reads of the notified owner, including while loading; old attempts cannot cancel a later one", () => {
+  const box = new CatalogueHandoff();
+  const old = box.beginRead("A", 1);
+  box.notify("A", id);
+  const retry = box.beginRead("A", 1);
+  old.cancel();
+  box.notify("B", id);
+  const data = { owner: "A", count: 1, profiles: [profile] };
+  expect(() => old.finish(data)).toThrow("changed_catalogue");
+  const valid = retry.finish(data);
+  box.stage(valid);
+  expect(valid.valid()).toBe(true);
+  box.notify("B", id);
+  expect(valid.valid()).toBe(true);
+  box.notify("A", id);
+  expect(valid.valid()).toBe(false);
+  const discarded = box.beginRead("A", 2);
+  box.clear();
+  expect(() => discarded.finish(data)).toThrow("changed_catalogue");
+});

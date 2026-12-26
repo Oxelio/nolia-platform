@@ -5,6 +5,8 @@ import {
 } from "@nolia/agent-profiles";
 import type { FastifyPluginAsync, FastifyReply, FastifyRequest } from "fastify";
 
+import { sessionView } from "#helpers/session-view";
+
 import { contract, replyShape } from "./contracts.js";
 const base = "/me/agent-profiles";
 const status = {
@@ -20,6 +22,12 @@ async function respond(
 ) {
   if (!request.auth) {
     return reply.code(401).send({ error: { code: "authentication.required" } });
+  }
+  // A stale tab may still send the current cookie; only the authenticated subject selects rows.
+  if (request.headers["x-nolia-session-view"] !== sessionView(request.auth)) {
+    return reply
+      .code(412)
+      .send({ error: { code: "agent-profiles.session-changed" } });
   }
   try {
     return reply.send({ data: await run(request.auth.userId) });

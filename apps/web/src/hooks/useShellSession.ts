@@ -1,8 +1,9 @@
 import { useQuery, useQueryClient } from "@tanstack/react-query";
-import { useLayoutEffect, useRef, useState } from "react";
+import { useCallback, useLayoutEffect, useRef, useState } from "react";
 import { flushSync } from "react-dom";
 import { useMatch } from "react-router-dom";
 
+import { onSessionChange } from "#app/lib/session-change";
 import {
   profilesPath,
   profilesSignIn,
@@ -36,19 +37,59 @@ export function useShellSession(location: {
     ),
   );
   const user = identity.data;
-  const observed = useRef({ generation: 0, id: user?.userId, onRouter });
+  const observed = useRef({
+    generation: 0,
+    id: user?.userId,
+    view: user?.sessionView,
+    onRouter,
+  });
   useLayoutEffect(() => {
     const state = observed.current;
-    if (state.id !== user?.userId) {
+    if (state.id !== user?.userId || state.view !== user?.sessionView) {
       state.generation++;
     }
     state.id = user?.userId;
+    state.view = user?.sessionView;
     state.onRouter = onRouter;
     return () => {
       state.onRouter = false;
     };
-  }, [user?.userId, onRouter]);
+  }, [user?.userId, user?.sessionView, onRouter]);
 
+  const retire = useCallback(
+    (owner: string, view?: string) => {
+      const state = observed.current;
+      const cached = client.getQueryData<CurrentUser | null>(identityKey);
+      if (
+        !state.onRouter ||
+        cached?.userId !== owner ||
+        cached.sessionView !== view
+      ) {
+        return;
+      }
+      state.generation++;
+      // A real refusal or a known session replacement closes the old private lifetime before any stale read can finish.
+      void client.cancelQueries(
+        { queryKey: identityKey, exact: true },
+        { revert: false },
+      );
+      flushSync(() => {
+        client.setQueryData(identityKey, null);
+        setLifetime(state.generation);
+      });
+      void client.invalidateQueries({
+        queryKey: identityKey,
+        exact: true,
+        refetchType: "none",
+      });
+    },
+    [client],
+  );
+  useLayoutEffect(() => {
+    if (onRouter && user) {
+      return onSessionChange(() => retire(user.userId, user.sessionView));
+    }
+  }, [onRouter, user, retire]);
   const unread = useQuery({
     queryKey: ["notification-unread", user?.userId ?? null],
     enabled: Boolean(user) && !suspended,
@@ -67,22 +108,7 @@ export function useShellSession(location: {
           generation === state.generation &&
           client.getQueryData<CurrentUser | null>(identityKey)?.userId === owner
         ) {
-          state.generation++;
-          // Cancel stale reads before clearing; never let a retired IAM completion repopulate the cache.
-          void client.cancelQueries(
-            { queryKey: identityKey, exact: true },
-            { revert: false },
-          );
-          flushSync(() => {
-            client.setQueryData(identityKey, null);
-            setLifetime(state.generation);
-          });
-          // One existing IAM query can confirm a new lifetime. No router poll or probe.
-          void client.invalidateQueries({
-            queryKey: identityKey,
-            exact: true,
-            refetchType: "none",
-          });
+          retire(owner, state.view);
         }
         throw error;
       }
@@ -121,8 +147,14 @@ export function useShellSession(location: {
   const cached = client.getQueryData<CurrentUser | null>(identityKey);
   return {
     identity,
+    retire,
     onPrivateEditor: routerMatch !== null,
-    user: onRouter && cached?.userId !== user?.userId ? null : user,
+    user:
+      onRouter &&
+      (cached?.userId !== user?.userId ||
+        cached?.sessionView !== user?.sessionView)
+        ? null
+        : user,
     unread,
     suspended,
     lifetime,

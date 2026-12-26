@@ -4,16 +4,22 @@ import {
   type Definition,
   type PersonalProfile,
 } from "@nolia/agent-profiles";
-import { useEffect, useState } from "react";
+import { useCallback, useEffect, useLayoutEffect, useState } from "react";
 import { useTranslation } from "react-i18next";
 
-import { beginLoad, CatalogueLease } from "../profile-presentation/personal";
+import {
+  type CatalogueHandoff,
+  type CatalogueLease,
+} from "../profile-presentation/personal";
 import { localVariant, starters } from "../profile-presentation/starters";
 import * as api from "./client";
 import { ProfileForm } from "./ProfileForm";
 interface Props {
   owner: string;
   lifetime: number;
+  sessionView: string;
+  retire(owner: string, view: string): void;
+  handoff: CatalogueHandoff;
   open(catalogue: CatalogueLease | null): void;
   materialChange(id: string): void;
 }
@@ -48,6 +54,9 @@ function ActionButton({
 export default function MyProfiles({
   owner,
   lifetime,
+  sessionView,
+  retire,
+  handoff,
   open,
   materialChange,
 }: Readonly<Props>) {
@@ -64,20 +73,50 @@ export default function MyProfiles({
     d: Definition;
   } | null>(null);
   const [requests] = useState(() => new Set<AbortController>());
+  const failure = useCallback(
+    (cause: unknown) => {
+      if (cause instanceof api.ManagementSessionEnded) {
+        for (const request of requests) {
+          request.abort();
+        }
+        setRows([]);
+        setEditor(null);
+        setLoaded(false);
+        setInvalid([]);
+        setNotice("");
+        setError("sessionChanged");
+        retire(owner, sessionView);
+        return;
+      }
+      const error = cause instanceof api.ManagementError ? cause : null;
+      setInvalid(error?.fields ?? []);
+      setError(failureLabel(error?.code));
+    },
+    [owner, sessionView, retire, requests],
+  );
+  useLayoutEffect(
+    () => () => {
+      for (const request of requests) {
+        request.abort();
+      }
+      requests.clear();
+    },
+    [owner, sessionView, lifetime, requests],
+  );
   useEffect(() => {
     const ctrl = new AbortController();
     requests.add(ctrl);
     void api
-      .list(ctrl.signal)
+      .list({ signal: ctrl.signal, sessionView })
       .then((result) => {
         if (!ctrl.signal.aborted) {
           setRows(result);
           setLoaded(true);
         }
       })
-      .catch(() => {
+      .catch((cause: unknown) => {
         if (!ctrl.signal.aborted) {
-          setError("failure");
+          failure(cause);
         }
       })
       .finally(() => {
@@ -86,15 +125,11 @@ export default function MyProfiles({
           setBusy(false);
         }
       });
-    return () => {
-      ctrl.abort();
-      for (const request of requests) {
-        request.abort();
-      }
-      requests.clear();
-    };
-  }, [owner, lifetime, requests]);
-  async function perform(task: (signal: AbortSignal) => Promise<void>) {
+    return () => ctrl.abort();
+  }, [owner, lifetime, sessionView, requests, failure]);
+  async function perform(
+    task: (request: api.ManagementRequest) => Promise<void>,
+  ) {
     if (busy) {
       return;
     }
@@ -105,12 +140,10 @@ export default function MyProfiles({
     const ctrl = new AbortController();
     requests.add(ctrl);
     try {
-      await task(ctrl.signal);
+      await task({ signal: ctrl.signal, sessionView });
     } catch (e) {
       if (!ctrl.signal.aborted) {
-        const failure = e instanceof api.ManagementError ? e : null;
-        setInvalid(failure?.fields ?? []);
-        setError(failureLabel(failure?.code));
+        failure(e);
       }
     } finally {
       requests.delete(ctrl);
@@ -140,7 +173,7 @@ export default function MyProfiles({
     const { p, d } = editor;
     void perform(async (s) => {
       const next = p ? await api.save(p, d, s) : await api.create(d, s);
-      if (!s.aborted) {
+      if (!s.signal.aborted) {
         replace(next, p ?? undefined);
       }
     });
@@ -154,24 +187,28 @@ export default function MyProfiles({
         kind === "copy"
           ? await api.copyProfile(p, s)
           : await api.transition(p, kind, s);
-      if (!s.aborted) {
+      if (!s.signal.aborted) {
         replace(next, kind === "copy" ? undefined : p);
       }
     });
   }
   function requestCatalogue() {
     void perform(async (s) => {
-      const start = beginLoad(),
-        raw = await api.snapshot(s);
-      if (!s.aborted) {
-        open(new CatalogueLease(raw, owner, lifetime, start));
+      const attempt = handoff.beginRead(owner, lifetime);
+      try {
+        const raw = await api.snapshot(s);
+        if (!s.signal.aborted) {
+          open(attempt.finish(raw));
+        }
+      } finally {
+        attempt.cancel();
       }
     });
   }
   function reload() {
     void perform(async (s) => {
       const next = await api.list(s);
-      if (!s.aborted) {
+      if (!s.signal.aborted) {
         setRows(next);
         setLoaded(true);
         setEditor(null);

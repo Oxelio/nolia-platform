@@ -14,6 +14,7 @@ import {
   errorMessage,
   fieldErrorMessage,
 } from "#app/lib/error-feedback";
+import { announceSessionChange } from "#app/lib/session-change";
 import { signInDestination } from "#app/lib/sign-in-destination";
 import { LoginIdentifierField } from "#components/LoginIdentifierField";
 import {
@@ -48,6 +49,7 @@ export function SignInPage() {
   const { search, hash } = useLocation();
   const queryClient = useQueryClient();
   async function finishSignIn() {
+    announceSessionChange();
     const continuation = signInDestination(search, hash);
     await queryClient.invalidateQueries({ queryKey: ["currentUser"] });
     navigate(continuation, { replace: true });

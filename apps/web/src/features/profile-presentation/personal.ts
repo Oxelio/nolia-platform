@@ -165,7 +165,28 @@ export class CatalogueLease {
 }
 /** Kept in the authenticated shell only; never in navigation state, storage or a URL. */
 export class CatalogueHandoff {
+  #reading: { owner: string } | null = null;
   #pending: CatalogueLease | null = null;
+  beginRead(owner: string, lifetime: number) {
+    const token = { owner },
+      start = beginLoad();
+    this.#reading = token;
+    const cancel = () => {
+      if (this.#reading === token) {
+        this.#reading = null;
+      }
+    };
+    return {
+      finish: (input: unknown) => {
+        if (this.#reading !== token) {
+          throw new Error("changed_catalogue");
+        }
+        cancel();
+        return new CatalogueLease(input, owner, lifetime, start);
+      },
+      cancel,
+    };
+  }
   #active: { key: string; lease: CatalogueLease } | null = null;
   stage(lease: CatalogueLease) {
     this.clear();
@@ -189,12 +210,17 @@ export class CatalogueHandoff {
     return lease;
   }
   clear() {
+    this.#reading = null;
     this.#pending = null;
     this.#active = null;
   }
-  notify(id: string) {
+  notify(owner: string, id: string) {
+    // While reading we cannot know which IDs the server snapshot contains.
+    if (this.#reading?.owner === owner) {
+      this.#reading = null;
+    }
     for (const lease of [this.#active?.lease, this.#pending]) {
-      if (lease?.profiles.some((p) => p.id === id)) {
+      if (lease?.owner === owner && lease.profiles.some((p) => p.id === id)) {
         lease.invalidate();
       }
     }

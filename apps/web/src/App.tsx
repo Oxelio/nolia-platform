@@ -94,8 +94,15 @@ const ConnectedApplications = lazy(() =>
 
 function App() {
   const location = useLocation();
-  const { identity, user, unread, suspended, lifetime, onPrivateEditor } =
-    useShellSession(location);
+  const {
+    identity,
+    user,
+    unread,
+    suspended,
+    lifetime,
+    onPrivateEditor,
+    retire,
+  } = useShellSession(location);
   const { isLoading, isPending } = identity;
   const [handoff] = useState(() => new CatalogueHandoff());
   const go = useNavigate(),
@@ -106,14 +113,17 @@ function App() {
     if (!subject) {
       return;
     }
-    const bus = profileChanges(subject, (id) => handoff.notify(id));
+    const bus = profileChanges(subject, (id) => handoff.notify(subject, id));
     changes.current = bus;
     return () => {
       bus.close();
       changes.current = null;
     };
   }, [subject, handoff]);
-  useLayoutEffect(() => () => handoff.clear(), [handoff, subject, lifetime]);
+  useLayoutEffect(
+    () => () => handoff.clear(),
+    [handoff, subject, user?.sessionView, lifetime],
+  );
   useLayoutEffect(() => {
     if (!onPrivateEditor) {
       handoff.clear();
@@ -244,10 +254,21 @@ function App() {
     if (location.search || location.hash) {
       return <Navigate to={manager ? profilesPath : routerPath} replace />;
     }
+    const privateKey = JSON.stringify([
+      user.userId,
+      user.sessionView,
+      lifetime,
+    ]);
     if (manager) {
+      if (!user.sessionView) {
+        return <p role="alert">{t("router.identityUnavailable")}</p>;
+      }
       return (
         <ManagementPage
-          key={user.userId + ":" + lifetime}
+          key={privateKey}
+          sessionView={user.sessionView}
+          retire={retire}
+          handoff={handoff}
           owner={user.userId}
           lifetime={lifetime}
           open={receive}
@@ -257,7 +278,7 @@ function App() {
     }
     return (
       <RouterPage
-        key={user.userId + ":" + lifetime + ":" + location.key}
+        key={privateKey + ":" + location.key}
         subject={user.userId}
         lease={handoff.forRouter(
           location.key,
