@@ -104,6 +104,12 @@ function App() {
     retire,
   } = useShellSession(location);
   const { isLoading, isPending } = identity;
+  // A paused background identity read can resume fetching with stale, previously
+  // successful data. Do not expose a suspended private view until that read settles.
+  const [waitForResumedRead, setWaitForResumedRead] = useState(false);
+  if (!identity.isFetching && waitForResumedRead !== identity.isPaused) {
+    setWaitForResumedRead(identity.isPaused);
+  }
   const [handoff] = useState(() => new CatalogueHandoff());
   const go = useNavigate(),
     navigation = useNavigationType();
@@ -241,40 +247,58 @@ function App() {
       </main>
     </div>
   );
-  function renderRouter(manager: boolean) {
-    if (suspended || identity.isPending || identity.fetchStatus === "paused") {
+  function identityNotice() {
+    if (
+      suspended ||
+      identity.isPending ||
+      identity.isPaused ||
+      waitForResumedRead
+    ) {
       return <output className="block">{t("common.loading")}</output>;
     }
     if (identity.isError) {
       return <p role="alert">{t("router.identityUnavailable")}</p>;
     }
-    if (!user) {
-      return <Navigate to={manager ? profilesSignIn : routerSignIn} replace />;
+    return null;
+  }
+  function renderRouter(manager: boolean) {
+    const notice = identityNotice();
+    if (suspended || !user) {
+      return (
+        notice ?? (
+          <Navigate to={manager ? profilesSignIn : routerSignIn} replace />
+        )
+      );
     }
     if (location.search || location.hash) {
-      return <Navigate to={manager ? profilesPath : routerPath} replace />;
+      return (
+        notice ?? <Navigate to={manager ? profilesPath : routerPath} replace />
+      );
     }
+    // The catalogue and its consumer must agree on the actual authenticated session,
+    // including a new sign-in for the same account, before any private view is rendered.
     const privateKey = JSON.stringify([
       user.userId,
       user.sessionView,
       lifetime,
     ]);
-    if (manager) {
-      if (!user.sessionView) {
-        return <p role="alert">{t("router.identityUnavailable")}</p>;
-      }
+    if (manager && user.sessionView) {
       return (
         <ManagementPage
-          key={privateKey}
+          key={privateKey + ":" + location.key}
           sessionView={user.sessionView}
+          sessionKey={privateKey}
+          identityNotice={notice}
           retire={retire}
           handoff={handoff}
           owner={user.userId}
-          lifetime={lifetime}
           open={receive}
           materialChange={(id) => changes.current?.publish(id)}
         />
       );
+    }
+    if (manager || notice) {
+      return notice ?? <p role="alert">{t("router.identityUnavailable")}</p>;
     }
     return (
       <RouterPage
@@ -283,7 +307,7 @@ function App() {
         lease={handoff.forRouter(
           location.key,
           user.userId,
-          lifetime,
+          privateKey,
           navigation === "PUSH",
         )}
         manage={() => go(profilesPath)}

@@ -414,7 +414,10 @@ describe("integrated private router in the ordinary shell", () => {
   });
 });
 
-it("requires explicit management load, admits one personal declaration in the existing shell, and never fetches management data on private editing or Stay", async () => {
+function stubProfileShell(
+  identityResponse: () => Response | Promise<Response>,
+  activeRead?: () => Promise<Response>,
+) {
   const def = {
     name: "My 5th",
     activity: "design",
@@ -428,9 +431,12 @@ it("requires explicit management load, admits one personal declaration in the ex
     capabilities: ["text"],
   };
   const base = "/v1/me/agent-profiles";
-  const f = stub((p) => {
+  return stub((p) => {
     if (p === me) {
-      return response(account("one"));
+      return identityResponse();
+    }
+    if (p === caps) {
+      return publicCaps();
     }
     if (p === unread) {
       return response({ count: 0 });
@@ -439,25 +445,34 @@ it("requires explicit management load, admits one personal declaration in the ex
       return response([]);
     }
     if (p === base + "/active-catalogue") {
-      return response({
-        owner: "one",
-        count: 1,
-        profiles: [
-          {
-            id: "00000000-0000-4000-8000-000000000023",
-            writeVersion: 2,
-            materialRevision: 2,
-            definition: def,
-          },
-        ],
-      });
+      return (
+        activeRead?.() ??
+        response({
+          owner: "one",
+          count: 1,
+          profiles: [
+            {
+              id: "00000000-0000-4000-8000-000000000023",
+              writeVersion: 2,
+              materialRevision: 2,
+              definition: def,
+            },
+          ],
+        })
+      );
     }
     throw Error("unexpected request " + p);
   });
-  const button = (name: string) =>
-    Array.from(host.querySelectorAll("button")).find(
-      (el) => el.textContent === name,
-    );
+}
+function button(name: string) {
+  return Array.from(host.querySelectorAll("button")).find(
+    (el) => el.textContent === name,
+  );
+}
+
+it("requires explicit management load, admits one personal declaration in the existing shell, and never fetches management data on private editing or Stay", async () => {
+  const f = stubProfileShell(() => response(account("one")));
+  const base = "/v1/me/agent-profiles";
   await mount();
   await waitEditor();
   await input(editor(), "PRIVATE-TASK-NEVER-SEND");
@@ -484,6 +499,164 @@ it("requires explicit management load, admits one personal declaration in the ex
   await click(button("Assess this request"));
   expect(f.mock.calls).toHaveLength(seen);
   expect(JSON.stringify(f.mock.calls)).not.toContain("PRIVATE-TASK");
+});
+
+async function refreshIdentity() {
+  await act(async () => {
+    await client.invalidateQueries({ queryKey: ["currentUser"] });
+  });
+}
+async function loadPersonal() {
+  await vi.waitFor(() =>
+    expect(button("Use my catalogue in the router")?.disabled).toBe(false),
+  );
+  await click(button("Use my catalogue in the router"));
+  await waitEditor();
+}
+
+it("drops the active personal catalogue before rendering a new session of the same account and requires an explicit reload", async () => {
+  window.history.replaceState(null, "", "/ai/profiles");
+  let identity = account("one");
+  const calls = stubProfileShell(() => response(identity));
+  const reads = () =>
+    calls.mock.calls.filter(([p]) => p.endsWith("/active-catalogue")).length;
+  await mount();
+  await loadPersonal();
+  expect(host.textContent).toContain("4 common starters + 1 personal");
+  expect(host.textContent).toContain("Design desk");
+  await input(editor(), "previous session");
+  identity = { ...identity, sessionView: "new-session" };
+  await refreshIdentity();
+  await vi.waitFor(() => expect(editor()?.value).toBe(""));
+  expect(host.textContent).not.toContain("4 common starters + 1 personal");
+  expect(host.textContent).not.toContain("Design desk");
+  expect(reads()).toBe(1);
+  await click(button("Use my profiles"));
+  await loadPersonal();
+  expect(host.textContent).toContain("Design desk");
+  expect(reads()).toBe(2);
+});
+
+it("ignores an in-flight catalogue reply after a same-account session replacement", async () => {
+  window.history.replaceState(null, "", "/ai/profiles");
+  const delayed = deferred<Response>();
+  let identity = account("one");
+  const calls = stubProfileShell(
+    () => response(identity),
+    () => delayed.promise,
+  );
+  await mount();
+  await vi.waitFor(() =>
+    expect(button("Use my catalogue in the router")?.disabled).toBe(false),
+  );
+  await click(button("Use my catalogue in the router"));
+  identity = { ...identity, sessionView: "new-session" };
+  await refreshIdentity();
+  await vi.waitFor(() =>
+    expect(button("Use my catalogue in the router")?.disabled).toBe(false),
+  );
+  await act(async () =>
+    delayed.resolve(response({ owner: "one", count: 0, profiles: [] })),
+  );
+  expect(location.pathname).toBe("/ai/profiles");
+  expect(editor()).toBeNull();
+  expect(
+    calls.mock.calls.filter(([p]) => p.endsWith("/active-catalogue")),
+  ).toHaveLength(1);
+});
+
+it.each([
+  "same session",
+  "new session",
+  "other account",
+  "refused",
+  "departure",
+] as const)(
+  "hides an unsaved profile during an IAM outage and restores it only for the same uninterrupted manager (%s)",
+  async (recovery) => {
+    window.history.replaceState(null, "", "/ai/profiles");
+    const previous = account("one");
+    let identity = () => response(previous);
+    const calls = stubProfileShell(() => identity());
+    await mount();
+    await vi.waitFor(() =>
+      expect(button("New blank draft")?.disabled).toBe(false),
+    );
+    await click(button("New blank draft"));
+    const name = () => host.querySelector<HTMLInputElement>("form input");
+    await input(name(), "tab-only draft");
+    identity = () => error(503, "service.unavailable");
+    await refreshIdentity();
+    await vi.waitFor(() =>
+      expect(host.querySelector('main [role="alert"]')).not.toBeNull(),
+    );
+    expect(name()).toBeNull();
+    expect(button("Save")).toBeUndefined();
+    if (recovery === "departure") {
+      await click(host.querySelector<HTMLAnchorElement>('nav a[href="/"]'));
+    }
+    identity = () => {
+      if (recovery === "refused") {
+        return refuse();
+      }
+      if (recovery === "other account") {
+        return response(account("two"));
+      }
+      if (recovery === "new session") {
+        return response({ ...previous, sessionView: "renewed" });
+      }
+      return response(previous);
+    };
+    await refreshIdentity();
+    if (recovery === "refused") {
+      await vi.waitFor(() => expect(location.pathname).toBe("/signin"));
+      identity = () => response(previous);
+      await refreshIdentity();
+    } else if (recovery === "departure") {
+      await click(
+        host.querySelector<HTMLAnchorElement>('nav a[href="/ai/profiles"]'),
+      );
+    }
+    await vi.waitFor(() =>
+      expect(button("New blank draft")?.disabled).toBe(false),
+    );
+    if (recovery === "same session") {
+      expect(name()?.value).toBe("tab-only draft");
+    } else {
+      expect(name()).toBeNull();
+    }
+    expect(calls.mock.calls.every(([, init]) => init.method === "GET")).toBe(
+      true,
+    );
+    expect(JSON.stringify(calls.mock.calls)).not.toContain("tab-only draft");
+  },
+);
+
+it("keeps a paused manager draft hidden while the resumed identity request is still in flight", async () => {
+  window.history.replaceState(null, "", "/ai/profiles");
+  const user = account("one");
+  const resumed = deferred<Response>();
+  let identityReads = 0;
+  stubProfileShell(() =>
+    ++identityReads === 1 ? response(user) : resumed.promise,
+  );
+  await mount();
+  await vi.waitFor(() =>
+    expect(button("New blank draft")?.disabled).toBe(false),
+  );
+  await click(button("New blank draft"));
+  const name = () => host.querySelector<HTMLInputElement>("form input");
+  await input(name(), "survives pause");
+  await act(async () => {
+    onlineManager.setOnline(false);
+    void client.invalidateQueries({ queryKey: ["currentUser"] });
+  });
+  await vi.waitFor(() => expect(name()).toBeNull());
+  await act(async () => onlineManager.setOnline(true));
+  await vi.waitFor(() => expect(identityReads).toBe(2));
+  expect(name()).toBeNull();
+  await act(async () => resumed.resolve(response(user)));
+  await vi.waitFor(() => expect(name()?.value).toBe("survives pause"));
 });
 
 it("dismisses a retired manager rather than painting a delayed response across account lifetimes", async () => {

@@ -86,18 +86,18 @@ export class CatalogueLease {
   readonly #listeners = new Set<() => void>();
   readonly profiles: readonly PersonalDeclaration[];
   readonly owner: string;
-  readonly lifetime: number;
+  readonly sessionKey: string;
   readonly start: ReturnType<typeof beginLoad>;
   private readonly now: SnapshotClock;
   constructor(
     input: unknown,
     owner: string,
-    lifetime: number,
+    sessionKey: string,
     start: ReturnType<typeof beginLoad>,
     now: SnapshotClock = clock,
   ) {
     this.owner = owner;
-    this.lifetime = lifetime;
+    this.sessionKey = sessionKey;
     this.start = start;
     this.now = now;
     if (
@@ -167,7 +167,7 @@ export class CatalogueLease {
 export class CatalogueHandoff {
   #reading: { owner: string } | null = null;
   #pending: CatalogueLease | null = null;
-  beginRead(owner: string, lifetime: number) {
+  beginRead(owner: string, sessionKey: string) {
     const token = { owner },
       start = beginLoad();
     this.#reading = token;
@@ -182,7 +182,7 @@ export class CatalogueHandoff {
           throw new Error("changed_catalogue");
         }
         cancel();
-        return new CatalogueLease(input, owner, lifetime, start);
+        return new CatalogueLease(input, owner, sessionKey, start);
       },
       cancel,
     };
@@ -192,18 +192,18 @@ export class CatalogueHandoff {
     this.clear();
     this.#pending = lease;
   }
-  forRouter(key: string, owner: string, lifetime: number, pushed: boolean) {
+  forRouter(key: string, owner: string, sessionKey: string, pushed: boolean) {
     if (
       this.#active?.key === key &&
       this.#active.lease.owner === owner &&
-      this.#active.lease.lifetime === lifetime
+      this.#active.lease.sessionKey === sessionKey
     ) {
       return this.#active.lease;
     }
     const lease = this.#pending;
     this.#pending = null;
     this.#active = null;
-    if (!pushed || lease?.owner !== owner || lease.lifetime !== lifetime) {
+    if (!pushed || lease?.owner !== owner || lease.sessionKey !== sessionKey) {
       return null;
     }
     this.#active = { key, lease };

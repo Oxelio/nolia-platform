@@ -904,7 +904,7 @@ it("recommends the fifth custom profile for its declared activity, not its name,
       profiles: [{ id, writeVersion: 3, materialRevision: 2, definition }],
     },
     "A",
-    1,
+    "view-A",
     beginLoad(),
   );
   const fetch = vi.fn();
@@ -954,7 +954,7 @@ it.each(["en", "fr"])(
     const lease = new CatalogueLease(
       { owner: "A", count: 2, profiles: [make(1), make(2)] },
       "A",
-      1,
+      "view-A",
       beginLoad(),
     );
     const network = vi.fn();

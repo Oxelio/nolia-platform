@@ -76,7 +76,7 @@ async function exercise(
       root.render(
         <MyProfiles
           owner="A"
-          lifetime={1}
+          sessionKey="view-1"
           sessionView="session-A"
           retire={retire}
           handoff={handoff}

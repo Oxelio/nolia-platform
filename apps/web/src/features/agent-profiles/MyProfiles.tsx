@@ -4,7 +4,13 @@ import {
   type Definition,
   type PersonalProfile,
 } from "@nolia/agent-profiles";
-import { useCallback, useEffect, useLayoutEffect, useState } from "react";
+import {
+  type ReactElement,
+  useCallback,
+  useEffect,
+  useLayoutEffect,
+  useState,
+} from "react";
 import { useTranslation } from "react-i18next";
 
 import {
@@ -16,7 +22,7 @@ import * as api from "./client";
 import { ProfileForm } from "./ProfileForm";
 interface Props {
   owner: string;
-  lifetime: number;
+  sessionKey: string;
   sessionView: string;
   retire(owner: string, view: string): void;
   handoff: CatalogueHandoff;
@@ -51,15 +57,35 @@ function ActionButton({
     </button>
   );
 }
+type EditorDraft = { p: PersonalProfile | null; d: Definition } | null;
+
+/** Scoped by the shell to this route entry and confirmed session. During identity
+ * uncertainty only the unsaved draft remains in memory, not a mounted CRUD client. */
 export default function MyProfiles({
+  identityNotice = null,
+  ...props
+}: Readonly<Props & { identityNotice?: ReactElement | null }>) {
+  const [editor, setEditor] = useState<EditorDraft>(null);
+  return (
+    identityNotice ?? (
+      <ManagementControls {...props} editor={editor} setEditor={setEditor} />
+    )
+  );
+}
+
+function ManagementControls({
   owner,
-  lifetime,
+  sessionKey,
   sessionView,
   retire,
   handoff,
   open,
   materialChange,
-}: Readonly<Props>) {
+  editor,
+  setEditor,
+}: Readonly<
+  Props & { editor: EditorDraft; setEditor: (value: EditorDraft) => void }
+>) {
   const { t } = useTranslation();
   const f = (k: string) => t("profiles." + k);
   const [rows, setRows] = useState<readonly PersonalProfile[]>([]),
@@ -68,10 +94,6 @@ export default function MyProfiles({
     [error, setError] = useState(""),
     [notice, setNotice] = useState(""),
     [invalid, setInvalid] = useState<readonly string[]>([]);
-  const [editor, setEditor] = useState<{
-    p: PersonalProfile | null;
-    d: Definition;
-  } | null>(null);
   const [requests] = useState(() => new Set<AbortController>());
   const failure = useCallback(
     (cause: unknown) => {
@@ -92,7 +114,7 @@ export default function MyProfiles({
       setInvalid(error?.fields ?? []);
       setError(failureLabel(error?.code));
     },
-    [owner, sessionView, retire, requests],
+    [owner, sessionView, retire, requests, setEditor],
   );
   useLayoutEffect(
     () => () => {
@@ -101,7 +123,7 @@ export default function MyProfiles({
       }
       requests.clear();
     },
-    [owner, sessionView, lifetime, requests],
+    [owner, sessionView, sessionKey, requests],
   );
   useEffect(() => {
     const ctrl = new AbortController();
@@ -126,7 +148,7 @@ export default function MyProfiles({
         }
       });
     return () => ctrl.abort();
-  }, [owner, lifetime, sessionView, requests, failure]);
+  }, [owner, sessionKey, sessionView, requests, failure]);
   async function perform(
     task: (request: api.ManagementRequest) => Promise<void>,
   ) {
@@ -194,7 +216,7 @@ export default function MyProfiles({
   }
   function requestCatalogue() {
     void perform(async (s) => {
-      const attempt = handoff.beginRead(owner, lifetime);
+      const attempt = handoff.beginRead(owner, sessionKey);
       try {
         const raw = await api.snapshot(s);
         if (!s.signal.aborted) {

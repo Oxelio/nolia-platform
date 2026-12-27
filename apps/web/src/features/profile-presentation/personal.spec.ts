@@ -36,7 +36,7 @@ function clock() {
 it("rejects partial, duplicate, foreign, broken or overdisclosing reads atomically; accepts genuinely empty", () => {
   const now = clock(),
     start = beginLoad(now),
-    make = (v: unknown) => new CatalogueLease(v, "A", 1, start, now);
+    make = (v: unknown) => new CatalogueLease(v, "A", "view-1", start, now);
   for (const wrong of [
     { owner: "A", count: 2, profiles: [profile] },
     { owner: "B", count: 0, profiles: [] },
@@ -67,30 +67,30 @@ it("anchors expiry at request start and never renews after rollback, stale route
   const lease = new CatalogueLease(
     { owner: "A", count: 1, profiles: [profile] },
     "A",
-    3,
+    "view-3",
     start,
     now,
   );
   const box = new CatalogueHandoff();
   box.stage(lease);
-  expect(box.forRouter("x", "A", 3, true)).toBe(lease);
-  expect(box.forRouter("x", "A", 3, true)).toBe(lease);
+  expect(box.forRouter("x", "A", "view-3", true)).toBe(lease);
+  expect(box.forRouter("x", "A", "view-3", true)).toBe(lease);
   now.move(-3600000, 7 * 60000);
   expect(lease.valid()).toBe(false);
-  expect(box.forRouter("y", "A", 3, false)).toBeNull();
-  expect(box.forRouter("x", "A", 3, false)).toBeNull();
+  expect(box.forRouter("y", "A", "view-3", false)).toBeNull();
+  expect(box.forRouter("x", "A", "view-3", false)).toBeNull();
   box.stage(lease);
-  expect(box.forRouter("new", "B", 3, true)).toBeNull();
+  expect(box.forRouter("new", "B", "view-3", true)).toBeNull();
   box.stage(lease);
-  expect(box.forRouter("next", "A", 4, true)).toBeNull();
+  expect(box.forRouter("next", "A", "view-4", true)).toBeNull();
   expect(snapshotLifetime).toBe(900000);
 });
 
 it("only retires reads of the notified owner, including while loading; old attempts cannot cancel a later one", () => {
   const box = new CatalogueHandoff();
-  const old = box.beginRead("A", 1);
+  const old = box.beginRead("A", "view-1");
   box.notify("A", id);
-  const retry = box.beginRead("A", 1);
+  const retry = box.beginRead("A", "view-1");
   old.cancel();
   box.notify("B", id);
   const data = { owner: "A", count: 1, profiles: [profile] };
@@ -102,7 +102,7 @@ it("only retires reads of the notified owner, including while loading; old attem
   expect(valid.valid()).toBe(true);
   box.notify("A", id);
   expect(valid.valid()).toBe(false);
-  const discarded = box.beginRead("A", 2);
+  const discarded = box.beginRead("A", "view-2");
   box.clear();
   expect(() => discarded.finish(data)).toThrow("changed_catalogue");
 });
