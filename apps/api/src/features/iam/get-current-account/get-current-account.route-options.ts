@@ -21,6 +21,7 @@ export const getCurrentAccountRouteOptions = {
       200: Type.Object({
         data: Type.Object({
           userId: Type.String(),
+          sessionView: Type.String(),
           loginIdentifiers: Type.Array(
             Type.Object({
               kind: Type.Union([

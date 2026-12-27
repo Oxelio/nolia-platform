@@ -3,6 +3,7 @@
 import i18n from "i18next";
 import { initReactI18next } from "react-i18next";
 
+import { profileCopy } from "./features/agent-profiles/copy";
 import { routerCopy } from "./features/agent-routing/copy";
 
 export type Language = "fr" | "en";
@@ -25,6 +26,7 @@ const getInitialLanguage = (): Language => {
 // without duplicating the entire resource schema for each locale.
 const localizedCopy = {
   router: routerCopy,
+  profiles: profileCopy,
   delegatedConsent: {
     title: ["Autoriser une application", "Authorize an application"],
     account: ["Compte connecté : {{account}}", "Signed in as {{account}}"],

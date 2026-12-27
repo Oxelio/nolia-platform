@@ -7,6 +7,7 @@ import type {
 import type { FastifyReply } from "fastify";
 
 import { sendControllerResponse } from "#helpers/send-response";
+import { sessionView } from "#helpers/session-view";
 import { type AuthenticatedRequest } from "#types/controller-response";
 
 import { GetCurrentAccountPresenter } from "./get-current-account.presenter.js";
@@ -32,7 +33,11 @@ export function createGetCurrentAccountController(useCase: GetCurrentAccount) {
 
     const result = await useCase.execute(command);
 
-    const response = GetCurrentAccountPresenter.toPresentation(result);
+    reply.header("Cache-Control", "private, no-store");
+    const response = GetCurrentAccountPresenter.toPresentation(
+      result,
+      sessionView(auth),
+    );
 
     return sendControllerResponse(reply, response);
   };

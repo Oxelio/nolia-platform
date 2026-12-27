@@ -41,6 +41,7 @@ export function validAnswers(v: unknown): v is Answers {
     (v.intent === null || oneOf(intents, v.intent)) &&
     capabilityList(v.required) &&
     typeof v.preferReadOnly === "boolean" &&
+    (v.localOnly === undefined || typeof v.localOnly === "boolean") &&
     (v.priority === null || oneOf(["persona", "read-only"], v.priority)) &&
     (v.allowedDestinations === null || textArray(v.allowedDestinations))
   );
@@ -58,6 +59,11 @@ function validProfile(v: unknown): v is Profile {
       v.destination,
     ].every(label) ||
     !oneOf(["local", "remote"], v.location) ||
+    (v.activity !== undefined && !oneOf(intents, v.activity)) ||
+    (v.origin === "personal" &&
+      (!label(v.name) ||
+        !Number.isSafeInteger(v.materialRevision) ||
+        Number(v.materialRevision) < 1)) ||
     !capabilityList(v.capabilities)
   ) {
     return false;

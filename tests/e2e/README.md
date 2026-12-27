@@ -166,3 +166,5 @@ identifier. Stop on any mismatch. Remove only verified container IDs with
 the exact tagged references with `docker image rm`. Recheck all lists.
 Remove only the matching run's private temporary directory after verifying
 its path, owner and suffix. Never prune Docker or remove shared build caches.
+
+- E2E-16: a signed-in person copies a common profile into a private draft, activates it, explicitly loads the catalogue and confirms the fifth configuration in the existing router. The original task stays in the browser. Archiving removes the profile from the next load.

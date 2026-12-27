@@ -1,5 +1,6 @@
 import { useTranslation } from "react-i18next";
 
+import { localVariant } from "./declarations";
 import {
   type Answer,
   type Change,
@@ -8,9 +9,36 @@ import {
   type ObservationPanel,
 } from "./observations";
 import { profileLabel } from "./profile-label";
-import type { TaskFacts } from "./routing-adapter";
+import type { RoutingProfile, TaskFacts } from "./routing-adapter";
 import { controlStyle } from "./TaskDetails";
 
+type Translate = (key: string, values?: Record<string, string>) => string;
+function attestation(profile: RoutingProfile, t: Translate) {
+  const personal = profile.origin === "personal";
+  const fallback = profile.location === "local" ? localVariant : "";
+  const variant = personal ? profile.variant : fallback;
+  const persona = personal
+    ? profile.persona
+    : t("router.personas." + profile.persona);
+  return t("router.observationTuple", {
+    destination: profile.destination,
+    location: t("profiles." + profile.location),
+    harness: profile.harness,
+    model: profile.model,
+    variant: variant || t("router.noVariant"),
+    effort:
+      profile.effort === "not-configurable"
+        ? t("profiles.nonconfig")
+        : profile.effort,
+    persona,
+  });
+}
+function contextKind(profile: RoutingProfile) {
+  if (profile.harness === "ChatGPT Web") {
+    return "account";
+  }
+  return profile.location === "remote" ? "hosted" : "local";
+}
 export function ObservationControls({
   panels,
   facts,
@@ -43,7 +71,8 @@ export function ObservationControls({
           className="rounded-xl border border-slate-700 p-3"
         >
           <legend>
-            {t("router.observeProfile", { name: profileLabel(profile, t) })}
+            {t("router.observeProfile", { name: profileLabel(profile, t) })} ·{" "}
+            {attestation(profile, t)}
           </legend>
           <label>
             {t("router.environmentContext")}
@@ -56,10 +85,16 @@ export function ObservationControls({
             >
               <option value="">{t("router.notIdentified")}</option>
               <option value="current">
-                {t("router.currentContext." + profile.location)}
+                {t("router.currentContext." + contextKind(profile), {
+                  harness: profile.harness,
+                  destination: profile.destination,
+                })}
               </option>
               <option value="alternate">
-                {t("router.otherContext." + profile.location)}
+                {t("router.otherContext." + contextKind(profile), {
+                  harness: profile.harness,
+                  destination: profile.destination,
+                })}
               </option>
             </select>
           </label>

@@ -303,6 +303,7 @@ export type {
   AccountDeletionStore,
   AccountExportStore,
   AccountExportView,
+  AccountProfileData,
   AffectedUserDeliveryEligibility,
   AffectedUserDeliveryEligibilityReader,
   DeletionRequest,

@@ -8,12 +8,12 @@ import { GetCurrentAccountHttpContract } from "./get-current-account.http.js";
 
 const toHttpError = createHttpErrorMapper(GetCurrentAccountHttpContract.errors);
 export const GetCurrentAccountPresenter = {
-  toPresentation(result: GetCurrentAccountOutput) {
+  toPresentation(result: GetCurrentAccountOutput, sessionView: string) {
     if (result.success) {
       return {
         ...GetCurrentAccountHttpContract.success["account.retrieved"],
         body: {
-          data: result.value,
+          data: { ...result.value, sessionView },
         },
       };
     }

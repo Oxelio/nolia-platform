@@ -193,7 +193,7 @@ test("post-sign-out probe keeps the actor context without using the page documen
 // No page or browser fixture: these temporary Playwright cases exercise only
 // the runner and reporter; they are not discoverable as product evidence.
 const groups = Array.from(
-  { length: 15 },
+  { length: 16 },
   (_, index) => "@E2E-" + String(index + 1).padStart(2, "0"),
 );
 for (const scenario of [
@@ -266,7 +266,7 @@ for (const scenario of [
       assert.match(result.stdout, /missing=1 /);
     }
     if (scenario === "zero") {
-      assert.match(result.stdout, /cases=0 missing=15/);
+      assert.match(result.stdout, /cases=0 missing=16/);
     }
     if (scenario === "matrix") {
       assert.match(result.stdout, /cases=3 missing=0/);

@@ -233,6 +233,7 @@ function fixture() {
     mail: { sendRecovery: vi.fn(), sendDeletionCancellation: vi.fn() },
     events,
     origins: { countRecent: vi.fn() },
+    profiles: { exportFor: vi.fn(async () => []) },
     audit: { exportFor: vi.fn() },
     archive: { build: vi.fn() },
   } satisfies IamDependencies;

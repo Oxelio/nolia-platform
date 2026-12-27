@@ -27,6 +27,11 @@ export const facets = [
 export type Facet = (typeof facets)[number];
 
 export interface Profile {
+  name?: string;
+  origin?: "personal";
+  materialRevision?: number;
+  activity?: Intent;
+  variant?: string;
   id: string;
   harness: string;
   model: string;
@@ -47,10 +52,12 @@ export interface Answers extends TaskScope<string | null> {
   intent: Intent | null;
   required: readonly Capability[];
   preferReadOnly: boolean;
+  localOnly?: boolean;
   priority: Preference | null;
   allowedDestinations: readonly string[] | null;
 }
 export interface Attestation extends TaskScope {
+  materialRevision?: number;
   profileId: string;
   account: string;
   destination: string;

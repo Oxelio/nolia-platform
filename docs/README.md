@@ -74,3 +74,5 @@ Architecture Web binds those semantic owners to concrete project files in the
 Documentation or implementation evidence may expose conflicts. Do not silently
 resolve them by choosing the most recent or most convenient source; identify the
 subject and route the conflict to its authoritative owner.
+
+[Private agent profiles: manage and recommend a personal configuration](ai-workspace/private-agent-profiles.md).

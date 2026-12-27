@@ -22,8 +22,10 @@
     "#services/*": "./src/services/*.ts"
   },
   "dependencies": {
-    "@nolia/agent-routing": "workspace:*",
     "@hookform/resolvers": "7.0.6",
+    "@nolia/agent-profiles": "workspace:*",
+    "@nolia/agent-routing": "workspace:*",
+    "@nolia/managed-analysis": "workspace:*",
     "@tanstack/react-query": "^5.101.4",
     "@tanstack/react-query-devtools": "^5.101.4",
     "clsx": "^2.1.1",
@@ -37,8 +39,7 @@
     "react-i18next": "^17.0.11",
     "react-router-dom": "^6.30.4",
     "tailwind-merge": "^3.6.0",
-    "zod": "^4.4.3",
-    "@nolia/managed-analysis": "workspace:*"
+    "zod": "^4.4.3"
   },
   "devDependencies": {
     "@architecture/eslint-config": "workspace:*",

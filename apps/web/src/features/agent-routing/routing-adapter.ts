@@ -34,6 +34,7 @@ export function assessTask(
   } = facts;
   return assessRouting({
     answers: {
+      ...(facts.localOnly === undefined ? {} : { localOnly: facts.localOnly }),
       intent,
       resource: scopeAnswer(resource),
       action: scopeAnswer(action),

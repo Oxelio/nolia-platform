@@ -1,6 +1,8 @@
 // @file apps/web/src/services/api.ts
 
 export interface CurrentUser {
+  /** Optional for older servers; private profile management fails closed without it. */
+  sessionView?: string;
   userId: string;
   loginIdentifiers: LoginIdentityView[];
   email: string | null;

@@ -89,6 +89,14 @@ export function TaskDetails({ facts, catalogue, change }: Readonly<Props>) {
           ))}
         </div>
       </fieldset>
+      <label>
+        <input
+          type="checkbox"
+          checked={Boolean(facts.localOnly)}
+          onChange={(e) => set("localOnly", e.target.checked)}
+        />{" "}
+        {t("profiles.localOnly")}
+      </label>
       <fieldset>
         <legend>{t("router.destination")}</legend>
         <p className="text-sm text-slate-400">{t("router.destinationHint")}</p>

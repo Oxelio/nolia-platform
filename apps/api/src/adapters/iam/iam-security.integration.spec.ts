@@ -67,6 +67,7 @@ import {
 } from "vitest";
 
 import { authPlugin } from "#app/auth";
+import { bindPrivateProfiles } from "#composition-root/agent-profiles.module";
 import type { AppDatabase } from "#composition-root/database.module";
 import { buildIamModule } from "#composition-root/iam.module";
 import { registerHttpAudit } from "#helpers/register-http-audit";
@@ -359,6 +360,9 @@ describe.skipIf(!enabled)("IAM PostgreSQL/Redis security boundaries", () => {
         new Sha256AuditPseudonymizerAdapter(),
       ),
       {
+        profiles: {
+          exportFor: (user) => bindPrivateProfiles(apiDb).list(user),
+        },
         encryptionKey: "integration-test-key",
         recoveryUrl: "http://localhost/recovery",
         deletionCancellationUrl: "http://localhost/cancellation",
@@ -1538,6 +1542,9 @@ describe.skipIf(!enabled)("IAM PostgreSQL/Redis security boundaries", () => {
           new Sha256AuditPseudonymizerAdapter(),
         ),
         {
+          profiles: {
+            exportFor: (user) => bindPrivateProfiles(alternateDb).list(user),
+          },
           encryptionKey: "integration-test-key",
           recoveryUrl: "http://localhost/recovery",
           deletionCancellationUrl: "http://localhost/cancellation",

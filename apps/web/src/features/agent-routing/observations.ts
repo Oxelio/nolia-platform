@@ -1,4 +1,5 @@
 import { declaredProfile } from "./declarations";
+import { admittedPersonal } from "./personal-inputs";
 import type {
   Advice,
   Observation,
@@ -51,6 +52,9 @@ class PrivateProfile implements ObservationPanel {
     }
     this.records.set(facet, {
       profileId: this.profile.id,
+      ...(this.profile.materialRevision === undefined
+        ? {}
+        : { materialRevision: this.profile.materialRevision }),
       account: this.profile.account,
       destination: this.profile.destination,
       resource: scope.resource,
@@ -87,7 +91,11 @@ export class Observations {
         .map((f) => f.profileId),
     );
     for (const p of catalogue.profiles) {
-      if (ids.has(p?.id) && declaredProfile(p) && !this.#forms.has(p.id)) {
+      if (
+        ids.has(p?.id) &&
+        (declaredProfile(p) || admittedPersonal(p)) &&
+        !this.#forms.has(p.id)
+      ) {
         this.#forms.set(p.id, new PrivateProfile(p));
       }
     }

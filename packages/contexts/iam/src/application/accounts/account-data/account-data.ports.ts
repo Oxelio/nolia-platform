@@ -37,6 +37,10 @@ export interface AccountExportStore {
 export interface AccountArchiveBuilder {
   build(files: Readonly<Record<string, string>>): Uint8Array;
 }
+/** Owner-only current declarations, not a transfer/import format. Failure must fail the export. */
+export interface AccountProfileData {
+  exportFor(userId: string): Promise<readonly object[]>;
+}
 export interface AccountAuditData {
   exportFor(userId: string): Promise<readonly Record<string, unknown>[]>;
 }

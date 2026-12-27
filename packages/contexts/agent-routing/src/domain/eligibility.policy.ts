@@ -23,6 +23,7 @@ function scopeMatches(e: Attestation, p: Profile, a: Answers) {
   return (
     !e.invalidated &&
     e.profileId === p.id &&
+    e.materialRevision === p.materialRevision &&
     e.account === p.account &&
     e.destination === p.destination &&
     e.resource === a.resource &&
@@ -37,6 +38,9 @@ function refusal(f: Facet): NoMatch {
   return f === "harness" ? "unsupported" : "forbidden";
 }
 function staticExclusion(p: Profile, a: Answers) {
+  if (a.localOnly && p.location !== "local") {
+    return "forbidden";
+  }
   if (!a.required.every((c) => p.capabilities.includes(c))) {
     return "unsupported";
   }

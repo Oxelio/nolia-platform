@@ -50,11 +50,13 @@ import { bindManagedDecision } from "#composition-root/managed-analysis.module";
 import { loadConfig } from "#config/app.config";
 import type { ManagedDecision } from "#features/managed-analysis/decision";
 
+import { bindPrivateProfiles } from "./agent-profiles.module.js";
 import { createDatabase } from "./database.module.js";
 import { buildIamModule } from "./iam.module.js";
 import { createRedis } from "./redis.module.js";
 
 export interface ApplicationModule {
+  readonly profiles: ReturnType<typeof bindPrivateProfiles>;
   readonly iam: IamApplication;
   readonly securityEvents: SecurityEventRecorder;
   readonly configuration: PublishedConfigurationReader;
@@ -111,6 +113,7 @@ export async function buildApplicationModule(
     const acceptance = new AcceptAuditEntryUseCase(outbox, pseudonymizer);
     const auditRepository = new KyselyAuditRepositoryAdapter(auditDb);
     const audit = createAuditRetention(auditRepository);
+    const profiles = bindPrivateProfiles(db);
     const iamModule = buildIamModule(
       db,
       redis,
@@ -119,6 +122,7 @@ export async function buildApplicationModule(
       createAuditAccountExporter(auditRepository),
       acceptance,
       {
+        profiles: { exportFor: (user) => profiles.list(user) },
         encryptionKey: config.security.encryptionKey,
         recoveryUrl: config.smtp.recoveryUrl,
         deletionCancellationUrl: config.smtp.deletionCancellationUrl,
@@ -145,6 +149,7 @@ export async function buildApplicationModule(
       ),
     });
     return {
+      profiles,
       iam: iamModule.iam,
       configuration: iamModule.configuration,
       securityEvents: iamModule.securityEvents,

@@ -22,6 +22,7 @@ import type {
   AccountAuditData,
   AccountDeletionStore,
   AccountExportStore,
+  AccountProfileData,
 } from "#accounts/account-data/account-data.ports";
 import type {
   AccountPolicyReader,
@@ -145,6 +146,7 @@ export interface IamDependencies {
   mail: AccountSecurityMail;
   events: SecurityEventRecorder;
   origins: RecoveryOriginLimiter;
+  profiles: AccountProfileData;
   audit: AccountAuditData;
   archive: AccountArchiveBuilder;
   delegatedAuthorization: DelegatedAuthorizationDependencies;
@@ -304,6 +306,7 @@ export function createIam(dependencies: IamDependencies): IamApplication {
         dependencies.exports,
         dependencies.sessionRepository,
         dependencies.audit,
+        dependencies.profiles,
         dependencies.archive,
         dependencies.tokens,
       ),
