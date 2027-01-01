@@ -3,6 +3,7 @@ export type ProjectCommand =
   | { kind: "grant" | "withdraw" | "offer-transfer"; subject: string }
   | { kind: "accept-transfer" }
   | { kind: "remove"; confirmation: string };
+export type ProjectIdentityState = "pending" | "available" | "unavailable";
 export type ProjectState = "pending" | "available" | "unavailable" | "removing";
 export interface ProjectSummary {
   id: string;
@@ -46,6 +47,7 @@ export function projectLabel(
   return text;
 }
 export interface ProjectStore {
+  identity(subject: string): Promise<ProjectIdentityState>;
   list(subject: string): Promise<ProjectSummary[]>;
   create(
     subject: string,
@@ -58,6 +60,9 @@ export interface ProjectStore {
 }
 export class PrivateProjects {
   constructor(private readonly store: ProjectStore) {}
+  identity(subject: string) {
+    return this.store.identity(uuid(subject));
+  }
   list(subject: string) {
     return this.store.list(uuid(subject));
   }

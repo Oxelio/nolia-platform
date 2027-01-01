@@ -1,6 +1,7 @@
 import type {
   ProjectCommand,
   ProjectDetail,
+  ProjectIdentityState,
   ProjectSummary,
 } from "@nolia/project-workspaces";
 import { useCallback, useEffect, useRef, useState } from "react";
@@ -17,6 +18,7 @@ export default function PrivateProjectsPage({ sessionView, subject }: Props) {
     [purpose, setPurpose] = useState(""),
     [member, setMember] = useState(""),
     [confirm, setConfirm] = useState(""),
+    [identity, setIdentity] = useState<ProjectIdentityState>("pending"),
     [notice, setNotice] = useState(""),
     [busy, setBusy] = useState(false),
     [revision, refresh] = useState(0);
@@ -52,15 +54,24 @@ export default function PrivateProjectsPage({ sessionView, subject }: Props) {
     active.current = ac;
     async function load() {
       try {
-        const list = await api<ProjectSummary[]>("/", ac.signal);
-        const d = id ? await api<ProjectDetail>("/" + id, ac.signal) : null;
+        const state = await api<ProjectIdentityState>("/identity", ac.signal);
+        const list =
+          state === "available"
+            ? await api<ProjectSummary[]>("/", ac.signal)
+            : [];
+        const d =
+          state === "available" && id
+            ? await api<ProjectDetail>("/" + id, ac.signal)
+            : null;
         if (!ac.signal.aborted) {
+          setIdentity(state);
           setRows(list);
           setDetail(d);
           setNotice("");
         }
       } catch {
         if (!ac.signal.aborted) {
+          setIdentity("unavailable");
           setRows([]);
           setDetail(null);
           setNotice("unavailable");
@@ -116,6 +127,10 @@ export default function PrivateProjectsPage({ sessionView, subject }: Props) {
         {word("Mon identifiant de membre : ", "My membership identifier: ")}
         <code>{subject}</code>
       </p>
+      <p role="status">
+        {word("Accès à mes projets : ", "Private project access: ")}
+        {status(identity)}
+      </p>
       <button onClick={() => refresh((n) => n + 1)}>
         {word("Actualiser", "Refresh")}
       </button>
@@ -167,7 +182,7 @@ export default function PrivateProjectsPage({ sessionView, subject }: Props) {
             }}
           />
         </label>
-        <button disabled={busy}>
+        <button disabled={busy || identity !== "available"}>
           {word("Créer un projet privé", "Create private project")}
         </button>
       </form>

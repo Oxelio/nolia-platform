@@ -91,6 +91,21 @@ export function privateProjectRoutes(
   origin: string,
 ): FastifyPluginAsync {
   return async (app) => {
+    app.setErrorHandler((err, _req, reply) => {
+      if (err instanceof Error && "validation" in err) {
+        return reply.code(400).send({ error: { code: "project.invalid" } });
+      }
+      if (
+        err instanceof Error &&
+        "statusCode" in err &&
+        err.statusCode === 413
+      ) {
+        return reply
+          .code(413)
+          .send({ error: { code: "project.payload_too_large" } });
+      }
+      throw err;
+    });
     app.addHook("onRequest", async (req, reply) => {
       reply.header("Cache-Control", "private, no-store");
       if (
@@ -102,6 +117,27 @@ export function privateProjectRoutes(
       }
     });
     app.addHook("preValidation", app.authenticate);
+    app.get(
+      "/identity",
+      {
+        schema: {
+          response: {
+            200: Type.Object({
+              data: Type.Union([
+                Type.Literal("pending"),
+                Type.Literal("available"),
+                Type.Literal("unavailable"),
+              ]),
+            }),
+            401: failure,
+            403: failure,
+            412: failure,
+            503: failure,
+          },
+        },
+      },
+      (req, reply) => respond(req, reply, (x) => projects.identity(x)),
+    );
     app.get(
       "/",
       { schema: { response: payload(Type.Array(summary)) } },

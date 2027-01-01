@@ -157,3 +157,5 @@ Context ESLint presets reject application and technical imports in the domain an
 Package exports and TypeScript enforce public contracts. These targeted static rules do not resolve every possible dependency path or replace review against the complete matrix.
 
 Warning-only ESLint companions flag selected literal IAM, Web, Foundation and adapter imports without replacing existing import checks. The [optional resolved report](../../scripts/spikes/architecture-report/README.md) distinguishes direct signals from indirect paths, missing targets and type-only cycles. Neither adds a rule to the matrix.
+
+For the private-project qualification boundary only, Project owns desired membership and cleanup state; IAM consumes a narrow disposition/export contract. The worker communicates with the internal provider outside SQL transactions. See the [accepted boundary](../technical-designs/TD-AI-WORKSPACE-001.md) and [runtime witness](../development/private-project-qualification.md).

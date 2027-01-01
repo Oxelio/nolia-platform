@@ -8,12 +8,18 @@ import { execFileSync } from "node:child_process";
 import { randomUUID, createHash } from "node:crypto";
 import { readFileSync } from "node:fs";
 import { resolve, join } from "node:path";
+import { fileURLToPath } from "node:url";
+import Fastify from "fastify";
+import { authPlugin } from "#app/auth";
+import { sessionView } from "#helpers/session-view";
+import { privateProjectRoutes } from "../src/features/project-workspaces/routes.ts";
 import { sql } from "kysely";
 import { UserIdentifierValueObject } from "@architecture/iam/domain";
 import { RequestAccountDeletionUseCase } from "@architecture/iam/application";
 import {
   KyselyUserAdapter,
   KyselyAccountDeletionAdapter,
+  KyselyAccountExportAdapter,
   KyselyPublishedConfigurationReader,
   KyselyLoginIdentityAdapter,
 } from "@architecture/iam-persistence-kysely";
@@ -22,7 +28,10 @@ import {
   createPostgresDatabase,
   verifyRuntimeDatabase,
 } from "@architecture/postgres-runtime";
-import { prepareDatabase } from "@architecture/postgres-runtime/preparation";
+import {
+  migrateDatabase,
+  prepareDatabase,
+} from "@architecture/postgres-runtime/preparation";
 import { PrivateProjects } from "@nolia/project-workspaces";
 import {
   PostgresProjects,
@@ -43,7 +52,11 @@ if (!/^nolia239-[a-z0-9-]+$/u.test(project ?? "") || !secretDir)
   throw new Error(
     "Require explicit disposable Nolia #239 stack and credential directory",
   );
-const providerFile = resolve("deployment/private-projects/compose.yml");
+const repositoryRoot = fileURLToPath(new URL("../../../", import.meta.url));
+const providerFile = resolve(
+  repositoryRoot,
+  "deployment/private-projects/compose.yml",
+);
 const io = { encoding: "utf8", stdio: ["ignore", "pipe", "pipe"] };
 const dc = (...args) =>
   execFileSync(
@@ -55,7 +68,7 @@ const dc = (...args) =>
       "-f",
       providerFile,
       "-f",
-      resolve("scripts/private-projects/fixture-compose.yml"),
+      resolve(repositoryRoot, "scripts/private-projects/fixture-compose.yml"),
       ...args,
     ],
     io,
@@ -98,6 +111,18 @@ const worker = createPostgresDatabase({
   ...logins.worker,
   database: name,
 });
+const web = Fastify();
+const http = (actor, path, body) =>
+  web.inject({
+    method: body ? "POST" : "GET",
+    url: "/v1/me/projects" + path,
+    headers: {
+      cookie: "sid=" + actor,
+      "x-nolia-session-view": sessionView({ userId: actor, sessionId: actor }),
+      origin: "https://nolia.test",
+    },
+    ...(body ? { payload: body } : {}),
+  });
 const ok = (label) => console.log("PASS " + label);
 const outbox = (t) => new KyselyOutboxWriterAdapter(t);
 const fetchCount = {},
@@ -309,6 +334,8 @@ function latch() {
 }
 async function races(b, kind, deletionFirst) {
   const target = await account();
+  await service.identity(target);
+  await pass();
   let targetProject;
   if (kind === "transfer") {
     targetProject = await service.create(b, randomUUID(), "Race transfer");
@@ -388,6 +415,22 @@ let created = false;
 try {
   await sql`create database ${sql.id(name)}`.execute(ctl);
   created = true;
+  await web.register(authPlugin, {
+    sessionCookieName: "sid",
+    resolveSession: {
+      async execute({ sessionId }) {
+        return sessions.has(sessionId)
+          ? {
+              success: true,
+              value: { userId: sessionId, sessionId, role: "user" },
+            }
+          : { success: false, error: { code: "session.unauthorized" } };
+      },
+    },
+  });
+  await web.register(privateProjectRoutes(service, "https://nolia.test"), {
+    prefix: "/v1/me/projects",
+  });
   await prepareDatabase(db, logins);
   await verifyRuntimeDatabase(api, "api", logins.api.user);
   await verifyRuntimeDatabase(worker, "worker", logins.worker.user);
@@ -398,7 +441,24 @@ try {
   const A = await account(),
     B = await account(),
     admin = await account(true);
-  for (const id of [A, B, admin]) assert.deepEqual(await service.list(id), []);
+  const exports = new KyselyAccountExportAdapter(
+    api,
+    outbox,
+    projectDeletionDependencies.exportFor,
+  );
+  assert.equal((await exports.readData(A)).projectWorkspace, undefined);
+  await assert.rejects(
+    migrateDatabase(db, "down"),
+    /Database migration failed/,
+  );
+  for (const id of [A, B, admin]) {
+    assert.equal(await service.identity(id), "pending");
+    assert.deepEqual(await service.list(id), []);
+  }
+  await assert.rejects(
+    service.create(A, randomUUID(), "Too early"),
+    /project.unavailable/,
+  );
   await pass();
   const ids = (
     await sql`select provider_id,active from nw_mirrors order by subject`.execute(
@@ -423,7 +483,27 @@ try {
       service.create(A, key, "P"),
     ]);
   assert.equal(P.id, R.id);
-  const Q = await service.create(B, randomUUID(), "Q");
+  const createdOverHttp = await http(B, "/", { key: randomUUID(), name: "Q" });
+  assert.equal(createdOverHttp.statusCode, 200);
+  const Q = createdOverHttp.json().data;
+  assert.equal((await http(B, "/identity")).json().data, "available");
+  assert.deepEqual((await http(admin, "/")).json().data, []);
+  assert.equal((await http(admin, "/" + P.id)).statusCode, 404);
+  assert.equal(await service.identity(A), "available");
+  const category = (await exports.readData(A)).projectWorkspace;
+  assert.ok(category.mirror.providerId);
+  assert.equal(category.memberships.length, 1);
+  assert.equal(category.memberships[0].project_id, P.id);
+  assert.deepEqual(Object.keys(category).sort(), ["memberships", "mirror"]);
+  assert.deepEqual(Object.keys(category.mirror), ["providerId"]);
+  assert.deepEqual(Object.keys(category.memberships[0]).sort(), [
+    "project_id",
+    "role",
+    "state",
+  ]);
+  ok(
+    "Own-account export excludes other projects, content and credentials; unchanged Core accounts have no project category; unsafe metadata rollback refuses",
+  );
   await assert.rejects(service.detail(B, P.id), /project.not_found/);
   await assert.rejects(service.detail(admin, P.id), /project.not_found/);
   assert.equal((await service.list(admin)).length, 0);
@@ -496,8 +576,20 @@ try {
   ok(
     "AC2/AC4: private projects, cross-account/admin exclusion, scope, one initial commit and replay after interrupted external creation",
   );
-  await service.change(A, P.id, { kind: "grant", subject: B });
+  assert.equal(
+    (await http(A, "/" + P.id + "/changes", { kind: "grant", subject: B }))
+      .statusCode,
+    200,
+  );
   await untilApplied(P.id, A, B);
+  const reader = (await http(B, "/" + P.id)).json().data;
+  assert.equal(reader.owner, false);
+  assert.deepEqual(reader.members, []);
+  assert.equal(reader.name, "P");
+  assert.equal(reader.state, "available");
+  ok(
+    "First-party HTTP: private create/list/identity, explicit contribution, reader detail and nonmember refusal use real Project/PostgreSQL/Forgejo",
+  );
   const b = await credential(P.id, B);
   await new OrdinaryRepository(b.token, observed).verify(
     org,
@@ -518,7 +610,11 @@ try {
       (await req(b.token, pr + "/git/commits/" + p.sha)).status,
     ),
   );
-  await service.change(A, P.id, { kind: "grant", subject: B });
+  assert.equal(
+    (await http(A, "/" + P.id + "/changes", { kind: "grant", subject: B }))
+      .statusCode,
+    200,
+  );
   await untilApplied(P.id, A, B);
   assert.ok(
     [401, 403, 404].includes(
@@ -653,6 +749,7 @@ try {
       await races(B, kind, deletionFirst);
     }
 } finally {
+  await web.close();
   await Promise.all([worker.destroy(), api.destroy(), db.destroy()]);
   try {
     if (created) {

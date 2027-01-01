@@ -1,6 +1,7 @@
 import type {
   ProjectCommand,
   ProjectDetail,
+  ProjectIdentityState,
   ProjectStore,
   ProjectSummary,
 } from "@nolia/project-workspaces";
@@ -63,6 +64,33 @@ async function enroll(trx: DB, subject: string) {
     trx,
   );
 }
+async function mirrorState(
+  trx: DB,
+  subject: string,
+): Promise<ProjectIdentityState> {
+  const x = (
+    await sql<{
+      active: boolean;
+      needs_check: boolean;
+      failure: boolean;
+      provider_id: string | null;
+    }>`select active,needs_check,failure,provider_id from nw_mirrors where subject=${subject}`.execute(
+      trx,
+    )
+  ).rows[0];
+  if (!x || x.failure) {
+    return "unavailable";
+  }
+  if (x.provider_id && x.active && !x.needs_check) {
+    return "available";
+  }
+  return "pending";
+}
+async function needMirror(trx: DB, subject: string) {
+  if ((await mirrorState(trx, subject)) !== "available") {
+    throw new ProjectError("unavailable");
+  }
+}
 async function visible(trx: DB, id: string, subject: string) {
   const result = await sql<Row>`select p.* from nw_projects p
  where p.id=${id} and (p.owner_id=${subject} or (p.state='available' and exists(
@@ -81,10 +109,20 @@ export class PostgresProjects<Schema> implements ProjectStore {
     private readonly db: Kysely<Schema>,
     private readonly audit: Audit<Schema>,
   ) {}
+  async identity(subject: string) {
+    return this.db.transaction().execute(async (trx) => {
+      await guarded(trx, subject);
+      await enroll(trx, subject);
+      return mirrorState(trx, subject);
+    });
+  }
   async list(subject: string) {
     return this.db.transaction().execute(async (trx) => {
       await guarded(trx, subject);
       await enroll(trx, subject);
+      if ((await mirrorState(trx, subject)) !== "available") {
+        return [];
+      }
       const rows =
         await sql<Row>`select p.* from nw_projects p where p.owner_id=${subject} or
    (p.state='available' and exists (select from nw_members m join nw_mirrors u on u.subject=m.subject
@@ -94,9 +132,13 @@ export class PostgresProjects<Schema> implements ProjectStore {
     });
   }
   async create(subject: string, key: string, name: string, purpose: string) {
+    // Commit first-use enrollment separately even if the request must wait for provisioning.
+    if ((await this.identity(subject)) !== "available") {
+      throw new ProjectError("unavailable");
+    }
     return this.db.transaction().execute(async (trx) => {
       await guarded(trx, subject);
-      await enroll(trx, subject);
+      await needMirror(trx, subject);
       const inserted =
         await sql<Row>`insert into nw_projects(created_by,request_key,owner_id,name,purpose)
    values(${subject},${key},${subject},${name},${purpose}) on conflict(created_by,request_key) do nothing returning *`.execute(
@@ -129,6 +171,7 @@ export class PostgresProjects<Schema> implements ProjectStore {
   async detail(subject: string, id: string): Promise<ProjectDetail> {
     return this.db.transaction().execute(async (trx) => {
       await guarded(trx, subject);
+      await needMirror(trx, subject);
       const row = await visible(trx, id, subject);
       const members =
         row.owner_id === subject
@@ -176,6 +219,7 @@ export class PostgresProjects<Schema> implements ProjectStore {
       ) {
         throw new ProjectError("unavailable");
       }
+      await needMirror(trx, subject);
       const p = (
         await sql<Row>`select * from nw_projects where id=${id} for update`.execute(
           trx,
