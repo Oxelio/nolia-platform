@@ -169,7 +169,7 @@ async function witnessMode(dc, run, enabled) {
     );
   } finally {
     dc("stop", "worker");
-    dc("rm", "-f", "worker");
+    dc("rm", "--force", "worker");
   }
 }
 export async function witnessPackagedWorker(raw, database, worker) {
