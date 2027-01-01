@@ -42,7 +42,7 @@ it("shows pending or available project access, retires requests on account chang
       true,
     );
     pending = false;
-    const refresh = [...host.querySelectorAll("button")].find(
+    const refresh = Array.from(host.querySelectorAll("button")).find(
       (b) => b.textContent === "Refresh",
     );
     await act(async () => refresh?.click());
