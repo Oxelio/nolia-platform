@@ -22,7 +22,7 @@ export function fixtureName(raw) {
     raw.trim() !== raw ||
     !/^nolia239-[a-z0-9][a-z0-9-]{0,40}$/u.test(raw)
   )
-    throw Error("Invalid disposable project identifier");
+    throw new Error("Invalid disposable project identifier");
   return raw;
 }
 export function fixtureDirectory(project) {
@@ -37,11 +37,11 @@ export function requireFixtureDirectory(project) {
     realpathSync(dir) !== dir ||
     !lstatSync(dir).isDirectory()
   )
-    throw Error("Expected the dedicated protected fixture directory");
+    throw new Error("Expected the dedicated protected fixture directory");
   if (!win) {
     const stat = lstatSync(dir);
     if (stat.uid !== process.getuid() || (stat.mode & 0o077) !== 0)
-      throw Error("Fixture directory is not private");
+      throw new Error("Fixture directory is not private");
   }
   return dir;
 }
@@ -56,7 +56,8 @@ const material = {
   "org-id": /^[1-9]\d{0,14}$/u,
 };
 function secretFile(dir, key, optional = false) {
-  if (!Object.hasOwn(material, key)) throw Error("Unknown fixture material");
+  if (!Object.hasOwn(material, key))
+    throw new Error("Unknown fixture material");
   const file = join(dir, key);
   try {
     const stat = lstatSync(file);
@@ -65,7 +66,7 @@ function secretFile(dir, key, optional = false) {
       realpathSync(file) !== file ||
       (!win && (stat.mode & 0o077) !== 0)
     )
-      throw Error("Expected a protected regular fixture file");
+      throw new Error("Expected a protected regular fixture file");
   } catch (error) {
     if (optional && error?.code === "ENOENT") {
       return null;
@@ -79,7 +80,7 @@ export function readSecret(project, key, optional = false) {
   const file = secretFile(dir, key, optional);
   if (file === null) return null;
   const value = readFileSync(file, "utf8").trim();
-  if (!material[key].test(value)) throw Error("Invalid fixture material");
+  if (!material[key].test(value)) throw new Error("Invalid fixture material");
   return value;
 }
 export function containerId(raw) {
@@ -88,7 +89,7 @@ export function containerId(raw) {
     raw.trim() !== raw ||
     !/^[a-f\d]{12,64}$/u.test(raw)
   )
-    throw Error("Invalid disposable container identity");
+    throw new Error("Invalid disposable container identity");
   return raw;
 }
 function fixedEnvironment(project) {
@@ -136,13 +137,13 @@ export function runFixed(command, args, options = {}) {
     !Array.isArray(args) ||
     args.some((a) => typeof a !== "string" || /[\0\r\n]/u.test(a))
   )
-    throw Error("Invalid fixed fixture command");
+    throw new Error("Invalid fixed fixture command");
   const env = fixedEnvironment(options.project);
   if (options.image) {
     if (
       !/^architecture-web-worker:nolia239-[a-z\d-]{1,41}$/u.test(options.image)
     )
-      throw Error("Invalid candidate image");
+      throw new Error("Invalid candidate image");
     env.NOLIA239_WORKER_IMAGE = options.image;
   }
   const actualArgs =
@@ -169,25 +170,27 @@ export function runFixed(command, args, options = {}) {
     const status = Number.isInteger(error?.status)
       ? String(error.status)
       : "unavailable";
-    throw Error("Fixed local " + command + " command failed (" + status + ")");
+    throw new Error(
+      "Fixed local " + command + " command failed (" + status + ")",
+    );
   }
 }
 function boundedCompose(name, args) {
   if (args[0] !== "-p" || args[1] !== name) {
-    throw Error("Invalid fixture Compose project");
+    throw new Error("Invalid fixture Compose project");
   }
-  const files = [
+  const files = new Set([
     providerFile,
     fixtureFile,
     join(repositoryRoot, "compose.private-projects-worker-fixture.yml"),
     join(repositoryRoot, "compose.private-projects.yml"),
-  ];
+  ]);
   const checked = ["-p", name];
   let i = 2;
   while (args[i] === "-f") {
     const path = resolve(repositoryRoot, args[i + 1] ?? "");
-    if (!files.includes(path) || checked.includes(path)) {
-      throw Error("Invalid private fixture Compose file");
+    if (!files.has(path) || checked.includes(path)) {
+      throw new Error("Invalid private fixture Compose file");
     }
     checked.push("-f", path);
     i += 2;
@@ -204,7 +207,7 @@ function boundedCompose(name, args) {
         ),
       )
   ) {
-    throw Error("Invalid private fixture Compose action");
+    throw new Error("Invalid private fixture Compose action");
   }
   return [...checked, ...args.slice(i)];
 }
@@ -223,7 +226,7 @@ function boundedDocker(name, args) {
       "volume",
     ].includes(action)
   ) {
-    throw Error("Invalid disposable Docker action");
+    throw new Error("Invalid disposable Docker action");
   }
   if (
     action === "build" &&
@@ -238,7 +241,7 @@ function boundedDocker(name, args) {
         ".",
       ])
   ) {
-    throw Error("Invalid candidate image build");
+    throw new Error("Invalid candidate image build");
   }
   if (
     ["network", "volume"].includes(action) &&
@@ -246,7 +249,7 @@ function boundedDocker(name, args) {
     args[2] !==
       name + (action === "network" ? "_default" : "_project-worker-secrets")
   ) {
-    throw Error("Invalid disposable resource");
+    throw new Error("Invalid disposable resource");
   }
   if (["start", "stop"].includes(action)) {
     containerId(args[1]);

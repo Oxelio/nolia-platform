@@ -30,7 +30,7 @@ export function localFetch(project, id) {
   const name = fixtureName(project),
     validatedId = containerId(id);
   if (validatedId !== forgeContainer(name)) {
-    throw Error("Not the disposable provider");
+    throw new Error("Not the disposable provider");
   }
   return async (url, init = {}) => {
     const u = new URL(String(url));

@@ -102,7 +102,7 @@ async function startProjection(dc, run) {
     }
     await delay(400);
   }
-  throw Error("Worker projection did not finish");
+  throw new Error("Worker projection did not finish");
 }
 export function readyWorkerLogs(log, expected) {
   const records = log.split("\n").flatMap((x) => {
@@ -131,7 +131,7 @@ async function waitReady(run, id, expected) {
     }
     await delay(500);
   }
-  throw Error(
+  throw new Error(
     "Expected fresh packaged heartbeat and progress: " + expected.join(","),
   );
 }
@@ -178,7 +178,7 @@ export async function witnessPackagedWorker(raw, database, worker) {
   const project = fixtureName(raw),
     dir = requireFixtureDirectory(project);
   if (image !== "architecture-web-worker:" + project)
-    throw Error("Expected fixture-specific candidate image");
+    throw new Error("Expected fixture-specific candidate image");
   const run = (args) => docker(project, args, { image });
   const files = [
     "-p",

@@ -10,7 +10,7 @@ export function preparePrivateProjects(project) {
   if (process.platform === "win32") {
     const me = runFixed("whoami", []);
     if (!/^[a-z\d_.-]+\\[a-z\d_. @-]+$/iu.test(me))
-      throw Error("Unable to identify installing account");
+      throw new Error("Unable to identify installing account");
     runFixed("icacls", [
       dir,
       "/inheritance:r",
