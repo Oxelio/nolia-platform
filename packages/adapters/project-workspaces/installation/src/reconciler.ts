@@ -266,7 +266,7 @@ export class ProjectReconciler<S> {
           i.marker !== this.binding.marker ||
           i.org_id !== this.binding.orgId
         ) {
-          await sql`update nw_installation set admitted=false where singleton`.execute(
+          await sql`update nw_installation set admitted=false,verified_until=null where singleton`.execute(
             conn,
           );
           return;
@@ -326,11 +326,21 @@ export class ProjectReconciler<S> {
         }
         const due =
           await sql<Cleanup>`select o.* from nw_cleanup o join iam_account_deletions d on d.user_id=o.subject and d.attempt_id=o.attempt
-   where o.verified_at is null and d.cancelled_at is null and d.executed_at is null and d.scheduled_for<=now() and d.legal_hold_reason is null order by d.scheduled_for limit 8`.execute(
-            conn,
-          );
+   join iam_users u on u.id=o.subject join nw_mirrors m on m.subject=o.subject
+   where o.verified_at is null and o.next_run<=now() and d.cancelled_at is null and d.executed_at is null and d.scheduled_for<=now() and d.legal_hold_reason is null
+   and u.status='pending_deletion' and m.marker=o.mirror_marker and not m.needs_check and not m.active
+   order by o.next_run,d.scheduled_for,o.subject limit 8`.execute(conn);
         for (const c of due.rows) {
-          await this.cleanup(conn, c);
+          try {
+            await this.cleanup(conn, c);
+          } catch {
+            // Backoff belongs to the exact attempt; stale completions and retry updates cannot touch a new request.
+            await sql`update nw_cleanup set failure_count=failure_count+1,
+            next_run=now()+least(300,15*power(2,least(failure_count,5)))*interval '1 second'
+            where subject=${c.subject} and attempt=${c.attempt} and verified_at is null`.execute(
+              conn,
+            );
+          }
         }
       } finally {
         await sql`select pg_advisory_unlock(69034123,239)`.execute(conn);

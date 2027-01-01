@@ -2,13 +2,16 @@ services:
   project-forge-db:
     image: postgres:18.4-alpine3.24
     restart: unless-stopped
+    entrypoint: ["/bin/sh", "/opt/nolia/project-postgres.sh"]
+    tmpfs: ["/run/project-db-credentials:mode=0700,noexec,nosuid,nodev"]
     environment:
       POSTGRES_DB: postgres
       POSTGRES_USER: project_bootstrap
-      POSTGRES_PASSWORD_FILE: /run/secrets/project_pg_admin
+      POSTGRES_PASSWORD_FILE: /run/project-db-credentials/project_pg_admin
     volumes:
       - project-forge-db:/var/lib/postgresql
       - ./create-role.sh:/docker-entrypoint-initdb.d/10-forge-role.sh:ro
+      - ./project-postgres.sh:/opt/nolia/project-postgres.sh:ro
     secrets: [project_pg_admin, project_pg_app]
     networks: [project-forge-storage]
     healthcheck:

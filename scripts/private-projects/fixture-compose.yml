@@ -2,11 +2,17 @@
 services:
   nolia-db-fixture:
     image: postgres:18.4-alpine3.24
+    entrypoint: ["/bin/sh", "/opt/nolia/project-postgres.sh"]
+    tmpfs: ["/run/project-db-credentials:mode=0700,noexec,nosuid,nodev"]
+    volumes:
+      [
+        "../../deployment/private-projects/project-postgres.sh:/opt/nolia/project-postgres.sh:ro",
+      ]
     environment:
       {
         POSTGRES_USER: nolia_fixture,
         POSTGRES_DB: nolia_fixture,
-        POSTGRES_PASSWORD_FILE: /run/secrets/project_pg_admin,
+        POSTGRES_PASSWORD_FILE: /run/project-db-credentials/project_pg_admin,
       }
     secrets: [project_pg_admin]
     ports: ["127.0.0.1::5432"]

@@ -37,8 +37,19 @@ create index nw_project_owner on nw_projects(owner_id);
 create table nw_cleanup (
   subject uuid primary key references iam_users(id) on delete cascade, attempt uuid not null unique,
   mirror_marker uuid, provider_id bigint, verified_at timestamptz, proof text check(proof in ('never-managed','removed')),
+  next_run timestamptz not null default now(), failure_count integer not null default 0 check(failure_count>=0),
   check((verified_at is null)=(proof is null))
 );
+create index nw_cleanup_due on nw_cleanup(next_run,subject) where verified_at is null;
+create function nw_guard_admission_reopen() returns trigger language plpgsql
+set search_path = pg_catalog, public as $admission$
+begin
+  if new.admitted and not old.admitted and current_user <> pg_get_userbyid((select relowner from pg_class where oid=TG_RELID)) then
+    raise exception 'Operator admission required' using errcode='42501';
+  end if;
+  return new;
+end $admission$;
+create trigger nw_guard_admission before update of admitted on nw_installation for each row execute function nw_guard_admission_reopen();
 create table nw_mirror_secrets (
   subject uuid primary key references nw_mirrors(subject) on delete cascade, sealed text not null
 );
@@ -87,6 +98,7 @@ for each row when (old.status is distinct from new.status) execute function nw_i
       drop trigger nw_iam_status on iam_users;
       drop function nw_iam_status_changed();
       drop table nw_read_secrets, nw_mirror_secrets, nw_cleanup, nw_members, nw_projects, nw_mirrors, nw_installation;
+      drop function nw_guard_admission_reopen();
     end $guard$`.execute(db);
     },
   },

@@ -20,7 +20,9 @@ export const projectDeletionDependencies = {
   select ${id}::uuid,${attempt}::uuid,m.marker,m.provider_id,case when m.subject is null then now() end,
   case when m.subject is null then 'never-managed' end from (select 1) x left join nw_mirrors m on m.subject=${id}
   on conflict(subject) do update set attempt=excluded.attempt,mirror_marker=excluded.mirror_marker,provider_id=excluded.provider_id,
-  verified_at=excluded.verified_at,proof=excluded.proof`.execute(trx);
+  verified_at=excluded.verified_at,proof=excluded.proof,next_run=now(),failure_count=0`.execute(
+      trx,
+    );
   },
   async cancel(trx: DB, id: string) {
     await sql`delete from nw_cleanup where subject=${id}`.execute(trx);

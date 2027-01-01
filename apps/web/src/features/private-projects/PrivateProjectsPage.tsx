@@ -23,7 +23,15 @@ export default function PrivateProjectsPage({ sessionView, subject }: Props) {
     [busy, setBusy] = useState(false),
     [revision, refresh] = useState(0);
   const key = useRef(""),
-    active = useRef<AbortController | null>(null);
+    writing = useRef<AbortController | null>(null),
+    authFailed = useRef(false);
+  useEffect(
+    () => () => {
+      writing.current?.abort();
+      writing.current = null;
+    },
+    [sessionView],
+  );
   const api = useCallback(
     async function api<T>(
       url: string,
@@ -51,7 +59,9 @@ export default function PrivateProjectsPage({ sessionView, subject }: Props) {
   );
   useEffect(() => {
     const ac = new AbortController();
-    active.current = ac;
+    if (authFailed.current) {
+      return () => ac.abort();
+    }
     async function load() {
       try {
         const state = await api<ProjectIdentityState>("/identity", ac.signal);
@@ -59,21 +69,62 @@ export default function PrivateProjectsPage({ sessionView, subject }: Props) {
           state === "available"
             ? await api<ProjectSummary[]>("/", ac.signal)
             : [];
-        const d =
-          state === "available" && id
-            ? await api<ProjectDetail>("/" + id, ac.signal)
-            : null;
-        if (!ac.signal.aborted) {
-          setIdentity(state);
-          setRows(list);
-          setDetail(d);
-          setNotice("");
+        if (ac.signal.aborted || authFailed.current) {
+          return;
         }
-      } catch {
+        setIdentity(state);
+        setRows(list);
+        setDetail(null);
+        setNotice("");
+        if (id && !list.some((p) => p.id === id)) {
+          setId("");
+          setConfirm("");
+          setMember("");
+          return;
+        }
+        if (id) {
+          try {
+            const d = await api<ProjectDetail>("/" + id, ac.signal);
+            if (!ac.signal.aborted && !authFailed.current) {
+              setDetail(d);
+            }
+          } catch (error) {
+            if (ac.signal.aborted || authFailed.current) {
+              return;
+            }
+            if (
+              error instanceof Error &&
+              ["401", "403", "412"].includes(error.message)
+            ) {
+              throw error;
+            }
+            setNotice("unavailable");
+            if (error instanceof Error && error.message === "404") {
+              // Remove only the inaccessible selection. Keep the independently successful list.
+              setRows((old) => old.filter((p) => p.id !== id));
+              setId("");
+              setConfirm("");
+              setMember("");
+            }
+          }
+        }
+      } catch (error) {
         if (!ac.signal.aborted) {
+          if (
+            error instanceof Error &&
+            ["401", "403", "412"].includes(error.message)
+          ) {
+            authFailed.current = true;
+          }
+          writing.current?.abort();
+          writing.current = null;
+          setBusy(false);
           setIdentity("unavailable");
           setRows([]);
           setDetail(null);
+          setId("");
+          setConfirm("");
+          setMember("");
           setNotice("unavailable");
         }
       }
@@ -85,10 +136,11 @@ export default function PrivateProjectsPage({ sessionView, subject }: Props) {
     // api uses only the authenticated view; switch account or project retires all pending responses.
   }, [api, id, revision]);
   async function mutate(fn: (signal: AbortSignal) => Promise<void>) {
-    const ac = active.current;
-    if (!ac || ac.signal.aborted || busy) {
+    if (writing.current || identity !== "available") {
       return;
     }
+    const ac = new AbortController();
+    writing.current = ac;
     setBusy(true);
     try {
       await fn(ac.signal);
@@ -96,12 +148,25 @@ export default function PrivateProjectsPage({ sessionView, subject }: Props) {
         setNotice("");
         refresh((n) => n + 1);
       }
-    } catch {
+    } catch (error) {
       if (!ac.signal.aborted) {
+        if (
+          error instanceof Error &&
+          ["401", "403", "412"].includes(error.message)
+        ) {
+          authFailed.current = true;
+          setIdentity("unavailable");
+          setRows([]);
+          setDetail(null);
+          setId("");
+          setMember("");
+          setConfirm("");
+        }
         setNotice("unavailable");
       }
     } finally {
-      if (!ac.signal.aborted) {
+      if (writing.current === ac) {
+        writing.current = null;
         setBusy(false);
       }
     }
@@ -109,8 +174,10 @@ export default function PrivateProjectsPage({ sessionView, subject }: Props) {
   const change = (command: ProjectCommand) =>
     mutate(async (signal) => {
       await api<null>("/" + id + "/changes", signal, command);
-      setConfirm("");
-      setMember("");
+      if (!signal.aborted) {
+        setConfirm("");
+        setMember("");
+      }
     });
   const status = (s: string) =>
     ({
@@ -131,7 +198,12 @@ export default function PrivateProjectsPage({ sessionView, subject }: Props) {
         {word("Accès à mes projets : ", "Private project access: ")}
         {status(identity)}
       </p>
-      <button onClick={() => refresh((n) => n + 1)}>
+      <button
+        onClick={() => {
+          authFailed.current = false;
+          refresh((n) => n + 1);
+        }}
+      >
         {word("Actualiser", "Refresh")}
       </button>
       {notice && (
@@ -152,10 +224,12 @@ export default function PrivateProjectsPage({ sessionView, subject }: Props) {
               name,
               purpose,
             });
-            key.current = "";
-            setName("");
-            setPurpose("");
-            setId(p.id);
+            if (!signal.aborted) {
+              key.current = "";
+              setName("");
+              setPurpose("");
+              setId(p.id);
+            }
           });
         }}
       >
@@ -190,6 +264,7 @@ export default function PrivateProjectsPage({ sessionView, subject }: Props) {
         {rows.map((p) => (
           <li key={p.id}>
             <button
+              disabled={busy}
               onClick={() => {
                 setDetail(null);
                 setId(p.id);

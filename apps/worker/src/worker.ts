@@ -132,11 +132,13 @@ export async function startWorker(config: WorkerConfig, stopping: AbortSignal) {
       },
     );
     const startedAt = Date.now();
-    const loops: Record<ProcessingLoop, LoopHealth> = {
+    const loops = {
       outbox: health(),
-      projects: health(),
       notifications: health(),
       audit: health(),
+      ...(process.env["NOLIA_PROJECT_QUALIFICATION"] === "1"
+        ? { projects: health() }
+        : {}),
     };
     let lastAuditSuccess: number | null = null;
     let previousDeadLetters: number | undefined;
@@ -148,6 +150,9 @@ export async function startWorker(config: WorkerConfig, stopping: AbortSignal) {
       immediate = false,
     ) {
       const state = loops[name];
+      if (!state) {
+        throw new Error("Unconfigured Worker loop");
+      }
       schedulers.push(
         startBackgroundPolling(
           async () => {

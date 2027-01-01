@@ -40,12 +40,14 @@ import {
   OrdinaryRepository,
   CredentialVault,
   repoName,
+  mirrorLogin,
   projectDeletionDependencies,
 } from "@nolia/project-workspaces-installation";
 import {
   bootstrap,
   localFetch,
 } from "../../../scripts/private-projects/bootstrap.mjs";
+import { witnessPackagedWorker } from "../../../scripts/private-projects/packaged-worker.mjs";
 const project = process.argv[2],
   secretDir = process.env.NOLIA_PROJECT_SECRETS;
 if (!/^nolia239-[a-z0-9-]+$/u.test(project ?? "") || !secretDir)
@@ -127,6 +129,7 @@ const ok = (label) => console.log("PASS " + label);
 const outbox = (t) => new KyselyOutboxWriterAdapter(t);
 const fetchCount = {},
   recent = [];
+let refuseDeleteFor = null;
 let fetchFault = null,
   checkingTransactions = true;
 const pin = await bootstrap(project, secretDir, providerFile);
@@ -148,6 +151,12 @@ async function observed(input, init) {
       0,
       "Provider I/O must not occur in a Worker SQL transaction",
     );
+  }
+  if (
+    refuseDeleteFor &&
+    kind === "DELETE /api/v1/admin/users/" + refuseDeleteFor
+  ) {
+    return new Response(null, { status: 503 });
   }
   const response = await rawFetch(input, init);
   recent.push([
@@ -438,6 +447,41 @@ try {
     db,
   );
   await recon.run();
+  await witnessPackagedWorker(
+    repositoryRoot,
+    project,
+    secretDir,
+    name,
+    logins.worker,
+  );
+  await sql`update nw_installation set admitted=false,verified_until=null where singleton`.execute(
+    worker,
+  );
+  await assert.rejects(
+    sql`update nw_installation set admitted=true where singleton`.execute(
+      worker,
+    ),
+    (error) => error.code === "42501",
+  );
+  await sql`update nw_installation set verified_until=now()+interval '30 seconds' where singleton`.execute(
+    worker,
+  );
+  await assert.rejects(service.list(randomUUID()), /inactive/);
+  assert.equal(
+    (
+      await sql`select admitted from nw_installation where singleton`.execute(
+        db,
+      )
+    ).rows[0].admitted,
+    false,
+  );
+  await sql`update nw_installation set admitted=true where singleton`.execute(
+    db,
+  );
+  await recon.run();
+  ok(
+    "Worker can close and heartbeat but cannot reopen operator-only admission",
+  );
   const A = await account(),
     B = await account(),
     admin = await account(true);
@@ -748,6 +792,83 @@ try {
       await pass();
       await races(B, kind, deletionFirst);
     }
+  // Old but non-actionable cleanup rows must not consume the bounded actionable batch.
+  const stuck = await account(),
+    healthy = await account(),
+    blocked = [];
+  for (let i = 0; i < 8; i++) {
+    blocked.push(await account());
+  }
+  for (const id of [stuck, healthy, ...blocked]) {
+    await service.identity(id);
+  }
+  for (let i = 0; i < 3; i++) {
+    await pass();
+  }
+  for (const id of [stuck, healthy, ...blocked]) {
+    assert.equal((await request(id)).success, true);
+  }
+  for (let i = 0; i < 3; i++) {
+    await pass();
+  }
+  const blockedInfo =
+    await sql`select subject,marker from nw_mirrors where subject=any(${[stuck, healthy, ...blocked]}::uuid[])`.execute(
+      db,
+    );
+  refuseDeleteFor = mirrorLogin(
+    blockedInfo.rows.find((x) => x.subject === stuck).marker,
+  );
+  for (const id of blocked) {
+    await sql`update nw_mirrors set needs_check=true,next_run=now()+interval '10 minutes' where subject=${id}`.execute(
+      db,
+    );
+  }
+  await sql`update iam_account_deletions set scheduled_for=now()-interval '30 minutes' where user_id=any(${blocked}::uuid[])`.execute(
+    db,
+  );
+  await sql`update iam_account_deletions set scheduled_for=now()-interval '20 minutes' where user_id=${stuck}`.execute(
+    db,
+  );
+  await sql`update iam_account_deletions set scheduled_for=now()-interval '10 minutes' where user_id=${healthy}`.execute(
+    db,
+  );
+  await sql`update nw_cleanup set next_run=now()-interval '2 minutes' where subject=${stuck}`.execute(
+    db,
+  );
+  await recon.run();
+  const proof = async (id) =>
+    (
+      await sql`select proof,failure_count,next_run>now() as backed_off from nw_cleanup where subject=${id}`.execute(
+        db,
+      )
+    ).rows[0];
+  const reqId = async (id) =>
+    (
+      await sql`select id from iam_account_deletions where user_id=${id}`.execute(
+        db,
+      )
+    ).rows[0].id;
+  assert.deepEqual(await proof(stuck), {
+    proof: null,
+    failure_count: 1,
+    backed_off: true,
+  });
+  assert.equal(await iam.eraseIfDue(await reqId(stuck), new Date()), null);
+  for (const id of blocked) {
+    assert.equal((await proof(id)).proof, null);
+  }
+  assert.equal((await proof(healthy)).proof, "removed");
+  assert.ok(await iam.eraseIfDue(await reqId(healthy), new Date()));
+  refuseDeleteFor = null;
+  await sql`update nw_cleanup set next_run=now() where subject=${stuck}`.execute(
+    db,
+  );
+  await recon.run();
+  assert.equal((await proof(stuck)).proof, "removed");
+  assert.ok(await iam.eraseIfDue(await reqId(stuck), new Date()));
+  ok(
+    "Fair per-attempt backoff: eight unavailable old rows and one provider refusal do not starve a healthy erasure; isolated retry completes",
+  );
 } finally {
   await web.close();
   await Promise.all([worker.destroy(), api.destroy(), db.destroy()]);

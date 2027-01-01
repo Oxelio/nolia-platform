@@ -439,7 +439,16 @@ const worker: AccessInventory = {
   nw_mirrors: lifecycle,
   nw_projects: lifecycle,
   nw_members: lifecycle,
-  nw_cleanup: { SELECT: true, UPDATE: ["verified_at", "proof", "provider_id"] },
+  nw_cleanup: {
+    SELECT: true,
+    UPDATE: [
+      "verified_at",
+      "proof",
+      "provider_id",
+      "next_run",
+      "failure_count",
+    ],
+  },
   nw_mirror_secrets: lifecycle,
   nw_read_secrets: lifecycle,
   iam_account_deletions: {

@@ -2,6 +2,18 @@
 include:
   - ./deployment/private-projects/compose.yml
 services:
+  project-worker-credentials:
+    image: postgres:18.4-alpine3.24
+    user: "0:0"
+    network_mode: none
+    restart: "no"
+    read_only: true
+    security_opt: [no-new-privileges:true]
+    entrypoint: ["/bin/sh", "/opt/nolia/project-worker-secrets.sh"]
+    volumes:
+      - ./deployment/private-projects/project-worker-secrets.sh:/opt/nolia/project-worker-secrets.sh:ro
+      - project-worker-secrets:/projected
+    secrets: [project_installation, project_admin, project_key, project_org_id]
   web:
     build:
       args: { VITE_NOLIA_PROJECT_QUALIFICATION: "1" }
@@ -10,7 +22,13 @@ services:
   worker:
     environment: { NOLIA_PROJECT_QUALIFICATION: "1" }
     networks: [default, project-forge-backend]
-    secrets: [project_installation, project_admin, project_key, project_org_id]
+    user: "65532:65532"
+    depends_on:
+      project-worker-credentials: { condition: service_completed_successfully }
+    volumes:
+      - project-worker-secrets:/run/nolia-project-secrets:ro
+volumes:
+  project-worker-secrets: {}
 secrets:
   project_admin:
     {

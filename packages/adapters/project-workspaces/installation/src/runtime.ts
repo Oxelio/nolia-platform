@@ -6,7 +6,7 @@ import { ForgeProvisioner } from "./forgejo.js";
 import { ProjectReconciler } from "./reconciler.js";
 import { CredentialVault } from "./vault.js";
 function secret(file: string) {
-  return readFileSync("/run/secrets/" + file, "utf8").trim();
+  return readFileSync("/run/nolia-project-secrets/" + file, "utf8").trim();
 }
 export function bindProjectReconciler<S>(db: Kysely<S>) {
   const marker = secret("project_installation"),
