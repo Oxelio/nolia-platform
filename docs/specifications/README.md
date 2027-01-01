@@ -34,6 +34,7 @@ validation evidence are reviewed together.
 | [SF-ACCOUNT-RECOVERY-001](SF-ACCOUNT-RECOVERY-001.md)               | Approved       | Account recovery and password reset                             |
 | [SF-AI-PROFILES-001](SF-AI-PROFILES-001.md)                         | Approved       | Private ownership and explicit use of personal routing profiles |
 | [SF-AI-ROUTING-001](SF-AI-ROUTING-001.md)                           | Approved       | Recommendation of a predefined agent profile                    |
+| [SF-AI-WORKSPACE-001](SF-AI-WORKSPACE-001.md)                       | Approved       | Private project workspaces and local repository context         |
 | [SF-ADMIN-USERS-001](SF-ADMIN-USERS-001.md)                         | Implementation | Search and pagination for user administration                   |
 | [SF-DELEGATED-AUTHORIZATION-001](SF-DELEGATED-AUTHORIZATION-001.md) | Approved       | Third-party application authorization                           |
 | [SF-EMAIL-VERIFICATION-001](SF-EMAIL-VERIFICATION-001.md)           | Approved       | Explicit user confirmation for email verification               |
