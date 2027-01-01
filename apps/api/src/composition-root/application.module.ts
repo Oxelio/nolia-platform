@@ -24,6 +24,7 @@ import {
   type IamDatabase,
   KyselyUserAdapter,
 } from "@architecture/iam-persistence-kysely";
+import { KyselyPublishedConfigurationReader } from "@architecture/iam-persistence-kysely";
 import { parseOAuthIssuer } from "@architecture/iam-persistence-kysely/oauth-credentials";
 import {
   createMcpResource,
@@ -44,6 +45,8 @@ import {
   type NotificationDatabase,
 } from "@architecture/notifications-persistence-kysely";
 import { verifyRuntimeDatabase } from "@architecture/postgres-runtime";
+import { PrivateProjects } from "@nolia/project-workspaces";
+import { PostgresProjects } from "@nolia/project-workspaces-installation";
 
 import { IamAuditAccessAdapter } from "#adapters/audit/iam-audit-access.adapter";
 import { bindManagedDecision } from "#composition-root/managed-analysis.module";
@@ -56,6 +59,7 @@ import { buildIamModule } from "./iam.module.js";
 import { createRedis } from "./redis.module.js";
 
 export interface ApplicationModule {
+  readonly projects?: PrivateProjects | undefined;
   readonly profiles: ReturnType<typeof bindPrivateProfiles>;
   readonly iam: IamApplication;
   readonly securityEvents: SecurityEventRecorder;
@@ -148,7 +152,35 @@ export async function buildApplicationModule(
         iamModule.configuration,
       ),
     });
+    const projects =
+      process.env["NOLIA_PROJECT_QUALIFICATION"] === "1"
+        ? new PrivateProjects(
+            new PostgresProjects(db, async (trx, actor, projectId, action) => {
+              const policy = await new KyselyPublishedConfigurationReader(
+                trx.$pickTables<keyof IamDatabase>(),
+              ).readPublished();
+              const auditEvents = new AcceptAuditEntryUseCase(
+                new KyselyOutboxWriterAdapter(
+                  trx.$pickTables<keyof MessagingDatabase>(),
+                ),
+                pseudonymizer,
+              );
+              await auditEvents.acceptOrThrow({
+                type: "project." + action,
+                result: "success",
+                context: {
+                  actorType: "user",
+                  actorId: actor,
+                  subjectId: actor,
+                },
+                metadata: { projectId },
+                retentionDays: policy.values.audit.retentionDays,
+              });
+            }),
+          )
+        : undefined;
     return {
+      projects,
       profiles,
       iam: iamModule.iam,
       configuration: iamModule.configuration,

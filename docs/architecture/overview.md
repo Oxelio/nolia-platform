@@ -202,3 +202,5 @@ describes the workflow boundaries. The
 rationale.
 
 The authenticated `/ai/router` route uses the ordinary Web shell and image. Its private assessment adds no routing endpoint or MCP tool and remains usable without any provider. A separately qualified [installation-managed analysis](../technical-designs/TD-AI-ROUTING-002.md) can send one explicitly consented excerpt through this same ingress and its authenticated private API; it never sends the original to an executor. [ADR-0020](decisions/0020-integrate-private-routing-in-nolia-web.md) owns the reasoning; the [qualification runbook](../../tests/private-routing/README.md) distinguishes installed and test-only evidence.
+
+The opt-in [private project qualification](../development/private-project-qualification.md) runs only in a disposable installation. Nolia owns account and membership policy; internal Forgejo supplies repository storage.

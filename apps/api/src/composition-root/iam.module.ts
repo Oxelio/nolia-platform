@@ -38,6 +38,7 @@ import {
   KyselyOutboxWriterAdapter,
   type MessagingDatabase,
 } from "@architecture/messaging-persistence-kysely";
+import { projectDeletionDependencies } from "@nolia/project-workspaces-installation";
 import type { Redis } from "ioredis";
 import type { Kysely } from "kysely";
 
@@ -104,7 +105,11 @@ export function buildIamModule(
   const strength = new HeuristicPasswordStrengthEvaluator(),
     common = new LocalCommonPasswordChecker(),
     compromised = new LocalCompromisedPasswordChecker();
-  const deletions = new KyselyAccountDeletionAdapter(db, createOutbox);
+  const deletions = new KyselyAccountDeletionAdapter(
+    db,
+    createOutbox,
+    projectDeletionDependencies,
+  );
   const delegatedStore = new KyselyDelegatedAuthorizationAdapter(
     db,
     createOutbox,
@@ -137,7 +142,11 @@ export function buildIamModule(
       new KyselyCriticalConfigurationConfirmationAdapter(db),
     recovery: new KyselyPasswordRecoveryAdapter(db, createOutbox),
     mfa: new KyselyMfaAdapter(db, createOutbox),
-    exports: new KyselyAccountExportAdapter(db, createOutbox),
+    exports: new KyselyAccountExportAdapter(
+      db,
+      createOutbox,
+      projectDeletionDependencies.exportFor,
+    ),
     deletions,
     crypto: new NodeMfaCryptographyAdapter(options.encryptionKey),
     tokens: new NodeSecurityTokensAdapter(),

@@ -104,7 +104,34 @@ interface ExecutionReport {
   passed: boolean;
 }
 
-function readExecutionReport(path: string, status: number): ExecutionReport {
+const qualificationWitnesses: Readonly<Record<string, string>> = {
+  api: "qualifies the private project HTTP and account lifecycle against the local synthetic provider",
+  "@nolia/project-workspaces-installation":
+    "qualifies the real provider and SQL lifecycle, including role-bound credentials and both packaged modes",
+};
+function requiredQualification(workspace: string, env: NodeJS.ProcessEnv) {
+  return env.NOLIA239_PROJECT_QUALIFICATION === "1"
+    ? qualificationWitnesses[workspace]
+    : undefined;
+}
+function hasPassedQualification(files: unknown[], witness: string) {
+  return files.some(
+    (file) =>
+      isRecord(file) &&
+      Array.isArray(file["assertionResults"]) &&
+      file["assertionResults"].some(
+        (result: unknown) =>
+          isRecord(result) &&
+          result["title"] === witness &&
+          result["status"] === "passed",
+      ),
+  );
+}
+function readExecutionReport(
+  path: string,
+  status: number,
+  witness?: string,
+): ExecutionReport {
   try {
     const data: unknown = JSON.parse(readFileSync(path, "utf8"));
     if (!isRecord(data)) {
@@ -130,7 +157,8 @@ function readExecutionReport(path: string, status: number): ExecutionReport {
       Number.isInteger(passedTests) &&
       passedTests > 0 &&
       data["numFailedTests"] === 0 &&
-      files > 0;
+      files > 0 &&
+      (witness === undefined || hasPassedQualification(testResults, witness));
     return { tests, files, passed };
   } catch {
     return { tests: 0, files: 0, passed: false };
@@ -181,7 +209,11 @@ export function runWorkspaceTests({
         ],
         { cwd, env },
       );
-      const { tests, files, passed } = readExecutionReport(report, result);
+      const { tests, files, passed } = readExecutionReport(
+        report,
+        result,
+        requiredQualification(workspace.name, env),
+      );
       if (!passed) {
         status = 1;
       }

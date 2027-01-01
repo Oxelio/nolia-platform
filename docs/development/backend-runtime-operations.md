@@ -410,3 +410,5 @@ provider outcomes and repair forward. A snapshot restore could discard new
 business data or resurrect invalidated credentials. Keep uncertain deliveries
 under the existing lease and attempt policy. Record both candidate identities,
 relevant aggregate counts, commands and observed results during rehearsal.
+
+The [private project qualification fixture](private-project-qualification.md) is opt-in. It must not be pointed at a real installation.

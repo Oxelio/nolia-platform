@@ -27,7 +27,9 @@ export function useShellSession(location: {
   // The route that can mount the editor is also the route that owns its session lifetime.
   const routerMatch = useMatch(routerPath),
     profilesMatch = useMatch(profilesPath);
-  const onRouter = routerMatch !== null || profilesMatch !== null;
+  const projectMatch = useMatch("/ai/projects");
+  const onRouter =
+    routerMatch !== null || profilesMatch !== null || projectMatch !== null;
   const [suspended, setSuspended] = useState(false);
   const [lifetime, setLifetime] = useState(0);
   const identity = useCurrentUser(

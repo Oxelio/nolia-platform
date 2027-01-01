@@ -36,6 +36,11 @@ import {
   signInDestination,
 } from "./lib/sign-in-destination";
 
+const projectsEnabled =
+  import.meta.env["VITE_NOLIA_PROJECT_QUALIFICATION"] === "1";
+const WorkspaceProjectsPage = lazy(
+  () => import("./features/private-projects/PrivateProjectsPage"),
+);
 const ManagementPage = lazy(
   () => import("./features/agent-profiles/MyProfiles"),
 );
@@ -185,6 +190,7 @@ function App() {
               }
             />
             <Route path={routerPath} element={renderRouter(false)} />
+            <Route path="/ai/projects" element={renderProjects()} />
             <Route path={profilesPath} element={renderRouter(true)} />
             <Route path="/oauth/consent/:uid" element={<OAuthConsentPage />} />
             <Route
@@ -260,6 +266,25 @@ function App() {
       return <p role="alert">{t("router.identityUnavailable")}</p>;
     }
     return null;
+  }
+  function renderProjects() {
+    if (!projectsEnabled) {
+      return <Navigate to="/" replace />;
+    }
+    const notice = identityNotice();
+    if (notice) {
+      return notice;
+    }
+    if (!user || suspended) {
+      return <Navigate to="/signin" replace />;
+    }
+    return (
+      <WorkspaceProjectsPage
+        key={user.sessionView}
+        sessionView={user.sessionView}
+        subject={user.userId}
+      />
+    );
   }
   function renderRouter(manager: boolean) {
     const notice = identityNotice();
@@ -376,6 +401,14 @@ function App() {
                 >
                   {t("router.title")}
                 </Link>
+                {projectsEnabled && (
+                  <Link
+                    className="rounded-full px-4 py-2 text-sm font-medium hover:bg-slate-800"
+                    to="/ai/projects"
+                  >
+                    {t("securityCenter.managePrivateProjects")}
+                  </Link>
+                )}
                 {!onPrivateEditor && (
                   <Link
                     className="rounded-full px-4 py-2 text-sm font-medium hover:bg-slate-800"

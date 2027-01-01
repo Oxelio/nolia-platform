@@ -34,6 +34,7 @@ export function runIntegrationTests({
         env: {
           ...env,
           TZ: "UTC",
+          NOLIA239_PROJECT_QUALIFICATION: "1",
           IAM_INTEGRATION_DATABASE_URL:
             "postgresql://iam_test:iam_test@127.0.0.1:55432/iam_refactor_test",
           IAM_INTEGRATION_REDIS_URL: "redis://127.0.0.1:56379/15",

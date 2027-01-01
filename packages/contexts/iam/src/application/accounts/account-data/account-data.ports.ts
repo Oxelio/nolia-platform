@@ -25,6 +25,7 @@ export interface AccountExportStore {
   ): Promise<{ id: string; status: string; created: boolean } | null>;
   readData(userId: string): Promise<{
     account: Record<string, unknown>;
+    projectWorkspace?: object;
     requests: Record<string, unknown>;
     delegatedAuthorizations: readonly DelegatedAuthorizationExport[];
   } | null>;
@@ -73,6 +74,7 @@ export interface AccountDeletionStore {
     confirmedGracePeriodDays: number;
   }): Promise<
     | "saved"
+    | "project_disposition_required"
     | "last_administrator"
     | "conflict"
     | "disabled"

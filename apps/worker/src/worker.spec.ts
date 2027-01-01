@@ -18,6 +18,7 @@ const state = vi.hoisted(() => {
     open: vi.fn(),
     verify: vi.fn(),
     progress: vi.fn(),
+    projectRun: vi.fn(async () => undefined),
     poll: vi.fn(
       (
         work: () => Promise<unknown>,
@@ -42,6 +43,9 @@ const state = vi.hoisted(() => {
 vi.mock("@architecture/postgres-runtime", () => ({
   createPostgresDatabase: state.open,
   verifyRuntimeDatabase: state.verify,
+}));
+vi.mock("@nolia/project-workspaces-installation", () => ({
+  bindProjectReconciler: () => ({ run: state.projectRun }),
 }));
 vi.mock("@architecture/node-runtime", () => ({
   startBackgroundPolling: state.poll,
@@ -81,7 +85,58 @@ beforeEach(() => {
 afterEach(() => {
   vi.clearAllMocks();
   vi.restoreAllMocks();
+  vi.unstubAllEnvs();
 });
+
+it.each([false, true])(
+  "reports exactly the configured loop set (projects=%s)",
+  async (enabled) => {
+    vi.stubEnv("NOLIA_PROJECT_QUALIFICATION", enabled ? "1" : "0");
+    const logger = vi.spyOn(console, "log").mockImplementation(() => undefined);
+    vi.spyOn(OutboxWorker.prototype, "drain").mockResolvedValue(0);
+    vi.spyOn(
+      KyselyAuditRepositoryAdapter.prototype,
+      "purgeExpired",
+    ).mockResolvedValue(0);
+    vi.spyOn(
+      KyselyNotificationRepositoryAdapter.prototype,
+      "recoverStaleDeliveries",
+    ).mockResolvedValue(undefined);
+    vi.spyOn(
+      KyselyNotificationRepositoryAdapter.prototype,
+      "claimDelivery",
+    ).mockResolvedValue(null);
+    const worker = await startWorker(config, new AbortController().signal);
+    try {
+      const heartbeat = state.schedules.find(
+        (x) => x.interval === 30_000 && x.immediate,
+      );
+      for (const poll of state.schedules.filter(
+        (x) => (x.interval ?? 0) < 30_000 || x.interval === 3_600_000,
+      )) {
+        await poll.work();
+      }
+      await heartbeat?.work();
+      const record = logger.mock.calls
+        .map(([line]) => JSON.parse(String(line)))
+        .find((r) => r.event === "worker.heartbeat");
+      expect(Object.keys(record.loops).sort()).toEqual(
+        enabled
+          ? ["audit", "notifications", "outbox", "projects"]
+          : ["audit", "notifications", "outbox"],
+      );
+      for (const name of Object.keys(record.loops)) {
+        expect(record.loops[name]).toMatchObject({
+          lastCompletedAt: expect.any(Number),
+          consecutiveFailures: 0,
+        });
+      }
+      expect(state.projectRun).toHaveBeenCalledTimes(enabled ? 1 : 0);
+    } finally {
+      await worker.close();
+    }
+  },
+);
 
 it("checks PostgreSQL before creating pollers and closes the connection on failure", async () => {
   const failure = new Error("synthetic prerequisite failure");

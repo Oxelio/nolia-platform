@@ -124,6 +124,23 @@ const accessTokenColumns = [
 ] as const;
 
 const api: AccessInventory = {
+  nw_installation: select,
+  nw_mirrors: {
+    SELECT: true,
+    INSERT: ["subject"],
+    UPDATE: ["needs_check", "next_run"],
+  },
+  nw_projects: {
+    SELECT: true,
+    INSERT: ["created_by", "request_key", "owner_id", "name", "purpose"],
+    UPDATE: ["owner_id", "offered_to", "state", "next_run"],
+  },
+  nw_members: {
+    SELECT: true,
+    INSERT: ["project_id", "subject"],
+    UPDATE: ["desired", "epoch", "next_run"],
+  },
+  nw_cleanup: lifecycle,
   ai_agent_profiles: writes,
   iam_users: lifecycle,
   iam_login_identities: writes,
@@ -418,6 +435,33 @@ export const requiredRuntimeColumns: Readonly<
 };
 
 const worker: AccessInventory = {
+  nw_installation: { SELECT: true, UPDATE: ["admitted", "verified_until"] },
+  nw_mirrors: lifecycle,
+  nw_projects: lifecycle,
+  nw_members: lifecycle,
+  nw_cleanup: {
+    SELECT: true,
+    UPDATE: [
+      "verified_at",
+      "proof",
+      "provider_id",
+      "next_run",
+      "failure_count",
+    ],
+  },
+  nw_mirror_secrets: lifecycle,
+  nw_read_secrets: lifecycle,
+  iam_account_deletions: {
+    SELECT: [
+      "id",
+      "user_id",
+      "attempt_id",
+      "scheduled_for",
+      "cancelled_at",
+      "executed_at",
+      "legal_hold_reason",
+    ],
+  },
   iam_users: { SELECT: ["id", "role", "status"] },
   iam_login_identities: {
     SELECT: ["user_id", "kind", "verification_status", "normalized_value"],

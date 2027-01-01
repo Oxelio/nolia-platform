@@ -48,6 +48,8 @@
   },
   "type": "module",
   "dependencies": {
+    "@nolia/project-workspaces": "workspace:*",
+    "@nolia/project-workspaces-installation": "workspace:*",
     "@architecture/audit": "workspace:*",
     "@architecture/audit-persistence-kysely": "workspace:*",
     "@architecture/audit-sha256": "workspace:*",

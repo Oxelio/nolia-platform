@@ -1,2 +1,3 @@
 
 .nolia export-ignore
+deployment/private-projects/*.sh text eol=lf

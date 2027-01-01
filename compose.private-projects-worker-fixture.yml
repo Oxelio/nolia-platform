@@ -1,0 +1,19 @@
+# Packaged smoke harness only. All other services are configuration placeholders and never started.
+services:
+  worker:
+    image: ${NOLIA239_WORKER_IMAGE:?Use a freshly built disposable Worker image}
+    networks: [nolia-qualification]
+    env_file:
+      - path: ${NOLIA_PROJECT_SECRETS:?Prepare a disposable fixture}/worker.env
+        format: raw
+  api:
+    image: postgres:18.4-alpine3.24
+  web:
+    image: postgres:18.4-alpine3.24
+    build:
+      context: .
+      dockerfile: apps/web/Dockerfile
+networks:
+  nolia-qualification:
+    external: true
+    name: ${NOLIA239_FIXTURE_NAME:?Use the same disposable project}_nolia-qualification

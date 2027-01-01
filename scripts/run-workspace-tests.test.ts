@@ -207,6 +207,62 @@ test("accepts a successful workspace run", (t) => {
   );
 });
 
+test("requires both private-project qualification receipts only after explicit opt-in", (t) => {
+  const cases = [
+    [
+      "api",
+      "qualifies the private project HTTP and account lifecycle against the local synthetic provider",
+    ],
+    [
+      "@nolia/project-workspaces-installation",
+      "qualifies the real provider and SQL lifecycle, including role-bound credentials and both packaged modes",
+    ],
+  ] as const;
+  for (const [name, title] of cases) {
+    const root = fixture(t);
+    writeFileSync(
+      resolve(root, "apps/app-0/package.json"),
+      JSON.stringify({
+        name,
+        scripts: {
+          test: "vitest run",
+          "test:coverage": "vitest run --coverage",
+        },
+      }),
+    );
+    for (const [flag, results, expected] of [
+      [undefined, [], 0],
+      ["0", [], 0],
+      ["1", [], 1],
+      ["1", [{}], 1],
+      ["1", [{ title, status: "skipped" }], 1],
+      ["1", [{ title: "another test", status: "passed" }], 1],
+      ["1", [{ title, status: "passed" }], 0],
+    ] as const) {
+      assert.equal(
+        runWorkspaceTests({
+          root,
+          env: {
+            IAM_INTEGRATION_DATABASE_URL: "unrelated",
+            NOLIA239_PROJECT_QUALIFICATION: flag,
+          },
+          run: (_command, args) => {
+            report(args, {
+              success: true,
+              numTotalTests: 2,
+              numPassedTests: 1,
+              numFailedTests: 0,
+              testResults: [{ assertionResults: results }],
+            });
+            return 0;
+          },
+        }),
+        expected,
+      );
+    }
+  }
+});
+
 test("service startup failure skips tests, returns failure and still cleans up", () => {
   const calls: string[][] = [];
   const status = runIntegrationTests({
@@ -234,6 +290,7 @@ test("uses disposable endpoints and propagates test and cleanup failures", () =>
         run: () => (calls++ === 0 ? 0 : cleanupStatus),
         test: ({ env }) => {
           assert.equal(env.TZ, "UTC");
+          assert.equal(env.NOLIA239_PROJECT_QUALIFICATION, "1");
           assert.match(
             env.IAM_INTEGRATION_DATABASE_URL ?? "",
             /127\.0\.0\.1:55432\/iam_refactor_test$/,

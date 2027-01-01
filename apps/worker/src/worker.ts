@@ -31,6 +31,7 @@ import {
   createPostgresDatabase,
   verifyRuntimeDatabase,
 } from "@architecture/postgres-runtime";
+import { bindProjectReconciler } from "@nolia/project-workspaces-installation";
 
 import type { WorkerConfig } from "./config.js";
 import { IamNotificationRecipientDirectoryAdapter } from "./iam-notification-recipient-directory.adapter.js";
@@ -38,7 +39,7 @@ import { notificationProviders } from "./notification-providers.js";
 import { collectProgress } from "./progress.js";
 import { createWorkerRouter } from "./worker-router.js";
 
-type ProcessingLoop = "outbox" | "notifications" | "audit";
+type ProcessingLoop = "outbox" | "notifications" | "audit" | "projects";
 interface LoopHealth {
   active: boolean;
   lastCompletedAt: number | null;
@@ -131,10 +132,13 @@ export async function startWorker(config: WorkerConfig, stopping: AbortSignal) {
       },
     );
     const startedAt = Date.now();
-    const loops: Record<ProcessingLoop, LoopHealth> = {
+    const loops = {
       outbox: health(),
       notifications: health(),
       audit: health(),
+      ...(process.env["NOLIA_PROJECT_QUALIFICATION"] === "1"
+        ? { projects: health() }
+        : {}),
     };
     let lastAuditSuccess: number | null = null;
     let previousDeadLetters: number | undefined;
@@ -146,6 +150,9 @@ export async function startWorker(config: WorkerConfig, stopping: AbortSignal) {
       immediate = false,
     ) {
       const state = loops[name];
+      if (!state) {
+        throw new Error("Unconfigured Worker loop");
+      }
       schedulers.push(
         startBackgroundPolling(
           async () => {
@@ -174,6 +181,10 @@ export async function startWorker(config: WorkerConfig, stopping: AbortSignal) {
       );
     }
 
+    if (process.env["NOLIA_PROJECT_QUALIFICATION"] === "1") {
+      const reconciler = bindProjectReconciler(db);
+      poll("projects", () => reconciler.run(), 2_000, true);
+    }
     poll("outbox", () => outbox.drain(50, stopping), 1_000);
     poll(
       "notifications",

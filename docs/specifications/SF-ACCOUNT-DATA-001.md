@@ -231,3 +231,5 @@ This specification does not include:
 - restoration after final deletion;
 - deletion from backups before their normal rotation;
 - an operator portal for legal requests.
+
+Related product-specific contract: [private projects](SF-AI-WORKSPACE-001.md) defines explicit disposition before session revocation, per-attempt cleanup before erasure, and the participating account export. These conditions do not authorize automatic ownership transfer.

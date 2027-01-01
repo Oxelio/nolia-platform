@@ -118,6 +118,8 @@ Nolia installation. The optional Compose transport is disabled by default.
 
 [ADR-0022](0022-private-agent-profile-management.md) records the [maintainer-accepted target](https://github.com/Oxelio/nolia-platform/issues/238#issuecomment-8102927915) to separate authenticated personal-profile management and account-data rights from private, network-free routing. This target is not yet effective. The [scoped design](../../technical-designs/TD-AI-PROFILES-001.md) describes the candidate.
 
+[ADR-0023](0023-installation-managed-private-project-repositories.md) records the accepted **target** for private, installation-managed project repositories. Its [technical design](../../technical-designs/TD-AI-WORKSPACE-001.md) separates project membership from IAM and keeps Forgejo private. Acceptance does not activate the feature or document effective product architecture.
+
 ## Open decisions
 
 The following topics are not established decisions merely because they are

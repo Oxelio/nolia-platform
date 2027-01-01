@@ -74,7 +74,7 @@ export class RequestAccountExportUseCase implements RequestAccountExport {
       }
       const manifest = {
         format: "architecture-account-export",
-        version: 4,
+        version: data.projectWorkspace ? 5 : 4,
         generatedAt: new Date().toISOString(),
         files: [
           "account.json",
@@ -83,11 +83,21 @@ export class RequestAccountExportUseCase implements RequestAccountExport {
           "requests.json",
           "delegated-authorizations.json",
           "agent-profiles.json",
+          ...(data.projectWorkspace ? ["project-workspace.json"] : []),
         ],
       };
       const files = {
         "manifest.json": JSON.stringify(manifest, null, 2),
         "account.json": JSON.stringify(data.account, null, 2),
+        ...(data.projectWorkspace
+          ? {
+              "project-workspace.json": JSON.stringify(
+                data.projectWorkspace,
+                null,
+                2,
+              ),
+            }
+          : {}),
         "sessions.json": JSON.stringify(
           sessions.map((session) => ({
             createdAt: session.createdAt,

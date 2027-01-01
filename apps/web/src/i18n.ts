@@ -333,6 +333,14 @@ const localizedCopy = {
       "Le délai de grâce a changé. Lisez les nouvelles informations et confirmez de nouveau.",
       "The grace period changed. Review the updated disclosure and confirm again.",
     ],
+    deletionProjectDisposition: [
+      "Votre compte conserve des projets. Ouvrez-les, transférez leur propriété à un membre qui accepte, ou confirmez leur suppression. Votre session reste ouverte.",
+      "You still own projects. Open them to transfer ownership to a consenting member or explicitly confirm removal. Your session is still active.",
+    ],
+    managePrivateProjects: [
+      "Gérer mes projets privés",
+      "Manage my private projects",
+    ],
     deletionLastAdministrator: [
       "Ce compte est le dernier administrateur actif. Désignez un autre administrateur actif avant de renouveler la demande de suppression.",
       "This account is the last active administrator. Make another administrator active before requesting deletion again.",
