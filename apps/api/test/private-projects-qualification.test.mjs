@@ -5,7 +5,6 @@
  */
 import assert from "node:assert/strict";
 import { randomUUID, createHash } from "node:crypto";
-import { rmSync } from "node:fs";
 
 import Fastify from "fastify";
 import { authPlugin } from "#app/auth";
@@ -45,7 +44,7 @@ import {
   compose,
   byName,
 } from "../../../scripts/private-projects/fixture-runtime.mjs";
-import { preparePrivateProjects } from "../../../scripts/private-projects/prepare.mjs";
+import { withDisposableProjectFixture } from "../../../scripts/private-projects/fixture-lifecycle.mjs";
 export async function runQualification(raw, adapter = installedAdapter) {
   const project = fixtureName(raw);
   requireFixtureDirectory(project);
@@ -909,111 +908,16 @@ export async function runQualification(raw, adapter = installedAdapter) {
   }
 }
 export async function runDisposableQualification(adapter, packaged = true) {
-  const project = fixtureName(
-    "nolia239-" + randomUUID().replaceAll("-", "").slice(0, 20),
+  await withDisposableProjectFixture(
+    (project) => runQualification(project, adapter),
+    packaged,
   );
-  const dir = preparePrivateProjects(project);
-  const prior = process.env.NOLIA_PROJECT_SECRETS,
-    priorImage = process.env.NOLIA239_WORKER_IMAGE;
-  process.env.NOLIA_PROJECT_SECRETS = dir;
-  if (!packaged) {
-    delete process.env.NOLIA239_WORKER_IMAGE;
-  }
-  try {
-    compose(project, ["up", "--detach", "--wait", "--wait-timeout", "120"], {
-      testDatabase: true,
-    });
-    await bootstrap(project);
-    if (packaged) {
-      const image = "architecture-web-worker:" + project;
-      docker(project, [
-        "build",
-        "--quiet",
-        "--file",
-        "apps/worker/Dockerfile",
-        "--tag",
-        image,
-        ".",
-      ]);
-      process.env.NOLIA239_WORKER_IMAGE = image;
-    }
-    await runQualification(project, adapter);
-  } finally {
-    // All names are freshly generated and fixed, never inferred from caller-supplied paths.
-    const image = process.env.NOLIA239_WORKER_IMAGE;
-    try {
-      if (packaged && image === "architecture-web-worker:" + project) {
-        const workerEnv = await import("node:fs");
-        const workerPath = dir + "/worker.env";
-        if (!workerEnv.existsSync(workerPath)) {
-          workerEnv.writeFileSync(
-            workerPath,
-            "WORKER_NOTIFICATION_CHANNELS=email\n",
-            { flag: "wx", mode: 0o600 },
-          );
-        }
-        docker(
-          project,
-          [
-            "compose",
-            "-p",
-            project,
-            "-f",
-            "compose.private-projects-worker-fixture.yml",
-            "-f",
-            "compose.private-projects.yml",
-            "rm",
-            "--stop",
-            "--force",
-            "worker",
-            "project-worker-credentials",
-          ],
-          { image },
-        );
-      }
-    } finally {
-      compose(project, ["down", "--volumes"], { testDatabase: true });
-      const volumes = docker(project, [
-        "volume",
-        "ls",
-        "--filter",
-        "label=com.docker.compose.project=" + project,
-        "--format",
-        "{{.Name}}",
-      ]).split("\n");
-      if (volumes.includes(project + "_project-worker-secrets")) {
-        docker(project, ["volume", "rm", project + "_project-worker-secrets"]);
-      }
-      const networks = docker(project, [
-        "network",
-        "ls",
-        "--filter",
-        "label=com.docker.compose.project=" + project,
-        "--format",
-        "{{.Name}}",
-      ]).split("\n");
-      if (networks.includes(project + "_default")) {
-        docker(project, ["network", "rm", project + "_default"]);
-      }
-      rmSync(requireFixtureDirectory(project), { recursive: true });
-      if (prior === undefined) {
-        delete process.env.NOLIA_PROJECT_SECRETS;
-      } else {
-        process.env.NOLIA_PROJECT_SECRETS = prior;
-      }
-      if (priorImage === undefined) {
-        delete process.env.NOLIA239_WORKER_IMAGE;
-      } else {
-        process.env.NOLIA239_WORKER_IMAGE = priorImage;
-      }
-    }
-  }
 }
 if (process.env.VITEST) {
   const { it } = await import("vitest");
   // Both the HTTP integration and adapter source-coverage journeys use new disposable resources.
   it.skipIf(
-    !process.env.IAM_INTEGRATION_DATABASE_URL ||
+    process.env.NOLIA239_PROJECT_QUALIFICATION !== "1" ||
       process.env.NOLIA239_ADAPTER_SUITE === "1",
   )(
     "qualifies the private project HTTP and account lifecycle against the local synthetic provider",

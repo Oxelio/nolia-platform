@@ -17,37 +17,37 @@ Use the supported Node/pnpm and Docker Compose with Linux containers from a clea
 Example PowerShell, from the repository root:
 
 ```powershell
-$fixture = 'nolia239-' + [guid]::NewGuid().ToString('N')
-$env:NOLIA_PROJECT_SECRETS = Join-Path ([IO.Path]::GetTempPath()) $fixture
-node scripts/private-projects/prepare.mjs $fixture
-if ($LASTEXITCODE) { throw 'Private directory not prepared' }
-$compose = @('compose','-p',$fixture,'-f','deployment/private-projects/compose.yml','-f','scripts/private-projects/fixture-compose.yml')
-docker @compose up --detach --wait --wait-timeout 120
-if ($LASTEXITCODE) { throw 'Disposable stack not healthy' }
+pnpm install --frozen-lockfile
+if ($LASTEXITCODE) { throw 'Dependency installation failed' }
+pnpm build
+if ($LASTEXITCODE) { throw 'Build failed' }
+$prior = $env:NOLIA239_PROJECT_QUALIFICATION
 try {
-  node scripts/private-projects/bootstrap.mjs $fixture
-  if ($LASTEXITCODE) { throw 'Installation binding failed' }
-  pnpm install --frozen-lockfile
-  if ($LASTEXITCODE) { throw 'Dependency installation failed' }
-  pnpm build
-  if ($LASTEXITCODE) { throw 'Build failed' }
-  $env:NOLIA239_WORKER_IMAGE = 'architecture-web-worker:' + $fixture
-  docker build -f apps/worker/Dockerfile -t $env:NOLIA239_WORKER_IMAGE .
-  if ($LASTEXITCODE) { throw 'Packaged Worker build failed' }
-  pnpm --dir apps/api exec tsx test/private-projects-qualification.mjs $fixture
-  if ($LASTEXITCODE) { throw 'Qualification failed' }
+  $env:NOLIA239_PROJECT_QUALIFICATION = '1'
+  pnpm --filter api exec vitest run test/private-projects-qualification.test.mjs
+  if ($LASTEXITCODE) { throw 'HTTP qualification failed' }
+  pnpm --filter @nolia/project-workspaces-installation test:coverage
+  if ($LASTEXITCODE) { throw 'Packaged qualification failed' }
 } finally {
-  # Remove the optional Worker projector and its credential volume before the original provider fixture.
-  $env:NOLIA239_FIXTURE_NAME = $fixture
-  if (Test-Path (Join-Path $env:NOLIA_PROJECT_SECRETS 'org-id')) {
-    docker compose -p $fixture -f compose.private-projects-worker-fixture.yml -f compose.private-projects.yml rm --stop --force worker project-worker-credentials
-  }
-  docker @compose down --volumes
-  docker volume rm ($fixture + '_project-worker-secrets')
+  $env:NOLIA239_PROJECT_QUALIFICATION = $prior
 }
 ```
 
-All Compose resources removed by that command belong to the newly generated project. Dispose of its generated secret directory after checking its absolute name and parent and confirming the stack is gone. Never remove an existing installation or print credential file contents. To stay offline once dependencies and images are cached, use Compose `up --pull never` and pnpm's frozen offline install.
+The two tests use the same local-only disposable fixture lifecycle. Do not run
+raw Docker or Compose commands for this qualification; the fixture fixes the
+local pipe/socket, approved Compose inputs and per-run identifiers before any
+Docker operation. Startup is inside its cleanup boundary, including partial
+startup or an interrupted build. Cleanup removes only the per-run resources
+and the exact Worker image tag labelled with the fixture identity. A failed
+cleanup is reported and private material is preserved; do not remove an
+existing installation or print credential file contents.
+
+The explicit project qualification switch is independent of the IAM database
+integration URLs. The normal full CI integration runner sets it and rejects
+missing or skipped passing witnesses from the API and adapter reports. An IAM-only
+local run does not start the project fixture. The API journey exercises HTTP and
+account behavior without building an image; the adapter qualifies both packaged
+Worker modes as well as the real provider and SQL lifecycle.
 
 ## What to inspect
 
@@ -62,4 +62,4 @@ All Compose resources removed by that command belong to the newly generated proj
 | Independent cleanup and admission        | A provider refusal gets durable backoff on its own attempt; eight non-actionable rows cannot starve a healthy attempt. Only the installation database owner can reopen admission; Worker close/heartbeat remain available.                                                                                                  |
 | Export and migration                     | An unused Core account retains its prior archive shape. Participating users export only their own mirror/membership references; no repository content, peer records or tokens. The migration refuses unsafe rollback on a nonempty installation.                                                                            |
 
-The fixture uses real PostgreSQL grants, provider accounts/repositories/tokens, and production Project, IAM and Worker code. Session resolution, cancellation email delivery and queue controls are synthetic; the HTTP journey uses Fastify injection without an external listener. UI component tests run in a simulated DOM, not a physical browser. The opt-in packaged startup witness uses actual Linux containers, the production Worker image and real Compose credential projection, without starting the API/Web placeholder services. Running without the explicit candidate image environment variable omits that particular packaged witness and must not be reported as a full slice A qualification. Nothing here qualifies the rich browser/history/Markdown/Mermaid (slice B), a live user installation or a full paired restore. All existing repository CI and independent review requirements still apply.
+The fixture uses real PostgreSQL grants, provider accounts/repositories/tokens, and production Project, IAM and Worker code. Session resolution, cancellation email delivery and queue controls are synthetic; the HTTP journey uses Fastify injection without an external listener. UI component tests run in a simulated DOM, not a physical browser. The opt-in packaged startup witness uses actual Linux containers, the production Worker image and real Compose credential projection, without starting the API/Web placeholder services. The explicit adapter qualification always builds and tests its own labelled candidate image; the HTTP-only journey does not include that packaged witness. Nothing here qualifies the rich browser/history/Markdown/Mermaid (slice B), a live user installation or a full paired restore. All existing repository CI and independent review requirements still apply.

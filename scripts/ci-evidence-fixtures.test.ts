@@ -162,7 +162,17 @@ async function produce(t: TestContext) {
             numTotalTests: 2,
             numPassedTests: 1,
             numFailedTests: 0,
-            testResults: [{}],
+            testResults: [
+              {
+                assertionResults: [
+                  {
+                    title:
+                      "qualifies the private project HTTP and account lifecycle against the local synthetic provider",
+                    status: "passed",
+                  },
+                ],
+              },
+            ],
           }),
         );
         file(join(opts.cwd, "coverage/lcov.info"), lcov("src/entry.ts"));
@@ -232,7 +242,17 @@ for (const fault of [
               numPassedTests:
                 problem === "inconsistent pass counts" ? 2 : Number(!failed),
               numFailedTests: Number(failed),
-              testResults: [{}],
+              testResults: [
+                {
+                  assertionResults: [
+                    {
+                      title:
+                        "qualifies the private project HTTP and account lifecycle against the local synthetic provider",
+                      status: failed ? "failed" : "passed",
+                    },
+                  ],
+                },
+              ],
             }),
           );
         }

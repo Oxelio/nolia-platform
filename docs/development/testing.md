@@ -213,7 +213,7 @@ percentage cannot replace tests of important business behavior.
 `pnpm ci:test` runs all declared test workspaces with coverage and a result
 summary, rejecting missing coverage commands, execution reports and zero tests.
 It clears generated reports before execution. `pnpm ci:test:integration` uses the
-same runner with the disposable PostgreSQL/Redis environment, including cleanup
+same runner with the disposable PostgreSQL/Redis environment and the explicitly opted-in [private project qualification](private-project-qualification.md), including cleanup
 on failure. Run these commands through pnpm so child commands use its exact CLI.
 
 Run `pnpm ci:test:tooling` after workspace coverage and before

@@ -211,8 +211,32 @@ function boundedCompose(name, args) {
   }
   return [...checked, ...args.slice(i)];
 }
+function boundedImage(name, args) {
+  const tag = "architecture-web-worker:" + name;
+  const list = (owned) => [
+    "image",
+    "ls",
+    "--filter",
+    "reference=" + tag,
+    ...(owned
+      ? ["--filter", "label=nolia.private-project-fixture=" + name]
+      : []),
+    "--format",
+    "{{.Repository}}:{{.Tag}}",
+  ];
+  const actual = JSON.stringify(args);
+  if (
+    ![list(false), list(true), ["image", "rm", tag]].some(
+      (valid) => JSON.stringify(valid) === actual,
+    )
+  ) {
+    throw new Error("Invalid disposable image action");
+  }
+  return args;
+}
 function boundedDocker(name, args) {
   const action = args[0];
+  if (action === "image") return boundedImage(name, args);
   if (
     ![
       "inspect",
@@ -238,6 +262,8 @@ function boundedDocker(name, args) {
         "apps/worker/Dockerfile",
         "--tag",
         "architecture-web-worker:" + name,
+        "--label",
+        "nolia.private-project-fixture=" + name,
         ".",
       ])
   ) {
