@@ -55,6 +55,8 @@ export function AccountDeletionDialog({
         setMfaCode("");
         setAcknowledged(false);
         onPolicyConflict(code);
+      } else if (code === "account_deletion.project_disposition_required") {
+        setErrorKey("securityCenter.deletionProjectDisposition");
       } else if (code === "administrator.last_active_access") {
         setErrorKey("securityCenter.deletionLastAdministrator");
       } else {
@@ -177,6 +179,11 @@ export function AccountDeletionDialog({
         {errorKey ? (
           <p role="alert" className="text-sm text-rose-300">
             {t(errorKey)}
+            {errorKey === "securityCenter.deletionProjectDisposition" ? (
+              <a href="/ai/projects" className="block underline">
+                {t("securityCenter.managePrivateProjects")}
+              </a>
+            ) : null}
           </p>
         ) : null}
         <div className="flex flex-col-reverse gap-3 sm:flex-row sm:justify-end">

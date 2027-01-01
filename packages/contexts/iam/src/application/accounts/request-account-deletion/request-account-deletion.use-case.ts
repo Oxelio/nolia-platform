@@ -82,6 +82,9 @@ export class RequestAccountDeletionUseCase implements RequestAccountDeletion {
       confirmedGracePeriodDays: input.confirmedGracePeriodDays,
     });
     if (saved !== "saved") {
+      if (saved === "project_disposition_required") {
+        return Result.failure(RequestAccountDeletionErrors.projectDisposition);
+      }
       if (saved === "last_administrator") {
         return Result.failure(RequestAccountDeletionErrors.lastActiveAccess);
       }

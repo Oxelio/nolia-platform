@@ -22,6 +22,7 @@ import { buildConnectedApplicationsRoutes } from "./features/iam/routes/connecte
 import { buildIamRoutes } from "./features/iam/routes/index.js";
 import { buildSecurityRoutes } from "./features/iam/security/security.routes.js";
 import { managedRoutes } from "./features/managed-analysis/routes.js";
+import { privateProjectRoutes } from "./features/project-workspaces/routes.js";
 import {
   httpLoggingOptions,
   registerHttpRequestLogging,
@@ -155,6 +156,12 @@ export async function buildServer(
       ),
       { prefix: `/${apiVersion}/iam` },
     );
+    if (container.projects) {
+      await app.register(
+        privateProjectRoutes(container.projects, container.webOrigin),
+        { prefix: "/v1/me/projects" },
+      );
+    }
     await app.register(
       privateProfileRoutes(container.profiles, container.webOrigin),
       { prefix: "/" + apiVersion },

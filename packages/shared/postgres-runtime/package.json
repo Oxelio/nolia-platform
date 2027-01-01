@@ -30,6 +30,8 @@
     "prepublishOnly": "pnpm build"
   },
   "dependencies": {
+    "@nolia/project-workspaces": "workspace:*",
+    "@nolia/project-workspaces-installation": "workspace:*",
     "@architecture/audit-persistence-kysely": "workspace:*",
     "@architecture/iam-persistence-kysely": "workspace:*",
     "@architecture/messaging-persistence-kysely": "workspace:*",

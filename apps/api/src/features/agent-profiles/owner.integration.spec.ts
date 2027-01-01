@@ -307,10 +307,13 @@ it.skipIf(!url)(
         expect(await exports.take(A, oldId, now)).toEqual(
           new Uint8Array(historical),
         );
+        // Remove the unrelated, empty 017 first so 016 is the migration under test.
+        await migrateDatabase(db, "down");
         // Use the ordinary preparation entry point, not just the migration object.
         await expect(migrateDatabase(db, "down")).rejects.toThrow(
           "Database migration failed",
         );
+        await migrateDatabase(db, "up");
         expect(unpack(await a("GET", id)).id).toBe(draft.id);
         const exported = await exportPrivateData(api, A);
         expect(exported.get("manifest.json")).toMatchObject({ version: 4 });
@@ -387,7 +390,8 @@ it.skipIf(!url)(
   "can undo and reapply 016 only on an empty profile store",
   async () =>
     disposable(async (db) => {
-      await migrateDatabase(db, "down");
+      await migrateDatabase(db, "down"); // empty project workspace 017
+      await migrateDatabase(db, "down"); // empty private profiles 016
       const hasProfiles = async () =>
         (await db.introspection.getTables()).some(
           (table) => table.name === "ai_agent_profiles",

@@ -3,6 +3,7 @@ import type { Result, ValueOf } from "@architecture/foundation";
 import type { StrongAuthenticationError } from "#authentication/reauthentication.contracts";
 
 export const RequestAccountDeletionErrors = {
+  projectDisposition: { code: "account_deletion.project_disposition_required" },
   confirmationRequired: { code: "account_deletion.confirmation_required" },
   disabled: { code: "account_deletion.disabled" },
   gracePeriodChanged: { code: "account_deletion.grace_period_changed" },

@@ -10,6 +10,10 @@ export class KyselyAccountExportAdapter implements AccountExportStore {
   constructor(
     private readonly db: Kysely<IamDatabase>,
     private readonly outbox: (trx: Kysely<IamDatabase>) => OutboxWriter,
+    private readonly exportProjects?: (
+      trx: Kysely<IamDatabase>,
+      id: string,
+    ) => Promise<object | null>,
   ) {}
   async reserve(userId: string, id: string, now: Date) {
     return this.db.transaction().execute(async (trx) => {
@@ -113,7 +117,9 @@ export class KyselyAccountExportAdapter implements AccountExportStore {
           .orderBy("grant.authorized_at")
           .orderBy("grant.id")
           .execute();
+        const projectWorkspace = await this.exportProjects?.(trx, userId);
         return {
+          ...(projectWorkspace ? { projectWorkspace } : {}),
           account: {
             id: account.id,
             role: account.role,

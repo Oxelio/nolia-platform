@@ -29,10 +29,17 @@ function deletion(row: IamAccountDeletionTable): DeletionRequest {
     executedAt: row.executed_at,
   };
 }
+export interface ProjectDeletionDependencies {
+  hasOwned(trx: Kysely<IamDatabase>, id: string): Promise<boolean>;
+  record(trx: Kysely<IamDatabase>, id: string, attempt: string): Promise<void>;
+  cancel(trx: Kysely<IamDatabase>, id: string): Promise<void>;
+  complete(trx: Kysely<IamDatabase>, id: string): Promise<boolean>;
+}
 export class KyselyAccountDeletionAdapter implements AccountDeletionStore {
   constructor(
     private readonly db: Kysely<IamDatabase>,
     private readonly outbox: (trx: Kysely<IamDatabase>) => OutboxWriter,
+    private readonly projects?: ProjectDeletionDependencies,
   ) {}
 
   async request(input: Parameters<AccountDeletionStore["request"]>[0]) {
@@ -67,6 +74,9 @@ export class KyselyAccountDeletionAdapter implements AccountDeletionStore {
           return "last_administrator" as const;
         }
       }
+      if (await this.projects?.hasOwned(trx, account.id)) {
+        return "project_disposition_required" as const;
+      }
       await trx
         .insertInto("iam_account_deletions")
         .values({
@@ -91,6 +101,7 @@ export class KyselyAccountDeletionAdapter implements AccountDeletionStore {
           }),
         )
         .execute();
+      await this.projects?.record(trx, account.id, input.id);
       await new KyselyUserAdapter(trx, this.outbox(trx)).save(input.user);
       await invalidateDelegatedAccount(trx, this.outbox(trx), {
         accountId: account.id,
@@ -166,6 +177,7 @@ export class KyselyAccountDeletionAdapter implements AccountDeletionStore {
       if (Number(result.numUpdatedRows) !== 1) {
         return false;
       }
+      await this.projects?.cancel(trx, user.id);
       await new KyselyUserAdapter(trx, this.outbox(trx)).save(input.user);
       await this.outbox(trx).append([
         createIamSecurityEvent({
@@ -221,7 +233,10 @@ export class KyselyAccountDeletionAdapter implements AccountDeletionStore {
         .where("legal_hold_reason", "is", null)
         .forUpdate()
         .executeTakeFirst();
-      if (!row) {
+      if (
+        !row ||
+        (this.projects && !(await this.projects.complete(trx, user.id)))
+      ) {
         return null;
       }
       await trx.deleteFrom("iam_users").where("id", "=", row.user_id).execute();

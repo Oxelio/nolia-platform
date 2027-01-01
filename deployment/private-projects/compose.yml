@@ -1,0 +1,80 @@
+services:
+  project-forge-db:
+    image: postgres:18.4-alpine3.24
+    restart: unless-stopped
+    environment:
+      POSTGRES_DB: postgres
+      POSTGRES_USER: project_bootstrap
+      POSTGRES_PASSWORD_FILE: /run/secrets/project_pg_admin
+    volumes:
+      - project-forge-db:/var/lib/postgresql
+      - ./create-role.sh:/docker-entrypoint-initdb.d/10-forge-role.sh:ro
+    secrets: [project_pg_admin, project_pg_app]
+    networks: [project-forge-storage]
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U project_bootstrap -d nolia_forge"]
+      interval: 3s
+      timeout: 3s
+      retries: 30
+  project-forge:
+    image: codeberg.org/forgejo/forgejo:15.0.15@sha256:bdd1a2a2f684d323e865dfcfa0344ce2c84a9b2a0565b7721d18b1ca79080749
+    restart: unless-stopped
+    depends_on:
+      project-forge-db: { condition: service_healthy }
+    entrypoint: ["/bin/sh", "/opt/nolia/serve.sh"]
+    volumes:
+      - project-forge-data:/data
+      - ./serve.sh:/opt/nolia/serve.sh:ro
+    secrets:
+      [
+        project_pg_app,
+        project_forge_secret,
+        project_forge_internal,
+        project_installation,
+      ]
+    networks: [project-forge-storage, project-forge-backend]
+    healthcheck:
+      test:
+        [
+          "CMD",
+          "curl",
+          "--silent",
+          "--fail",
+          "--max-time",
+          "2",
+          "http://127.0.0.1:3000/api/healthz",
+        ]
+      interval: 3s
+      timeout: 3s
+      retries: 40
+volumes:
+  project-forge-db: {}
+  project-forge-data: {}
+networks:
+  project-forge-storage:
+    internal: true
+    driver_opts: { com.docker.network.bridge.gateway_mode_ipv4: isolated }
+  project-forge-backend:
+    internal: true
+    driver_opts: { com.docker.network.bridge.gateway_mode_ipv4: isolated }
+secrets:
+  project_pg_admin:
+    {
+      file: "${NOLIA_PROJECT_SECRETS:?Prepare the private project installation}/pg-admin",
+    }
+  project_pg_app:
+    {
+      file: "${NOLIA_PROJECT_SECRETS:?Prepare the private project installation}/pg-app",
+    }
+  project_forge_secret:
+    {
+      file: "${NOLIA_PROJECT_SECRETS:?Prepare the private project installation}/forge-secret",
+    }
+  project_forge_internal:
+    {
+      file: "${NOLIA_PROJECT_SECRETS:?Prepare the private project installation}/forge-internal",
+    }
+  project_installation:
+    {
+      file: "${NOLIA_PROJECT_SECRETS:?Prepare the private project installation}/installation",
+    }

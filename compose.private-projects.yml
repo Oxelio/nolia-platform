@@ -1,0 +1,26 @@
+# Only load for an explicitly disposable slice A qualification, never by default.
+include:
+  - ./deployment/private-projects/compose.yml
+services:
+  web:
+    build:
+      args: { VITE_NOLIA_PROJECT_QUALIFICATION: "1" }
+  api:
+    environment: { NOLIA_PROJECT_QUALIFICATION: "1" }
+  worker:
+    environment: { NOLIA_PROJECT_QUALIFICATION: "1" }
+    networks: [default, project-forge-backend]
+    secrets: [project_installation, project_admin, project_key, project_org_id]
+secrets:
+  project_admin:
+    {
+      file: "${NOLIA_PROJECT_SECRETS:?Prepare private project credentials}/provisioner",
+    }
+  project_key:
+    {
+      file: "${NOLIA_PROJECT_SECRETS:?Prepare private project credentials}/credential-key",
+    }
+  project_org_id:
+    {
+      file: "${NOLIA_PROJECT_SECRETS:?Pin the organization identity first}/org-id",
+    }

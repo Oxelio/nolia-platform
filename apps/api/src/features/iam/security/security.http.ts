@@ -152,6 +152,10 @@ export const DownloadAccountExportHttpErrors = {
 } as const satisfies HttpErrorDefinitions<DownloadAccountExportError["code"]>;
 
 export const RequestAccountDeletionHttpErrors = {
+  "account_deletion.project_disposition_required": {
+    code: "account_deletion.project_disposition_required",
+    status: 409,
+  },
   ...strongAuthenticationErrors,
   "user.not_found": { code: "user.not_found", status: 404 },
   "account.concurrent_modification": {

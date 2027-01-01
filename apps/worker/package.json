@@ -16,6 +16,8 @@
     "dev": "node --env-file-if-exists=.env --import tsx --watch src/main.ts"
   },
   "dependencies": {
+    "@nolia/project-workspaces": "workspace:*",
+    "@nolia/project-workspaces-installation": "workspace:*",
     "@architecture/audit": "workspace:*",
     "@architecture/audit-persistence-kysely": "workspace:*",
     "@architecture/audit-sha256": "workspace:*",
