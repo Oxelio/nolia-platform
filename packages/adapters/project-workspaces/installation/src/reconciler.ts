@@ -283,68 +283,71 @@ export class ProjectReconciler<S> {
         await sql`update nw_installation set verified_until=clock_timestamp()+interval '30 seconds' where singleton and admitted`.execute(
           conn,
         );
-        const mirrors =
-          await sql<Mirror>`select m.*,u.status from nw_mirrors m join iam_users u on u.id=m.subject where needs_check and next_run<=now() order by next_run,subject limit 8`.execute(
-            conn,
-          );
-        for (const m of mirrors.rows) {
-          try {
-            await this.mirror(conn, m);
-          } catch {
-            await sql`update nw_mirrors set failure=true,next_run=now()+${retrySeconds}*interval '1 second' where subject=${m.subject}`.execute(
-              conn,
-            );
-          }
-        }
-        const projects =
-          await sql<Project>`select p.*,u.status from nw_projects p join iam_users u on u.id=p.owner_id where p.next_run<=now() and (p.state='removing' or(p.initial_sha is null and u.status='active')) order by p.next_run,p.id limit 8`.execute(
-            conn,
-          );
-        for (const p of projects.rows) {
-          try {
-            await this.project(conn, p);
-          } catch {
-            await sql`update nw_projects set state=case when state='removing' then state else 'unavailable' end,next_run=now()+${retrySeconds}*interval '1 second' where id=${p.id}`.execute(
-              conn,
-            );
-          }
-        }
-        const members =
-          await sql<Member>`select g.*,p.provider_id as repo,p.marker,p.initial_sha,m.provider_id,m.marker as user_marker,u.status,m.active from nw_members g join nw_projects p on p.id=g.project_id join nw_mirrors m on m.subject=g.subject join iam_users u on u.id=g.subject
-  where g.epoch<>g.applied and g.next_run<=now() and p.initial_sha is not null and p.state<>'removing' and m.provider_id is not null and not m.needs_check
-  and (not g.desired or(m.active and u.status='active')) order by g.next_run,g.project_id,g.subject limit 16`.execute(
-            conn,
-          );
-        for (const m of members.rows) {
-          try {
-            await this.member(conn, m);
-          } catch {
-            await sql`update nw_members set next_run=now()+${retrySeconds}*interval '1 second' where project_id=${m.project_id} and subject=${m.subject} and epoch=${m.epoch}`.execute(
-              conn,
-            );
-          }
-        }
-        const due =
-          await sql<Cleanup>`select o.* from nw_cleanup o join iam_account_deletions d on d.user_id=o.subject and d.attempt_id=o.attempt
-   join iam_users u on u.id=o.subject join nw_mirrors m on m.subject=o.subject
-   where o.verified_at is null and o.next_run<=now() and d.cancelled_at is null and d.executed_at is null and d.scheduled_for<=now() and d.legal_hold_reason is null
-   and u.status='pending_deletion' and m.marker=o.mirror_marker and not m.needs_check and not m.active
-   order by o.next_run,d.scheduled_for,o.subject limit 8`.execute(conn);
-        for (const c of due.rows) {
-          try {
-            await this.cleanup(conn, c);
-          } catch {
-            // Backoff belongs to the exact attempt; stale completions and retry updates cannot touch a new request.
-            await sql`update nw_cleanup set failure_count=failure_count+1,
-            next_run=now()+least(300,15*power(2,least(failure_count,5)))*interval '1 second'
-            where subject=${c.subject} and attempt=${c.attempt} and verified_at is null`.execute(
-              conn,
-            );
-          }
-        }
+        await this.drain(conn);
       } finally {
         await sql`select pg_advisory_unlock(69034123,239)`.execute(conn);
       }
     });
+  }
+  private async drain(conn: DB) {
+    const mirrors =
+      await sql<Mirror>`select m.*,u.status from nw_mirrors m join iam_users u on u.id=m.subject where needs_check and next_run<=now() order by next_run,subject limit 8`.execute(
+        conn,
+      );
+    for (const m of mirrors.rows) {
+      try {
+        await this.mirror(conn, m);
+      } catch {
+        await sql`update nw_mirrors set failure=true,next_run=now()+${retrySeconds}*interval '1 second' where subject=${m.subject}`.execute(
+          conn,
+        );
+      }
+    }
+    const projects =
+      await sql<Project>`select p.*,u.status from nw_projects p join iam_users u on u.id=p.owner_id where p.next_run<=now() and (p.state='removing' or(p.initial_sha is null and u.status='active')) order by p.next_run,p.id limit 8`.execute(
+        conn,
+      );
+    for (const p of projects.rows) {
+      try {
+        await this.project(conn, p);
+      } catch {
+        await sql`update nw_projects set state=case when state='removing' then state else 'unavailable' end,next_run=now()+${retrySeconds}*interval '1 second' where id=${p.id}`.execute(
+          conn,
+        );
+      }
+    }
+    const members =
+      await sql<Member>`select g.*,p.provider_id as repo,p.marker,p.initial_sha,m.provider_id,m.marker as user_marker,u.status,m.active from nw_members g join nw_projects p on p.id=g.project_id join nw_mirrors m on m.subject=g.subject join iam_users u on u.id=g.subject
+  where g.epoch<>g.applied and g.next_run<=now() and p.initial_sha is not null and p.state<>'removing' and m.provider_id is not null and not m.needs_check
+  and (not g.desired or(m.active and u.status='active')) order by g.next_run,g.project_id,g.subject limit 16`.execute(
+        conn,
+      );
+    for (const m of members.rows) {
+      try {
+        await this.member(conn, m);
+      } catch {
+        await sql`update nw_members set next_run=now()+${retrySeconds}*interval '1 second' where project_id=${m.project_id} and subject=${m.subject} and epoch=${m.epoch}`.execute(
+          conn,
+        );
+      }
+    }
+    const due =
+      await sql<Cleanup>`select o.* from nw_cleanup o join iam_account_deletions d on d.user_id=o.subject and d.attempt_id=o.attempt
+   join iam_users u on u.id=o.subject join nw_mirrors m on m.subject=o.subject
+   where o.verified_at is null and o.next_run<=now() and d.cancelled_at is null and d.executed_at is null and d.scheduled_for<=now() and d.legal_hold_reason is null
+   and u.status='pending_deletion' and m.marker=o.mirror_marker and not m.needs_check and not m.active
+   order by o.next_run,d.scheduled_for,o.subject limit 8`.execute(conn);
+    for (const c of due.rows) {
+      try {
+        await this.cleanup(conn, c);
+      } catch {
+        // Backoff belongs to the exact attempt; stale completions and retry updates cannot touch a new request.
+        await sql`update nw_cleanup set failure_count=failure_count+1,
+            next_run=now()+least(300,15*power(2,least(failure_count,5)))*interval '1 second'
+            where subject=${c.subject} and attempt=${c.attempt} and verified_at is null`.execute(
+          conn,
+        );
+      }
+    }
   }
 }

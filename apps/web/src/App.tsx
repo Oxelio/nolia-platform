@@ -190,25 +190,7 @@ function App() {
               }
             />
             <Route path={routerPath} element={renderRouter(false)} />
-            <Route
-              path="/ai/projects"
-              element={
-                !projectsEnabled ? (
-                  <Navigate to="/" replace />
-                ) : (
-                  (identityNotice() ??
-                  (user && !suspended ? (
-                    <WorkspaceProjectsPage
-                      key={user.sessionView}
-                      sessionView={user.sessionView}
-                      subject={user.userId}
-                    />
-                  ) : (
-                    <Navigate to="/signin" replace />
-                  )))
-                )
-              }
-            />
+            <Route path="/ai/projects" element={renderProjects()} />
             <Route path={profilesPath} element={renderRouter(true)} />
             <Route path="/oauth/consent/:uid" element={<OAuthConsentPage />} />
             <Route
@@ -284,6 +266,25 @@ function App() {
       return <p role="alert">{t("router.identityUnavailable")}</p>;
     }
     return null;
+  }
+  function renderProjects() {
+    if (!projectsEnabled) {
+      return <Navigate to="/" replace />;
+    }
+    const notice = identityNotice();
+    if (notice) {
+      return notice;
+    }
+    if (!user || suspended) {
+      return <Navigate to="/signin" replace />;
+    }
+    return (
+      <WorkspaceProjectsPage
+        key={user.sessionView}
+        sessionView={user.sessionView}
+        subject={user.userId}
+      />
+    );
   }
   function renderRouter(manager: boolean) {
     const notice = identityNotice();

@@ -38,7 +38,7 @@ async function subjects(trx: DB, ids: string[]) {
   const rows = await sql<{
     id: string;
     status: string;
-  }>`select id,status from iam_users where id=any(${[...new Set(ids)].sort()}::uuid[]) order by id for update`.execute(
+  }>`select id,status from iam_users where id=any(${[...new Set(ids)].sort((a, b) => a.localeCompare(b, "en"))}::uuid[]) order by id for update`.execute(
     trx,
   );
   return new Set(
@@ -49,6 +49,9 @@ async function guarded(trx: DB, subject: string) {
   if (!(await subjects(trx, [subject])).has(subject)) {
     throw new ProjectError("inactive");
   }
+  await checkAdmission(trx);
+}
+async function checkAdmission(trx: DB) {
   if (
     !(
       await sql`select from nw_installation where admitted and verified_until>clock_timestamp()`.execute(
@@ -152,8 +155,7 @@ export class PostgresProjects<Schema> implements ProjectStore {
           )
         ).rows[0];
       if (
-        !row ||
-        row.owner_id !== subject ||
+        row?.owner_id !== subject ||
         row.name !== name ||
         row.purpose !== purpose
       ) {
@@ -194,104 +196,130 @@ export class PostgresProjects<Schema> implements ProjectStore {
   }
   async change(subject: string, id: string, command: ProjectCommand) {
     await this.db.transaction().execute(async (trx) => {
-      // Identify lock participants without disclosing any private project to an outsider.
-      const snapshot = (
-        await sql<Row>`select * from nw_projects where id=${id} and
-    (owner_id=${subject} or offered_to=${subject})`.execute(trx)
-      ).rows[0];
-      if (!snapshot) {
-        throw new ProjectError("not_found");
-      }
-      const extra = "subject" in command ? [command.subject] : [];
-      const eligible = await subjects(
-        trx,
-        [subject, snapshot.owner_id, ...extra].sort(),
-      );
-      if (!eligible.has(subject)) {
-        throw new ProjectError("inactive");
-      }
-      if (
-        !(
-          await sql`select from nw_installation where admitted and verified_until>clock_timestamp()`.execute(
-            trx,
-          )
-        ).rows.length
-      ) {
-        throw new ProjectError("unavailable");
-      }
-      await needMirror(trx, subject);
-      const p = (
-        await sql<Row>`select * from nw_projects where id=${id} for update`.execute(
-          trx,
-        )
-      ).rows[0];
-      if (!p || snapshot.owner_id !== p.owner_id) {
-        throw new ProjectError("not_found");
-      }
+      const { p, eligible } = await loadChange(trx, subject, id, command);
       if (command.kind === "accept-transfer") {
-        if (
-          p.offered_to !== subject ||
-          p.owner_id === subject ||
-          p.state !== "available" ||
-          !eligible.has(p.owner_id)
-        ) {
-          throw new ProjectError("not_found");
-        }
-        await visible(trx, id, subject); // A current, provider-confirmed member must personally accept.
-        await sql`update nw_projects set owner_id=${subject},offered_to=null where id=${id}`.execute(
-          trx,
-        );
+        await acceptTransfer(trx, p, subject, eligible);
       } else {
-        if (p.owner_id !== subject) {
-          throw new ProjectError("not_found");
-        }
-        if (p.state === "removing") {
-          throw new ProjectError("conflict");
-        }
-        if (command.kind === "remove") {
-          if (command.confirmation !== id) {
-            throw new ProjectError("invalid");
-          }
-          await sql`update nw_projects set state='removing',next_run=now(),offered_to=null where id=${id}`.execute(
-            trx,
-          );
-          await sql`update nw_members set desired=false,epoch=epoch+1,next_run=now() where project_id=${id} and desired`.execute(
-            trx,
-          );
-        } else if (command.kind === "offer-transfer") {
-          if (
-            !eligible.has(command.subject) ||
-            command.subject === subject ||
-            p.state !== "available"
-          ) {
-            throw new ProjectError("invalid");
-          }
-          await visible(trx, id, command.subject);
-          await sql`update nw_projects set offered_to=${command.subject} where id=${id}`.execute(
-            trx,
-          );
-        } else if (command.kind === "grant") {
-          if (!eligible.has(command.subject)) {
-            throw new ProjectError("invalid");
-          }
-          await enroll(trx, command.subject);
-          await sql`insert into nw_members(project_id,subject) values(${id},${command.subject}) on conflict(project_id,subject)
-      do update set desired=true,epoch=nw_members.epoch+1,next_run=now() where not nw_members.desired`.execute(
-            trx,
-          );
-        } else {
-          if (command.subject === subject) {
-            throw new ProjectError("invalid");
-          }
-          await sql`update nw_members set desired=false,epoch=epoch+1,next_run=now() where project_id=${id} and subject=${command.subject} and desired`.execute(
-            trx,
-          );
-          await sql`update nw_projects set offered_to=null where id=${id} and offered_to=${command.subject}`.execute(
-            trx,
-          );
-        }
+        await changeOwnedProject(trx, p, subject, command, eligible);
       }
       await this.audit(trx, subject, id, command.kind);
     });
+  }
+}
+async function loadChange(
+  trx: DB,
+  subject: string,
+  id: string,
+  command: ProjectCommand,
+) {
+  const snapshot = (
+    await sql<Row>`select * from nw_projects where id=${id} and (owner_id=${subject} or offered_to=${subject})`.execute(
+      trx,
+    )
+  ).rows[0];
+  if (!snapshot) {
+    throw new ProjectError("not_found");
+  }
+  const extra = "subject" in command ? [command.subject] : [];
+  const eligible = await subjects(
+    trx,
+    [subject, snapshot.owner_id, ...extra].sort((a, b) =>
+      a.localeCompare(b, "en"),
+    ),
+  );
+  if (!eligible.has(subject)) {
+    throw new ProjectError("inactive");
+  }
+  await checkAdmission(trx);
+  await needMirror(trx, subject);
+  const p = (
+    await sql<Row>`select * from nw_projects where id=${id} for update`.execute(
+      trx,
+    )
+  ).rows[0];
+  if (snapshot.owner_id !== p?.owner_id) {
+    throw new ProjectError("not_found");
+  }
+  return { p, eligible };
+}
+async function acceptTransfer(
+  trx: DB,
+  p: Row,
+  subject: string,
+  eligible: Set<string>,
+) {
+  if (
+    p.offered_to !== subject ||
+    p.owner_id === subject ||
+    p.state !== "available" ||
+    !eligible.has(p.owner_id)
+  ) {
+    throw new ProjectError("not_found");
+  }
+  await visible(trx, p.id, subject);
+  await sql`update nw_projects set owner_id=${subject},offered_to=null where id=${p.id}`.execute(
+    trx,
+  );
+}
+async function changeOwnedProject(
+  trx: DB,
+  p: Row,
+  subject: string,
+  command: Exclude<ProjectCommand, { kind: "accept-transfer" }>,
+  eligible: Set<string>,
+) {
+  if (p.owner_id !== subject) {
+    throw new ProjectError("not_found");
+  }
+  if (p.state === "removing") {
+    throw new ProjectError("conflict");
+  }
+  const id = p.id;
+  switch (command.kind) {
+    case "remove":
+      if (command.confirmation !== id) {
+        throw new ProjectError("invalid");
+      }
+      await sql`update nw_projects set state='removing',next_run=now(),offered_to=null where id=${id}`.execute(
+        trx,
+      );
+      await sql`update nw_members set desired=false,epoch=epoch+1,next_run=now() where project_id=${id} and desired`.execute(
+        trx,
+      );
+      break;
+    case "offer-transfer":
+      if (
+        !eligible.has(command.subject) ||
+        command.subject === subject ||
+        p.state !== "available"
+      ) {
+        throw new ProjectError("invalid");
+      }
+      await visible(trx, id, command.subject);
+      await sql`update nw_projects set offered_to=${command.subject} where id=${id}`.execute(
+        trx,
+      );
+      break;
+    case "grant":
+      if (!eligible.has(command.subject)) {
+        throw new ProjectError("invalid");
+      }
+      await enroll(trx, command.subject);
+      await sql`insert into nw_members(project_id,subject) values(${id},${command.subject}) on conflict(project_id,subject)
+      do update set desired=true,epoch=nw_members.epoch+1,next_run=now() where not nw_members.desired`.execute(
+        trx,
+      );
+      break;
+    case "withdraw":
+      if (command.subject === subject) {
+        throw new ProjectError("invalid");
+      }
+      await sql`update nw_members set desired=false,epoch=epoch+1,next_run=now() where project_id=${id} and subject=${command.subject} and desired`.execute(
+        trx,
+      );
+      await sql`update nw_projects set offered_to=null where id=${id} and offered_to=${command.subject}`.execute(
+        trx,
+      );
+      break;
   }
 }

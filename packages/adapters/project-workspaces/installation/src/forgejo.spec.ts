@@ -138,3 +138,158 @@ describe("immutable provider witnesses", () => {
     }
   });
 });
+describe("provider uncertain mutations and strict authority", () => {
+  const ordinary = {
+    name: mirrorLogin(marker),
+    password: randomBytes(32).toString("base64"),
+  };
+  const user = (active: boolean, id = 19) => ({
+    id,
+    login: ordinary.name,
+    full_name: "nolia:" + marker,
+    restricted: true,
+    is_admin: false,
+    active,
+    prohibit_login: !active,
+  });
+  const repo = (id = 9) => ({
+    id,
+    owner: { id: 3 },
+    private: true,
+    mirror: false,
+    description: "nolia:" + marker,
+    full_name: org + "/" + repoName(marker),
+  });
+  it("never creates a replacement for a known missing identity or repository", async () => {
+    const f = replies([404, null], [200, []]);
+    await expect(
+      new ForgeProvisioner(admin, org, f).identity(
+        marker,
+        "19",
+        ordinary.password,
+        true,
+      ),
+    ).rejects.toBeInstanceOf(ProviderUncertain);
+    expect(f).toHaveBeenCalledTimes(2);
+    const g = replies([404, null], [404, null]);
+    await expect(
+      new ForgeProvisioner(admin, org, g).repository(marker, marker, "3", "9"),
+    ).rejects.toBeInstanceOf(ProviderUncertain);
+    expect(g).toHaveBeenCalledTimes(2);
+  });
+  it("does not create a never-provisioned suspended identity; does not delete a currently active user", async () => {
+    const f = replies([404, null]);
+    await expect(
+      new ForgeProvisioner(admin, org, f).identity(
+        marker,
+        null,
+        ordinary.password,
+        false,
+      ),
+    ).resolves.toBeNull();
+    const g = replies([200, user(true)]);
+    await expect(
+      new ForgeProvisioner(admin, org, g).removeIdentity(marker, "19"),
+    ).rejects.toBeInstanceOf(ProviderUncertain);
+    expect(g).toHaveBeenCalledTimes(1);
+  });
+  it("requires suspension to be independently observable and refuses unexpected immutable IDs", async () => {
+    const f = replies([200, user(true)], [200, user(true)], [200, user(true)]);
+    await expect(
+      new ForgeProvisioner(admin, org, f).identity(
+        marker,
+        "19",
+        ordinary.password,
+        false,
+      ),
+    ).rejects.toBeInstanceOf(ProviderUncertain);
+    const g = replies([200, user(false, 20)]);
+    await expect(
+      new ForgeProvisioner(admin, org, g).assertMirror(marker, "19"),
+    ).rejects.toBeInstanceOf(ProviderUncertain);
+  });
+  it("does not acknowledge absent object until all matching identity pages have been checked", async () => {
+    const page = Array.from({ length: 50 }, (_, i) => ({ id: i + 100 }));
+    const f = replies([404, null], [200, page], [200, [{ id: 19 }]]);
+    await expect(
+      new ForgeProvisioner(admin, org, f).assertMirror(marker, "19"),
+    ).rejects.toBeInstanceOf(ProviderUncertain);
+    expect(String(f.mock.calls.at(-1)?.[0])).toContain("page=2");
+  });
+  it("validates existing repository identity/private owner and the immutable first commit", async () => {
+    const f = replies([200, { ...repo(), private: false }]);
+    await expect(
+      new ForgeProvisioner(admin, org, f).assertRepo(marker, marker, "3", "9"),
+    ).rejects.toBeInstanceOf(ProviderUncertain);
+    const g = replies([200, repo()], [200, { commit: { id: "untrusted" } }]);
+    await expect(
+      new ForgeProvisioner(admin, org, g).repository(marker, marker, "3", "9"),
+    ).rejects.toBeInstanceOf(ProviderUncertain);
+  });
+  it("rejects a provider which claims successful withdrawal without effective revocation", async () => {
+    const f = replies([204, null], [204, null]);
+    await expect(
+      new ForgeProvisioner(admin, org, f).revoke(marker, ordinary.name),
+    ).rejects.toBeInstanceOf(ProviderUncertain);
+  });
+  it("does not trust an ordinary login promoted to admin, or a provider ACL broader than read", async () => {
+    const f = replies([200, []], [200, { id: 19, is_admin: true }]);
+    await expect(
+      new ForgeProvisioner(admin, org, f).grant(
+        marker,
+        ordinary,
+        1,
+        "9",
+        "19",
+        sha,
+      ),
+    ).rejects.toBeInstanceOf(ProviderUncertain);
+    const g = replies(
+      [200, []],
+      [200, { id: 19, is_admin: false }],
+      [204, null],
+      [200, { permission: "write", user: { id: 19 } }],
+    );
+    await expect(
+      new ForgeProvisioner(admin, org, g).grant(
+        marker,
+        ordinary,
+        1,
+        "9",
+        "19",
+        sha,
+      ),
+    ).rejects.toBeInstanceOf(ProviderUncertain);
+  });
+  it("retires only matching generation tokens and refuses missing token material", async () => {
+    const f = replies(
+      [
+        200,
+        [
+          { id: 1, name: "unrelated" },
+          { id: 2, name: "nolia-" + marker + "-1" },
+        ],
+      ],
+      [204, null],
+      [200, { id: 19, is_admin: false }],
+      [204, null],
+      [200, { permission: "read", user: { id: 19 } }],
+      [201, { id: 8 }],
+    );
+    await expect(
+      new ForgeProvisioner(admin, org, f).grant(
+        marker,
+        ordinary,
+        2,
+        "9",
+        "19",
+        sha,
+      ),
+    ).rejects.toBeInstanceOf(ProviderUncertain);
+    expect(
+      f.mock.calls
+        .filter(([, init]) => init?.method === "DELETE")
+        .map(([url]) => String(url).split("/").at(-1)),
+    ).toEqual(["2"]);
+  });
+});

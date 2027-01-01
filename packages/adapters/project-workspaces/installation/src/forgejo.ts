@@ -153,6 +153,27 @@ export class ForgeProvisioner {
       throw new ProviderUncertain();
     }
   }
+  private async assertNumericIdentityAbsent(expected: string) {
+    for (let page = 1; page <= 128; page++) {
+      const batch = (
+        await this.request(
+          "GET",
+          "admin/users?sort=oldest&limit=50&page=" + page,
+          [200],
+        )
+      ).data;
+      if (
+        !Array.isArray(batch) ||
+        batch.some((item) => numberId(object(item).id) === expected)
+      ) {
+        throw new ProviderUncertain();
+      }
+      if (batch.length < 50) {
+        return;
+      }
+    }
+    throw new ProviderUncertain();
+  }
   private async user(marker: string, expected: string | null) {
     const login = mirrorLogin(marker);
     const res = await this.request("GET", "users/" + slug(login), [200, 404]);
@@ -160,25 +181,7 @@ export class ForgeProvisioner {
       // A missing login does not prove erasure of a known numeric identity.
       // The administrative list includes inactive accounts, unlike ordinary user search.
       if (expected !== null) {
-        for (let page = 1; page <= 128; page++) {
-          const batch = (
-            await this.request(
-              "GET",
-              "admin/users?sort=oldest&limit=50&page=" + page,
-              [200],
-            )
-          ).data;
-          if (
-            !Array.isArray(batch) ||
-            batch.some((item) => numberId(object(item).id) === expected)
-          ) {
-            throw new ProviderUncertain();
-          }
-          if (batch.length < 50) {
-            return null;
-          }
-        }
-        throw new ProviderUncertain();
+        await this.assertNumericIdentityAbsent(expected);
       }
       return null;
     }
@@ -231,7 +234,7 @@ export class ForgeProvisioner {
         restricted: true,
       });
       const checked = await this.user(marker, x.id);
-      if (!checked || checked.active !== active) {
+      if (checked?.active !== active) {
         throw new ProviderUncertain();
       }
     }

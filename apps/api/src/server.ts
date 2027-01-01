@@ -32,12 +32,7 @@ import { errorHandler } from "./types/error-handler.js";
 
 const apiVersion = "v1";
 
-export async function buildServer(
-  createModule: () => ReturnType<
-    typeof buildApplicationModule
-  > = buildApplicationModule,
-  logStream?: Writable,
-) {
+function ingressConfiguration() {
   const webPeer = process.env["TRUSTED_WEB_ADDRESS"];
   const localSwagger = process.env["NOLIA_LOCAL_SWAGGER"] === "true";
   if (webPeer !== undefined && isIP(webPeer) !== 4) {
@@ -54,6 +49,15 @@ export async function buildServer(
   if (localSwagger && origin?.hostname !== "localhost") {
     throw new Error("Swagger requires the local HTTPS ingress");
   }
+  return { webPeer, origin, localSwagger };
+}
+export async function buildServer(
+  createModule: () => ReturnType<
+    typeof buildApplicationModule
+  > = buildApplicationModule,
+  logStream?: Writable,
+) {
+  const { webPeer, origin, localSwagger } = ingressConfiguration();
   const app = Fastify({
     ...httpLoggingOptions(logStream),
     trustProxy: webPeer

@@ -6,6 +6,11 @@ import type {
 } from "@nolia/project-workspaces";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
+function authenticationFailure(error: unknown) {
+  return (
+    error instanceof Error && ["401", "403", "412"].includes(error.message)
+  );
+}
 type Props = Readonly<{ sessionView: string; subject: string }>;
 export default function PrivateProjectsPage({ sessionView, subject }: Props) {
   const { i18n } = useTranslation();
@@ -21,7 +26,7 @@ export default function PrivateProjectsPage({ sessionView, subject }: Props) {
     [identity, setIdentity] = useState<ProjectIdentityState>("pending"),
     [notice, setNotice] = useState(""),
     [busy, setBusy] = useState(false),
-    [revision, refresh] = useState(0);
+    [revision, setRevision] = useState(0);
   const key = useRef(""),
     writing = useRef<AbortController | null>(null),
     authFailed = useRef(false);
@@ -62,6 +67,48 @@ export default function PrivateProjectsPage({ sessionView, subject }: Props) {
     if (authFailed.current) {
       return () => ac.abort();
     }
+    const retired = () => ac.signal.aborted || authFailed.current;
+    function clearSelection() {
+      setId("");
+      setConfirm("");
+      setMember("");
+    }
+    function failRead(error: unknown) {
+      if (ac.signal.aborted) {
+        return;
+      }
+      if (authenticationFailure(error)) {
+        authFailed.current = true;
+      }
+      writing.current?.abort();
+      writing.current = null;
+      setBusy(false);
+      setIdentity("unavailable");
+      setRows([]);
+      setDetail(null);
+      clearSelection();
+      setNotice("unavailable");
+    }
+    async function readDetail() {
+      try {
+        const selected = await api<ProjectDetail>("/" + id, ac.signal);
+        if (!retired()) {
+          setDetail(selected);
+        }
+      } catch (error) {
+        if (retired()) {
+          return;
+        }
+        if (authenticationFailure(error)) {
+          throw error;
+        }
+        setNotice("unavailable");
+        if (error instanceof Error && error.message === "404") {
+          setRows((old) => old.filter((p) => p.id !== id));
+          clearSelection();
+        }
+      }
+    }
     async function load() {
       try {
         const state = await api<ProjectIdentityState>("/identity", ac.signal);
@@ -69,71 +116,27 @@ export default function PrivateProjectsPage({ sessionView, subject }: Props) {
           state === "available"
             ? await api<ProjectSummary[]>("/", ac.signal)
             : [];
-        if (ac.signal.aborted || authFailed.current) {
+        if (retired()) {
           return;
         }
         setIdentity(state);
         setRows(list);
         setDetail(null);
         setNotice("");
-        if (id && !list.some((p) => p.id === id)) {
-          setId("");
-          setConfirm("");
-          setMember("");
+        if (!id) {
           return;
         }
-        if (id) {
-          try {
-            const d = await api<ProjectDetail>("/" + id, ac.signal);
-            if (!ac.signal.aborted && !authFailed.current) {
-              setDetail(d);
-            }
-          } catch (error) {
-            if (ac.signal.aborted || authFailed.current) {
-              return;
-            }
-            if (
-              error instanceof Error &&
-              ["401", "403", "412"].includes(error.message)
-            ) {
-              throw error;
-            }
-            setNotice("unavailable");
-            if (error instanceof Error && error.message === "404") {
-              // Remove only the inaccessible selection. Keep the independently successful list.
-              setRows((old) => old.filter((p) => p.id !== id));
-              setId("");
-              setConfirm("");
-              setMember("");
-            }
-          }
+        if (!list.some((p) => p.id === id)) {
+          clearSelection();
+          return;
         }
+        await readDetail();
       } catch (error) {
-        if (!ac.signal.aborted) {
-          if (
-            error instanceof Error &&
-            ["401", "403", "412"].includes(error.message)
-          ) {
-            authFailed.current = true;
-          }
-          writing.current?.abort();
-          writing.current = null;
-          setBusy(false);
-          setIdentity("unavailable");
-          setRows([]);
-          setDetail(null);
-          setId("");
-          setConfirm("");
-          setMember("");
-          setNotice("unavailable");
-        }
+        failRead(error);
       }
     }
     void load();
-    return () => {
-      ac.abort();
-    };
-    // api uses only the authenticated view; switch account or project retires all pending responses.
+    return () => ac.abort();
   }, [api, id, revision]);
   async function mutate(fn: (signal: AbortSignal) => Promise<void>) {
     if (writing.current || identity !== "available") {
@@ -146,14 +149,11 @@ export default function PrivateProjectsPage({ sessionView, subject }: Props) {
       await fn(ac.signal);
       if (!ac.signal.aborted) {
         setNotice("");
-        refresh((n) => n + 1);
+        setRevision((n) => n + 1);
       }
     } catch (error) {
       if (!ac.signal.aborted) {
-        if (
-          error instanceof Error &&
-          ["401", "403", "412"].includes(error.message)
-        ) {
+        if (authenticationFailure(error)) {
           authFailed.current = true;
           setIdentity("unavailable");
           setRows([]);
@@ -194,25 +194,26 @@ export default function PrivateProjectsPage({ sessionView, subject }: Props) {
         {word("Mon identifiant de membre : ", "My membership identifier: ")}
         <code>{subject}</code>
       </p>
-      <p role="status">
+      <output className="block">
         {word("Accès à mes projets : ", "Private project access: ")}
         {status(identity)}
-      </p>
+      </output>
       <button
+        type="button"
         onClick={() => {
           authFailed.current = false;
-          refresh((n) => n + 1);
+          setRevision((n) => n + 1);
         }}
       >
         {word("Actualiser", "Refresh")}
       </button>
       {notice && (
-        <p role="status">
+        <output className="block">
           {word(
             "Projet indisponible ou accès retiré. Réessayez sans changer de compte.",
             "Project unavailable or access withdrawn. Retry using the same account.",
           )}
-        </p>
+        </output>
       )}
       <form
         onSubmit={(e) => {
@@ -256,7 +257,7 @@ export default function PrivateProjectsPage({ sessionView, subject }: Props) {
             }}
           />
         </label>
-        <button disabled={busy || identity !== "available"}>
+        <button type="submit" disabled={busy || identity !== "available"}>
           {word("Créer un projet privé", "Create private project")}
         </button>
       </form>
@@ -264,6 +265,7 @@ export default function PrivateProjectsPage({ sessionView, subject }: Props) {
         {rows.map((p) => (
           <li key={p.id}>
             <button
+              type="button"
               disabled={busy}
               onClick={() => {
                 setDetail(null);
@@ -284,6 +286,7 @@ export default function PrivateProjectsPage({ sessionView, subject }: Props) {
           <p>{status(detail.state)}</p>
           {detail.offeredToMe && (
             <button
+              type="button"
               disabled={busy}
               onClick={() => void change({ kind: "accept-transfer" })}
             >
@@ -300,6 +303,7 @@ export default function PrivateProjectsPage({ sessionView, subject }: Props) {
                     {m.subject !== subject && (
                       <>
                         <button
+                          type="button"
                           disabled={busy}
                           onClick={() =>
                             void change({
@@ -308,9 +312,10 @@ export default function PrivateProjectsPage({ sessionView, subject }: Props) {
                             })
                           }
                         >
-                          {word("Retirer l’accès", "Withdraw access")}
+                          {word("Retirer l'accès", "Withdraw access")}
                         </button>
                         <button
+                          type="button"
                           disabled={busy || m.state !== "active"}
                           onClick={() =>
                             void change({
@@ -346,7 +351,7 @@ export default function PrivateProjectsPage({ sessionView, subject }: Props) {
                     onChange={(e) => setMember(e.target.value)}
                   />
                 </label>
-                <button disabled={busy}>
+                <button type="submit" disabled={busy}>
                   {word("Accorder la lecture", "Grant read access")}
                 </button>
               </form>
@@ -373,6 +378,7 @@ export default function PrivateProjectsPage({ sessionView, subject }: Props) {
                   onChange={(e) => setConfirm(e.target.value)}
                 />
                 <button
+                  type="button"
                   disabled={busy || confirm !== id}
                   onClick={() =>
                     void change({ kind: "remove", confirmation: confirm })

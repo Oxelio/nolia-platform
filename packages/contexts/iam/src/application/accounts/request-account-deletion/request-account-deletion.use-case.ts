@@ -82,21 +82,24 @@ export class RequestAccountDeletionUseCase implements RequestAccountDeletion {
       confirmedGracePeriodDays: input.confirmedGracePeriodDays,
     });
     if (saved !== "saved") {
-      if (saved === "project_disposition_required") {
-        return Result.failure(RequestAccountDeletionErrors.projectDisposition);
+      switch (saved) {
+        case "project_disposition_required":
+          return Result.failure(
+            RequestAccountDeletionErrors.projectDisposition,
+          );
+        case "last_administrator":
+          return Result.failure(RequestAccountDeletionErrors.lastActiveAccess);
+        case "disabled":
+          return Result.failure(RequestAccountDeletionErrors.disabled);
+        case "grace_period_changed":
+          return Result.failure(
+            RequestAccountDeletionErrors.gracePeriodChanged,
+          );
+        default:
+          return Result.failure(
+            RequestAccountDeletionErrors.concurrentModification,
+          );
       }
-      if (saved === "last_administrator") {
-        return Result.failure(RequestAccountDeletionErrors.lastActiveAccess);
-      }
-      if (saved === "disabled") {
-        return Result.failure(RequestAccountDeletionErrors.disabled);
-      }
-      if (saved === "grace_period_changed") {
-        return Result.failure(RequestAccountDeletionErrors.gracePeriodChanged);
-      }
-      return Result.failure(
-        RequestAccountDeletionErrors.concurrentModification,
-      );
     }
     await this.sessions.deleteAllForUser(user.identifier);
     const email = await this.identities.findForUser(user.identifier, "email");

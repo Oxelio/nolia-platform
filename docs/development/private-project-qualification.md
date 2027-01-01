@@ -12,20 +12,20 @@ Use this procedure only on a fresh, disposable installation for [Work #239](http
 
 ## Repeat the synthetic qualification
 
-Use the supported Node/pnpm and Docker Compose with Linux containers from a clean checkout. The fixture verifies the isolated Compose name and loopback-only random PostgreSQL mapping, provisions separate random databases and runtime roles, and uses synthetic accounts. Only the newly named fixture's Forgejo container is stopped/restarted. No developer database, GitHub token or personal project data are needed.
+Use the supported Node/pnpm and Docker Compose with Linux containers from a clean checkout. The fixture accepts only a bounded disposable project identifier and derives its exact protected directory under the system temporary directory; it does not accept a caller-selected path or Compose file and uses the installed local Docker executable and socket. The fixture verifies the isolated Compose name and loopback-only random PostgreSQL mapping, provisions separate random databases and runtime roles, and uses synthetic accounts. Only the newly named fixture's Forgejo container is stopped/restarted. No developer database, GitHub token or personal project data are needed.
 
 Example PowerShell, from the repository root:
 
 ```powershell
 $fixture = 'nolia239-' + [guid]::NewGuid().ToString('N')
 $env:NOLIA_PROJECT_SECRETS = Join-Path ([IO.Path]::GetTempPath()) $fixture
-node scripts/private-projects/prepare.mjs $env:NOLIA_PROJECT_SECRETS
+node scripts/private-projects/prepare.mjs $fixture
 if ($LASTEXITCODE) { throw 'Private directory not prepared' }
 $compose = @('compose','-p',$fixture,'-f','deployment/private-projects/compose.yml','-f','scripts/private-projects/fixture-compose.yml')
 docker @compose up --detach --wait --wait-timeout 120
 if ($LASTEXITCODE) { throw 'Disposable stack not healthy' }
 try {
-  node scripts/private-projects/bootstrap.mjs $fixture $env:NOLIA_PROJECT_SECRETS deployment/private-projects/compose.yml
+  node scripts/private-projects/bootstrap.mjs $fixture
   if ($LASTEXITCODE) { throw 'Installation binding failed' }
   pnpm install --frozen-lockfile
   if ($LASTEXITCODE) { throw 'Dependency installation failed' }

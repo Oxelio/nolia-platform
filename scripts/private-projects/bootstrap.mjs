@@ -1,23 +1,21 @@
-import { execFileSync } from "node:child_process";
-import { chmodSync, existsSync, readFileSync, writeFileSync } from "node:fs";
-import { isAbsolute, join, resolve } from "node:path";
+import { chmodSync, writeFileSync } from "node:fs";
+import { join, resolve } from "node:path";
+import {
+  compose,
+  docker,
+  fixtureName,
+  containerId,
+  requireFixtureDirectory,
+  readSecret,
+} from "./fixture-runtime.mjs";
 import { fileURLToPath } from "node:url";
 const operator = "nolia-project-operator",
   org = "nolia-projects",
   service = "project-forge";
-export function forgeContainer(project, composeFile) {
-  if (!/^[a-z][a-z0-9-]{2,62}$/u.test(project))
-    throw new Error("Specify an explicit Compose project name");
-  const id = execFileSync(
-    "docker",
-    ["compose", "-p", project, "-f", composeFile, "ps", "-q", service],
-    { encoding: "utf8" },
-  ).trim();
-  if (!/^[0-9a-f]{12,64}$/u.test(id))
-    throw new Error("Running private project service not found");
-  const { Config } = JSON.parse(
-    execFileSync("docker", ["inspect", id], { encoding: "utf8" }),
-  )[0];
+export function forgeContainer(project) {
+  const name = fixtureName(project);
+  const id = containerId(compose(name, ["ps", "-q", service]));
+  const { Config } = JSON.parse(docker(name, ["inspect", id]))[0];
   if (
     Config.Labels["com.docker.compose.project"] !== project ||
     Config.Labels["com.docker.compose.service"] !== service ||
@@ -28,7 +26,12 @@ export function forgeContainer(project, composeFile) {
     throw new Error("Private project service identity mismatch");
   return id;
 }
-export function localFetch(id) {
+export function localFetch(project, id) {
+  const name = fixtureName(project),
+    validatedId = containerId(id);
+  if (validatedId !== forgeContainer(name)) {
+    throw Error("Not the disposable provider");
+  }
   return async (url, init = {}) => {
     const u = new URL(String(url));
     if (
@@ -36,7 +39,7 @@ export function localFetch(id) {
       !u.pathname.startsWith("/api/v1/")
     )
       throw new Error("Not an installation-local Forgejo request");
-    const quote = (s) => JSON.stringify(s).replaceAll("\\u0000", "");
+    const quote = (s) => JSON.stringify(s).replaceAll(String.raw`\u0000`, "");
     const config = [
       "silent",
       "max-time = 10",
@@ -48,24 +51,19 @@ export function localFetch(id) {
       config.push("header = " + quote(k + ": " + v));
     }
     if (init.body) config.push("data-binary = " + quote(String(init.body)));
-    const reply = execFileSync(
-      "docker",
+    const reply = docker(
+      name,
       [
         "exec",
         "-i",
-        id,
+        validatedId,
         "curl",
         "--config",
         "-",
         "--write-out",
-        "\n%{http_code}",
+        String.raw`\n%{http_code}`,
       ],
-      {
-        input: config.join("\n") + "\n",
-        encoding: "utf8",
-        stdio: ["pipe", "pipe", "pipe"],
-        maxBuffer: 3e6,
-      },
+      { input: config.join("\n") + "\n", preserveWhitespace: true },
     );
     const pos = reply.lastIndexOf("\n"),
       status = Number(reply.slice(pos + 1));
@@ -74,14 +72,14 @@ export function localFetch(id) {
     });
   };
 }
-export async function bootstrap(project, dir, composeFile) {
-  if (!isAbsolute(dir))
-    throw new Error("Use the existing absolute protected directory");
-  const id = forgeContainer(project, composeFile);
-  const secret = (f) => readFileSync(join(dir, f), "utf8").trim();
+export async function bootstrap(project) {
+  const name = fixtureName(project),
+    dir = requireFixtureDirectory(name),
+    id = forgeContainer(name);
+  const secret = (key, optional = false) => readSecret(name, key, optional);
   const password = secret("provisioner"),
     marker = secret("installation");
-  const fetcher = localFetch(id),
+  const fetcher = localFetch(name, id),
     base = "http://project-forge:3000/api/v1/",
     headers = {
       Authorization:
@@ -89,11 +87,12 @@ export async function bootstrap(project, dir, composeFile) {
       "Content-Type": "application/json",
     };
   let who = await fetcher(base + "user", { headers });
-  const pinPath = join(dir, "org-id");
-  if (who.status === 401 && !existsSync(pinPath)) {
+  const pinPath = join(dir, "org-id"),
+    existingPin = secret("org-id", true);
+  if (who.status === 401 && existingPin === null) {
     // stdin is private; never print credentials or place them on docker's host-side command line.
-    execFileSync(
-      "docker",
+    docker(
+      name,
       [
         "exec",
         "-i",
@@ -107,7 +106,7 @@ export async function bootstrap(project, dir, composeFile) {
         "-c",
         'IFS= read -r pw; forgejo --work-path /data/forge --config /data/forge/conf/app.ini admin user create --username nolia-project-operator --password "$pw" --email provisioner@projects.invalid --admin --must-change-password=false >/dev/null',
       ],
-      { input: password + "\n", stdio: ["pipe", "pipe", "pipe"] },
+      { input: password + "\n" },
     );
     who = await fetcher(base + "user", { headers });
   }
@@ -117,7 +116,7 @@ export async function bootstrap(project, dir, composeFile) {
   if (actual.login !== operator || actual.is_admin !== true)
     throw new Error("Not the configured provisioner");
   let response = await fetcher(base + "orgs/" + org, { headers });
-  if (response.status === 404 && !existsSync(pinPath))
+  if (response.status === 404 && existingPin === null)
     response = await fetcher(base + "orgs", {
       method: "POST",
       headers,
@@ -138,12 +137,12 @@ export async function bootstrap(project, dir, composeFile) {
     item.id < 1
   )
     throw new Error("Installation organization binding mismatch");
-  if (existsSync(pinPath)) {
-    if (secret("org-id") !== String(item.id))
+  if (existingPin !== null) {
+    if (existingPin !== String(item.id))
       throw new Error("Pinned organization ID mismatch");
   } else {
-    writeFileSync(pinPath, String(item.id) + "\n", { flag: "wx", mode: 0o444 });
-    if (process.platform !== "win32") chmodSync(pinPath, 0o444);
+    writeFileSync(pinPath, String(item.id) + "\n", { flag: "wx", mode: 0o400 });
+    if (process.platform !== "win32") chmodSync(pinPath, 0o400);
   }
   return { id, marker, orgId: String(item.id) };
 }
@@ -151,16 +150,11 @@ if (
   process.argv[1] &&
   resolve(process.argv[1]) === fileURLToPath(import.meta.url)
 ) {
-  const { marker, orgId } = await bootstrap(
-    process.argv[2],
-    process.argv[3],
-    process.argv[4] ?? "deployment/private-projects/compose.yml",
-  );
-  console.log(
-    "Verified private organization. Fresh installation marker=" +
-      marker +
-      " organization_id=" +
-      orgId +
-      ". No Nolia authorization was changed.",
-  );
+  try {
+    await bootstrap(fixtureName(process.argv[2]));
+    console.log("Verified private organization; no authorization changed.");
+  } catch {
+    console.error("Private project fixture bootstrap failed");
+    process.exitCode = 1;
+  }
 }

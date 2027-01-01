@@ -210,6 +210,150 @@ it("preserves the pending mutation across refresh, prevents duplicate submission
   );
 });
 
+it("keeps the creation idempotency key after a retry and clears it only when the payload changes or creation succeeds", async () => {
+  const id = "c5c92051-2c2d-4632-955a-6eba7a32a0f4",
+    body = (v: unknown) => Response.json({ data: v });
+  const row = {
+    id,
+    name: "My project",
+    purpose: "Scope",
+    owner: true,
+    state: "pending",
+    members: [],
+    offeredToMe: false,
+  };
+  const attempts: Record<string, string>[] = [];
+  let created = false;
+  await fixture(
+    async (host, press) => {
+      const form = host.querySelector("form");
+      if (!form) {
+        throw Error("create form missing");
+      }
+      const fields = Array.from(form.querySelectorAll("input"));
+      await inputValue(fields[0], "My project");
+      await inputValue(fields[1], "Scope");
+      await press("Create private project");
+      expect(attempts).toHaveLength(1);
+      await press("Create private project");
+      expect(attempts).toHaveLength(2);
+      expect(attempts[1]?.["key"]).toBe(attempts[0]?.["key"]);
+      await inputValue(fields[1], "Scope changed");
+      await press("Create private project");
+      expect(attempts).toHaveLength(3);
+      expect(attempts[2]?.["key"]).not.toBe(attempts[1]?.["key"]);
+      expect(host.querySelector("article h2")?.textContent).toBe("My project");
+      expect(fields[0]?.value).toBe("");
+      expect(fields[1]?.value).toBe("");
+    },
+    async (path, init) => {
+      if (path.endsWith("/identity")) {
+        return body("available");
+      }
+      if (path.endsWith("/") && init.method === "POST") {
+        attempts.push(JSON.parse(String(init.body)));
+        if (attempts.length < 3) {
+          return new Response(null, { status: 503 });
+        }
+        created = true;
+        return body(row);
+      }
+      if (path.endsWith("/")) {
+        return body(created ? [row] : []);
+      }
+      return body(row);
+    },
+  );
+});
+it("sends explicit owner and reader decisions only, and removes all details if a write is no longer authorized", async () => {
+  const id = "c5c92051-2c2d-4632-955a-6eba7a32a0f4",
+    peer = "d6c92051-2c2d-4632-955a-6eba7a32a0f4",
+    body = (v: unknown) => Response.json({ data: v });
+  let owner = true;
+  let removal = false;
+  let denied = false;
+  const writes: unknown[] = [];
+  const row = { id, name: "Project", purpose: "", state: "available" };
+  await fixture(
+    async (host, press) => {
+      await press("Project");
+      await press("Withdraw access");
+      expect(writes.at(-1)).toEqual({ kind: "withdraw", subject: peer });
+      await press("Offer ownership transfer");
+      expect(writes.at(-1)).toEqual({ kind: "offer-transfer", subject: peer });
+      const confirm = host.querySelector<HTMLInputElement>(
+        "input[aria-label='Removal confirmation']",
+      );
+      if (!confirm) {
+        throw Error("missing deletion confirmation");
+      }
+      expect(
+        Array.from(host.querySelectorAll("button")).find(
+          (x) => x.textContent === "Confirm permanent removal",
+        )?.disabled,
+      ).toBe(true);
+      await inputValue(confirm, id);
+      await press("Confirm permanent removal");
+      expect(writes.at(-1)).toEqual({ kind: "remove", confirmation: id });
+      expect(host.querySelector("article")).toBeNull();
+      removal = false;
+      owner = false;
+      await press("Refresh");
+      await press("Project");
+      expect(host.textContent).not.toContain("Offer ownership transfer");
+      denied = true;
+      await press("Accept ownership");
+      expect(writes.at(-1)).toEqual({ kind: "accept-transfer" });
+      expect(host.querySelector("article")).toBeNull();
+      expect(host.textContent).not.toContain("Project · Available");
+    },
+    async (path, init) => {
+      if (path.endsWith("/identity")) {
+        return body("available");
+      }
+      if (path.endsWith("/")) {
+        return body(removal ? [] : [{ ...row, owner }]);
+      }
+      if (path.endsWith("/changes")) {
+        const command = JSON.parse(String(init.body));
+        writes.push(command);
+        if (command.kind === "remove") {
+          removal = true;
+        }
+        if (denied) {
+          return new Response(null, { status: 412 });
+        }
+        return body(null);
+      }
+      return body({
+        ...row,
+        owner,
+        members: owner
+          ? [
+              { subject: "current", state: "active" },
+              { subject: peer, state: "active" },
+            ]
+          : [],
+        offeredToMe: !owner,
+      });
+    },
+  );
+});
+async function inputValue(
+  input: HTMLInputElement | undefined | null,
+  value: string,
+) {
+  if (!input) {
+    throw Error("missing input");
+  }
+  await act(async () => {
+    Object.getOwnPropertyDescriptor(
+      HTMLInputElement.prototype,
+      "value",
+    )?.set?.call(input, value);
+    input.dispatchEvent(new Event("input", { bubbles: true }));
+  });
+}
 async function fixture(
   exercise: (
     host: HTMLDivElement,

@@ -134,6 +134,39 @@ it("routes only the authenticated subject, fails closed across sessions/origins,
     });
     expect(denied.statusCode).toBe(404);
     expect(denied.json()).toEqual({ error: { code: "project.not_found" } });
+    const mutation = async (body: object) =>
+      app.inject({
+        method: "POST",
+        url: url + "/" + project + "/changes",
+        headers: common,
+        payload: body,
+      });
+    expect((await mutation({ kind: "grant", subject })).json()).toEqual({
+      data: null,
+    });
+    expect(mock.change).toHaveBeenLastCalledWith(subject, project, {
+      kind: "grant",
+      subject,
+    });
+    expect(
+      (await mutation({ kind: "remove", confirmation: subject })).statusCode,
+    ).toBe(400);
+    expect((await mutation({ kind: "unknown" })).statusCode).toBe(400);
+    expect(
+      (await mutation({ kind: "grant", subject: "x".repeat(3000) })).statusCode,
+    ).toBe(413);
+    for (const [code, status] of [
+      ["inactive", 403],
+      ["conflict", 409],
+      ["unavailable", 503],
+    ] as const) {
+      mock.change.mockRejectedValueOnce(new ProjectError(code));
+      const response = await mutation({ kind: "accept-transfer" });
+      expect(response.statusCode).toBe(status);
+      expect(response.json()).toEqual({ error: { code: "project." + code } });
+    }
+    mock.change.mockRejectedValueOnce(Error("private transport detail"));
+    expect((await mutation({ kind: "accept-transfer" })).statusCode).toBe(500);
   } finally {
     await app.close();
   }
