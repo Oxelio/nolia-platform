@@ -13,3 +13,7 @@ for file in project_installation project_admin project_key project_org_id; do
   install -m 0400 -o 65532 -g 65532 "/run/secrets/$file" "/projected/$file.new"
   mv -f "/projected/$file.new" "/projected/$file"
 done
+if test -d /reader; then
+ chown 65532:65532 /reader
+ chmod 0700 /reader
+fi

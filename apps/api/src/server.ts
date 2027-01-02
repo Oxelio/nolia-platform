@@ -22,7 +22,10 @@ import { buildConnectedApplicationsRoutes } from "./features/iam/routes/connecte
 import { buildIamRoutes } from "./features/iam/routes/index.js";
 import { buildSecurityRoutes } from "./features/iam/security/security.routes.js";
 import { managedRoutes } from "./features/managed-analysis/routes.js";
-import { privateProjectRoutes } from "./features/project-workspaces/routes.js";
+import {
+  privateProjectRoutes,
+  projectReadSessionStillLive,
+} from "./features/project-workspaces/routes.js";
 import {
   httpLoggingOptions,
   registerHttpRequestLogging,
@@ -162,7 +165,15 @@ export async function buildServer(
     );
     if (container.projects) {
       await app.register(
-        privateProjectRoutes(container.projects, container.webOrigin),
+        privateProjectRoutes(
+          container.projects,
+          container.webOrigin,
+          container.projectReader,
+          projectReadSessionStillLive(
+            container.iam.authentication.resolveSession,
+            SESSION_COOKIE_NAME,
+          ),
+        ),
         { prefix: "/v1/me/projects" },
       );
     }

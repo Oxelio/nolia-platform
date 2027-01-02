@@ -1,4 +1,10 @@
-import { type PrivateProjects, ProjectError } from "@nolia/project-workspaces";
+import type { ResolveSession } from "@architecture/iam/application";
+import {
+  type PrivateProjects,
+  ProjectError,
+  readerLimits,
+  type RepositoryRead,
+} from "@nolia/project-workspaces";
 import { Type } from "@sinclair/typebox";
 import type { FastifyPluginAsync, FastifyReply, FastifyRequest } from "fastify";
 
@@ -86,9 +92,38 @@ async function respond(
       .send({ error: { code: "project." + err.code } });
   }
 }
+/** The originating authenticated session, not the subject identifier, must
+ * still be the same eligible session after the protected bytes are read. */
+export function projectReadSessionStillLive(
+  resolveSession: ResolveSession,
+  cookieName: string,
+) {
+  return async (req: FastifyRequest): Promise<boolean> => {
+    const cookie = req.cookies[cookieName],
+      actor = req.auth;
+    if (!cookie || !actor) {
+      return false;
+    }
+    const current = await resolveSession.execute({ sessionId: cookie });
+    return (
+      current.success &&
+      current.value.userId === actor.userId &&
+      current.value.sessionId === actor.sessionId
+    );
+  };
+}
 export function privateProjectRoutes(
   projects: PrivateProjects,
   origin: string,
+  reader?: {
+    read(
+      subject: string,
+      project: string,
+      input: unknown,
+      live: () => Promise<boolean>,
+    ): Promise<RepositoryRead>;
+  },
+  live?: (req: FastifyRequest) => Promise<boolean>,
 ): FastifyPluginAsync {
   return async (app) => {
     app.setErrorHandler((err, _req, reply) => {
@@ -117,6 +152,30 @@ export function privateProjectRoutes(
       }
     });
     app.addHook("preValidation", app.authenticate);
+    if (reader && live) {
+      app.post<{ Params: { id: string } }>(
+        "/:id/read",
+        {
+          bodyLimit: readerLimits.request,
+          schema: {
+            params: path,
+            response: {
+              200: Type.Object({ data: Type.Unknown() }),
+              400: failure,
+              401: failure,
+              403: failure,
+              404: failure,
+              412: failure,
+              503: failure,
+            },
+          },
+        },
+        (req, reply) =>
+          respond(req, reply, (x) =>
+            reader.read(x, req.params.id, req.body, () => live(req)),
+          ),
+      );
+    }
     app.get(
       "/identity",
       {

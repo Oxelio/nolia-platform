@@ -97,6 +97,39 @@ export class OrdinaryRepository {
     private readonly token: string,
     private readonly fetcher: typeof fetch = fetch,
   ) {}
+  async readObject(
+    org: string,
+    name: string,
+    suffix: string,
+  ): Promise<unknown> {
+    const response = await call(
+      this.fetcher,
+      "token " + this.token,
+      "GET",
+      "repos/" + slug(org) + "/" + slug(name) + (suffix ? "/" + suffix : ""),
+      [200, 404],
+    );
+    return response.data;
+  }
+  async verifyBinding(
+    org: string,
+    name: string,
+    repoId: string,
+    marker: string,
+    orgId: string,
+  ) {
+    const info = object(await this.readObject(org, name, ""));
+    if (
+      numberId(info.id) !== repoId ||
+      info.private !== true ||
+      info.full_name !== org + "/" + name ||
+      info.description !== "nolia:" + marker ||
+      numberId(object(info.owner).id) !== orgId ||
+      info.mirror !== false
+    ) {
+      throw new ProviderUncertain();
+    }
+  }
   async verify(org: string, name: string, repoId: string, sha: string) {
     const base = "repos/" + slug(org) + "/" + slug(name);
     const info = object(

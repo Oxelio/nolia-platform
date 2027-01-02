@@ -31,7 +31,11 @@ import {
   createPostgresDatabase,
   verifyRuntimeDatabase,
 } from "@architecture/postgres-runtime";
-import { bindProjectReconciler } from "@nolia/project-workspaces-installation";
+import {
+  bindProjectReader,
+  bindProjectReconciler,
+  serveRepositoryReads,
+} from "@nolia/project-workspaces-installation";
 
 import type { WorkerConfig } from "./config.js";
 import { IamNotificationRecipientDirectoryAdapter } from "./iam-notification-recipient-directory.adapter.js";
@@ -182,6 +186,9 @@ export async function startWorker(config: WorkerConfig, stopping: AbortSignal) {
     }
 
     if (process.env["NOLIA_PROJECT_QUALIFICATION"] === "1") {
+      if (process.env["NOLIA_PROJECT_READER"] === "1") {
+        schedulers.push(await serveRepositoryReads(bindProjectReader(db)));
+      }
       const reconciler = bindProjectReconciler(db);
       poll("projects", () => reconciler.run(), 2_000, true);
     }
