@@ -272,8 +272,11 @@ function boundedDocker(name, args) {
   if (
     ["network", "volume"].includes(action) &&
     args[1] === "rm" &&
-    args[2] !==
-      name + (action === "network" ? "_default" : "_project-worker-secrets")
+    !(
+      action === "network"
+        ? [name + "_default"]
+        : [name + "_project-worker-secrets", name + "_project-reader"]
+    ).includes(args[2])
   ) {
     throw new Error("Invalid disposable resource");
   }

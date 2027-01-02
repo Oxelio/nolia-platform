@@ -25,3 +25,14 @@ export function bindProjectReconciler<S>(db: Kysely<S>) {
     { marker, orgId },
   );
 }
+
+import { PrivateRepositoryReader } from "./reader.js";
+export function bindProjectReader<S>(db: Kysely<S>) {
+  const marker = secret("project_installation"),
+    orgId = secret("project_org_id");
+  return new PrivateRepositoryReader(
+    db,
+    new CredentialVault(secret("project_key")),
+    { marker, orgId },
+  );
+}

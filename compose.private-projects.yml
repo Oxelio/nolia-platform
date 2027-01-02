@@ -13,22 +13,27 @@ services:
     volumes:
       - ./deployment/private-projects/project-worker-secrets.sh:/opt/nolia/project-worker-secrets.sh:ro
       - project-worker-secrets:/projected
+      - project-reader:/reader
     secrets: [project_installation, project_admin, project_key, project_org_id]
   web:
     build:
       args: { VITE_NOLIA_PROJECT_QUALIFICATION: "1" }
   api:
-    environment: { NOLIA_PROJECT_QUALIFICATION: "1" }
+    environment: { NOLIA_PROJECT_QUALIFICATION: "1", NOLIA_PROJECT_READER: "1" }
+    volumes:
+      - project-reader:/run/nolia-project-reader:ro
   worker:
-    environment: { NOLIA_PROJECT_QUALIFICATION: "1" }
+    environment: { NOLIA_PROJECT_QUALIFICATION: "1", NOLIA_PROJECT_READER: "1" }
     networks: [default, project-forge-backend]
     user: "65532:65532"
     depends_on:
       project-worker-credentials: { condition: service_completed_successfully }
     volumes:
       - project-worker-secrets:/run/nolia-project-secrets:ro
+      - project-reader:/run/nolia-project-reader
 volumes:
   project-worker-secrets: {}
+  project-reader: {}
 secrets:
   project_admin:
     {

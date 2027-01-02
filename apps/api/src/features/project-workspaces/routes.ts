@@ -1,4 +1,9 @@
-import { type PrivateProjects, ProjectError } from "@nolia/project-workspaces";
+import {
+  type PrivateProjects,
+  ProjectError,
+  readerLimits,
+  type RepositoryRead,
+} from "@nolia/project-workspaces";
 import { Type } from "@sinclair/typebox";
 import type { FastifyPluginAsync, FastifyReply, FastifyRequest } from "fastify";
 
@@ -89,6 +94,15 @@ async function respond(
 export function privateProjectRoutes(
   projects: PrivateProjects,
   origin: string,
+  reader?: {
+    read(
+      subject: string,
+      project: string,
+      input: unknown,
+      live: () => Promise<boolean>,
+    ): Promise<RepositoryRead>;
+  },
+  live?: (req: FastifyRequest) => Promise<boolean>,
 ): FastifyPluginAsync {
   return async (app) => {
     app.setErrorHandler((err, _req, reply) => {
@@ -117,6 +131,30 @@ export function privateProjectRoutes(
       }
     });
     app.addHook("preValidation", app.authenticate);
+    if (reader && live) {
+      app.post<{ Params: { id: string } }>(
+        "/:id/read",
+        {
+          bodyLimit: readerLimits.request,
+          schema: {
+            params: path,
+            response: {
+              200: Type.Object({ data: Type.Unknown() }),
+              400: failure,
+              401: failure,
+              403: failure,
+              404: failure,
+              412: failure,
+              503: failure,
+            },
+          },
+        },
+        (req, reply) =>
+          respond(req, reply, (x) =>
+            reader.read(x, req.params.id, req.body, () => live(req)),
+          ),
+      );
+    }
     app.get(
       "/identity",
       {

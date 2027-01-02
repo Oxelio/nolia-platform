@@ -162,7 +162,27 @@ export async function buildServer(
     );
     if (container.projects) {
       await app.register(
-        privateProjectRoutes(container.projects, container.webOrigin),
+        privateProjectRoutes(
+          container.projects,
+          container.webOrigin,
+          container.projectReader,
+          async (req) => {
+            const cookie = req.cookies[SESSION_COOKIE_NAME],
+              actor = req.auth;
+            if (!cookie || !actor) {
+              return false;
+            }
+            const current =
+              await container.iam.authentication.resolveSession.execute({
+                sessionId: cookie,
+              });
+            return (
+              current.success &&
+              current.value.userId === actor.userId &&
+              current.value.sessionId === actor.sessionId
+            );
+          },
+        ),
         { prefix: "/v1/me/projects" },
       );
     }

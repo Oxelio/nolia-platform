@@ -8,6 +8,7 @@ import {
   docker,
   fixtureName,
   requireFixtureDirectory,
+  readSecret,
 } from "./fixture-runtime.mjs";
 import { preparePrivateProjects } from "./prepare.mjs";
 
@@ -95,6 +96,7 @@ function cleanupFixture(project, dir, state) {
     ...(state.workerReady ? [() => removeWorker(project, dir)] : []),
     () => compose(project, ["down", "--volumes"], { testDatabase: true }),
     () => removeResource(project, "volume", "_project-worker-secrets"),
+    () => removeResource(project, "volume", "_project-reader"),
     () => removeResource(project, "network", "_default"),
     ...(state.buildAttempted ? [() => retireImage(project)] : []),
   ];
@@ -121,7 +123,11 @@ function restoreEnvironment(prior, priorImage) {
   if (priorImage === undefined) delete process.env.NOLIA239_WORKER_IMAGE;
   else process.env.NOLIA239_WORKER_IMAGE = priorImage;
 }
-export async function withDisposableProjectFixture(exercise, packaged = true) {
+export async function withDisposableProjectFixture(
+  exercise,
+  packaged = true,
+  pairedRestore,
+) {
   const project = fixtureName(
     "nolia239-" + randomUUID().replaceAll("-", "").slice(0, 20),
   );
@@ -132,9 +138,56 @@ export async function withDisposableProjectFixture(exercise, packaged = true) {
   process.env.NOLIA_PROJECT_SECRETS = dir;
   delete process.env.NOLIA239_WORKER_IMAGE;
   try {
-    compose(project, ["up", "--detach", "--wait", "--wait-timeout", "120"], {
-      testDatabase: true,
-    });
+    if (pairedRestore) {
+      const files = [
+        "installation",
+        "pg-admin",
+        "pg-app",
+        "credential-key",
+        "forge-secret",
+        "forge-internal",
+        "provisioner",
+        "org-id",
+      ];
+      if (
+        packaged ||
+        Object.keys(pairedRestore.material).length !== files.length
+      )
+        throw Error("Invalid disposable paired restore");
+      for (const file of files) {
+        writeFileSync(join(dir, file), pairedRestore.material[file] + "\n", {
+          mode: 0o600,
+          ...(file === "org-id" ? { flag: "wx" } : { flag: "w" }),
+        });
+        readSecret(project, file);
+      }
+      compose(
+        project,
+        [
+          "up",
+          "--detach",
+          "--wait",
+          "--wait-timeout",
+          "120",
+          "project-forge-db",
+          "nolia-db-fixture",
+        ],
+        { testDatabase: true },
+      );
+      compose(project, ["up", "--no-start", "--no-deps", "project-forge"], {
+        testDatabase: true,
+      });
+      await pairedRestore.restore(project);
+      compose(
+        project,
+        ["up", "--detach", "--wait", "--wait-timeout", "120", "project-forge"],
+        { testDatabase: true },
+      );
+    } else {
+      compose(project, ["up", "--detach", "--wait", "--wait-timeout", "120"], {
+        testDatabase: true,
+      });
+    }
     await bootstrap(project);
     if (packaged) buildCandidate(project, state);
     await exercise(project);

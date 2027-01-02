@@ -90,3 +90,5 @@ export class PrivateProjects {
     return this.store.change(uuid(subject), uuid(id), command);
   }
 }
+
+export * from "./reader.js";

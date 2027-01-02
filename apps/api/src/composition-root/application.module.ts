@@ -46,7 +46,10 @@ import {
 } from "@architecture/notifications-persistence-kysely";
 import { verifyRuntimeDatabase } from "@architecture/postgres-runtime";
 import { PrivateProjects } from "@nolia/project-workspaces";
-import { PostgresProjects } from "@nolia/project-workspaces-installation";
+import {
+  PostgresProjects,
+  RepositoryReaderClient,
+} from "@nolia/project-workspaces-installation";
 
 import { IamAuditAccessAdapter } from "#adapters/audit/iam-audit-access.adapter";
 import { bindManagedDecision } from "#composition-root/managed-analysis.module";
@@ -60,6 +63,7 @@ import { createRedis } from "./redis.module.js";
 
 export interface ApplicationModule {
   readonly projects?: PrivateProjects | undefined;
+  readonly projectReader?: RepositoryReaderClient | undefined;
   readonly profiles: ReturnType<typeof bindPrivateProfiles>;
   readonly iam: IamApplication;
   readonly securityEvents: SecurityEventRecorder;
@@ -181,6 +185,10 @@ export async function buildApplicationModule(
         : undefined;
     return {
       projects,
+      projectReader:
+        projects && process.env["NOLIA_PROJECT_READER"] === "1"
+          ? new RepositoryReaderClient(db)
+          : undefined,
       profiles,
       iam: iamModule.iam,
       configuration: iamModule.configuration,

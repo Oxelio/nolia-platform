@@ -6,6 +6,8 @@ import type {
 } from "@nolia/project-workspaces";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
+
+import PrivateRepositoryReader from "./PrivateRepositoryReader";
 function authenticationFailure(error: unknown) {
   return (
     error instanceof Error && ["401", "403", "412"].includes(error.message)
@@ -284,6 +286,13 @@ export default function PrivateProjectsPage({ sessionView, subject }: Props) {
           <h2>{detail.name}</h2>
           <p>{detail.purpose}</p>
           <p>{status(detail.state)}</p>
+          {detail.state === "available" && (
+            <PrivateRepositoryReader
+              key={sessionView + ":" + id + ":" + revision}
+              project={id}
+              sessionView={sessionView}
+            />
+          )}
           {detail.offeredToMe && (
             <button
               type="button"

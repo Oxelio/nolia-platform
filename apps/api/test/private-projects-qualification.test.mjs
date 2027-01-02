@@ -45,6 +45,9 @@ import {
   byName,
 } from "../../../scripts/private-projects/fixture-runtime.mjs";
 import { withDisposableProjectFixture } from "../../../scripts/private-projects/fixture-lifecycle.mjs";
+import { witnessReadB } from "./private-projects-b.mjs";
+import { witnessBrowserB } from "./private-projects-browser-b.mjs";
+import { witnessRestoreB } from "./private-projects-restore-b.mjs";
 export async function runQualification(raw, adapter = installedAdapter) {
   const project = fixtureName(raw);
   requireFixtureDirectory(project);
@@ -117,6 +120,19 @@ export async function runQualification(raw, adapter = installedAdapter) {
   const outbox = (t) => new KyselyOutboxWriterAdapter(t);
   const fetchCount = {};
   let refuseDeleteFor = null;
+  let heldRead = null;
+  const hold = (fragment) => {
+    const entered = latch(),
+      released = latch();
+    heldRead = async (path) => {
+      if (path.includes(fragment)) {
+        heldRead = null;
+        entered.resume();
+        await released.promise;
+      }
+    };
+    return { entered: entered.promise, release: released.resume };
+  };
   let fetchFault = null,
     checkingTransactions = true;
   const pin = await bootstrap(project);
@@ -146,6 +162,7 @@ export async function runQualification(raw, adapter = installedAdapter) {
       return new Response(null, { status: 503 });
     }
     const response = await rawFetch(input, init);
+    await heldRead?.(path);
 
     if (fetchFault?.(urlPath(path), init?.method ?? "GET", response.status)) {
       fetchFault = null;
@@ -697,6 +714,101 @@ export async function runQualification(raw, adapter = installedAdapter) {
     ok(
       "AC3: each read token is bound to one repository, withdrawal is immediate, previous token is not revived on regrant",
     );
+    const revisions = await witnessReadB({
+      adapter,
+      fixture: project,
+      db,
+      api,
+      worker,
+      vault,
+      pin,
+      rawFetch,
+      observed,
+      service,
+      pass,
+      untilApplied,
+      sessions,
+      A,
+      B,
+      admin,
+      P,
+      Q,
+      p,
+      q,
+      repoName,
+      secret,
+      sessionView,
+      hold,
+      webFactory: async (app, origin, client) => {
+        await app.register(authPlugin, {
+          sessionCookieName: "sid",
+          resolveSession: {
+            async execute({ sessionId }) {
+              return sessions.has(sessionId)
+                ? {
+                    success: true,
+                    value: {
+                      userId: sessionId,
+                      sessionId,
+                      role: sessionId === admin ? "admin" : "user",
+                    },
+                  }
+                : { success: false, error: { code: "session.unauthorized" } };
+            },
+          },
+        });
+        await app.register(
+          privateProjectRoutes(
+            service,
+            origin,
+            client,
+            async (req) => !!req.auth && sessions.has(req.auth.sessionId),
+          ),
+          { prefix: "/v1/me/projects" },
+        );
+        app.get(
+          "/v1/iam/me",
+          { preHandler: app.authenticate },
+          async (req) => ({
+            data: {
+              userId: req.auth.userId,
+              sessionView: sessionView(req.auth),
+              email: null,
+              createdAt: "2026-01-01",
+              updatedAt: "2026-01-01",
+              role: req.auth.role,
+              isEmailVerified: false,
+              loginIdentifiers: [],
+            },
+          }),
+        );
+        app.get(
+          "/v1/notifications/unread-count",
+          { preHandler: app.authenticate },
+          async () => ({ data: { count: 0 } }),
+        );
+      },
+      browser: (options) =>
+        process.env.NOLIA239_ADAPTER_SUITE === "1"
+          ? Promise.resolve()
+          : witnessBrowserB({ ...options, fixture: project }),
+    });
+    if (revisions && process.env.NOLIA239_ADAPTER_SUITE !== "1")
+      await witnessRestoreB({
+        fixture: project,
+        database: name,
+        logins,
+        adapter,
+        db,
+        service,
+        pass,
+        untilApplied,
+        A,
+        B,
+        P,
+        p,
+        ...revisions,
+      });
     await service.change(A, P.id, { kind: "offer-transfer", subject: B });
     assert.equal((await request(A)).success, false);
     await service.change(B, P.id, { kind: "accept-transfer" });
@@ -922,6 +1034,6 @@ if (process.env.VITEST) {
   )(
     "qualifies the private project HTTP and account lifecycle against the local synthetic provider",
     async () => runDisposableQualification(installedAdapter, false),
-    240_000,
+    600_000,
   );
 }

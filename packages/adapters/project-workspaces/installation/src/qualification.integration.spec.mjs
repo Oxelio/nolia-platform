@@ -9,5 +9,5 @@ it.skipIf(process.env.NOLIA239_PROJECT_QUALIFICATION !== "1")(
   async () => {
     await runDisposableQualification(candidate);
   },
-  360_000,
+  900_000,
 );
