@@ -41,11 +41,7 @@ export class CriticalConfigurationConfirmation {
       return Result.failure("session_invalid");
     }
     const session = await this.sessions.findById(id.value);
-    if (
-      !session ||
-      session.userId.value !== input.actorId ||
-      session.isExpired()
-    ) {
+    if (session?.userId.value !== input.actorId || session.isExpired()) {
       return Result.failure("session_invalid");
     }
     const deadline = input.startedAt + ATTEMPT_LIFETIME_MS;
@@ -149,8 +145,7 @@ export class CriticalConfigurationConfirmation {
       }
       const { session } = outcome;
       if (
-        !session ||
-        session.userId.value !== actorId ||
+        session?.userId.value !== actorId ||
         session.userSessionVersion !== sessionVersion ||
         session.isExpired()
       ) {

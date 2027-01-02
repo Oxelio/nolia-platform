@@ -149,23 +149,27 @@ export class PublishSecurityConfigurationUseCase implements PublishSecurityConfi
         ? { restoredFromRevisionId: input.restoredFromRevisionId }
         : {}),
     });
-    if (revision === "reauthentication_required") {
-      return Result.failure(PublishSecurityConfigurationErrors.sessionInvalid);
-    }
-    if (revision === "last_administrator") {
-      return Result.failure(
-        PublishSecurityConfigurationErrors.lastActiveAccess,
-      );
-    }
-    if (revision === "unauthorized") {
-      return Result.failure(PublishSecurityConfigurationErrors.unauthorized);
-    }
-    return revision
-      ? Result.success({
-          id: revision.id,
-          version: revision.version,
-          effective: revision.values,
-        })
-      : Result.failure(PublishSecurityConfigurationErrors.versionConflict);
+    return publicationResult(revision);
   }
+}
+
+function publicationResult(
+  revision: Awaited<ReturnType<ConfigurationStore["publish"]>>,
+): PublishSecurityConfigurationOutput {
+  if (revision === "reauthentication_required") {
+    return Result.failure(PublishSecurityConfigurationErrors.sessionInvalid);
+  }
+  if (revision === "last_administrator") {
+    return Result.failure(PublishSecurityConfigurationErrors.lastActiveAccess);
+  }
+  if (revision === "unauthorized") {
+    return Result.failure(PublishSecurityConfigurationErrors.unauthorized);
+  }
+  return revision
+    ? Result.success({
+        id: revision.id,
+        version: revision.version,
+        effective: revision.values,
+      })
+    : Result.failure(PublishSecurityConfigurationErrors.versionConflict);
 }

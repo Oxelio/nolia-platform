@@ -1,7 +1,7 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import {
-  type FormEvent,
   type ReactNode,
+  type SubmitEvent,
   useEffect,
   useId,
   useRef,
@@ -166,16 +166,23 @@ export function AdminSecurityCenter() {
     }
   }, [reviewed, stale]);
 
-  async function submit(event: FormEvent<HTMLFormElement>) {
+  function confirmationBlocked() {
+    return (
+      !reviewed ||
+      stale ||
+      revisionConflict ||
+      !justification.trim() ||
+      (critical && (!confirmedCritical || !password))
+    );
+  }
+
+  async function submit(event: SubmitEvent<HTMLFormElement>) {
     event.preventDefault();
     if (
       submitting.current ||
       !reviewed ||
-      stale ||
-      revisionConflict ||
       preview.isError ||
-      !justification.trim() ||
-      (critical && (!confirmedCritical || !password))
+      confirmationBlocked()
     ) {
       return;
     }
@@ -218,12 +225,17 @@ export function AdminSecurityCenter() {
     }
   }
 
-  const errorKey =
-    preview.isError || operationError !== undefined
-      ? apiErrorKey(preview.error ?? operationError, "securityConfig")
-      : stale || (view === "configuration" && draftStale)
-        ? "securityConfig.versionConflict"
-        : undefined;
+  function confirmationErrorKey() {
+    if (preview.isError || operationError !== undefined) {
+      return apiErrorKey(preview.error ?? operationError, "securityConfig");
+    }
+    if (stale || (view === "configuration" && draftStale)) {
+      return "securityConfig.versionConflict";
+    }
+    return undefined;
+  }
+
+  const errorKey = confirmationErrorKey();
 
   const confirmation = (
     <form
@@ -244,22 +256,21 @@ export function AdminSecurityCenter() {
         aria-labelledby={confirmationTitleId}
         className="min-w-0 space-y-5 focus-visible:outline-none"
       >
-        {reviewed && !stale ? (
+        {reviewed && !stale && (
           <>
             <p className="text-sm font-medium text-slate-300">
               {t("securityConfig.confirmAgainstVersion", {
                 version: reviewed.target.expectedVersion,
               })}
-              {"revision" in reviewed.target
-                ? " · " +
+              {"revision" in reviewed.target &&
+                " · " +
                   t("securityConfig.restoreTarget", {
                     version: reviewed.target.revision.version,
-                  })
-                : null}
+                  })}
             </p>
             <ConfigurationPreview preview={reviewed.details} />
           </>
-        ) : null}
+        )}
         <label className="block space-y-2">
           <span className="block text-sm font-medium text-slate-200">
             {t("securityConfig.justification")}
@@ -274,7 +285,7 @@ export function AdminSecurityCenter() {
             rows={3}
           />
         </label>
-        {reviewed && !stale && critical ? (
+        {reviewed && !stale && critical && (
           <div className="space-y-4">
             <div className="grid gap-4 sm:grid-cols-2">
               <label className="block min-w-0 space-y-2">
@@ -312,8 +323,8 @@ export function AdminSecurityCenter() {
               <span>{t("securityConfig.confirmCritical")}</span>
             </label>
           </div>
-        ) : null}
-        {view === "configuration" ? (
+        )}
+        {view === "configuration" && (
           <div className="flex flex-col flex-wrap gap-2 sm:flex-row">
             <button
               type="button"
@@ -343,7 +354,7 @@ export function AdminSecurityCenter() {
             >
               {t("securityConfig.preview")}
             </button>
-            {draftStale ? (
+            {draftStale && (
               <button
                 type="button"
                 className={secondaryActionClass}
@@ -352,19 +363,13 @@ export function AdminSecurityCenter() {
               >
                 {t("securityConfig.previewAgainstLatest")}
               </button>
-            ) : null}
+            )}
           </div>
-        ) : null}
-        {view === "configuration" || reviewed ? (
+        )}
+        {(view === "configuration" || reviewed) && (
           <button
             type="submit"
-            disabled={
-              !reviewed ||
-              stale ||
-              revisionConflict ||
-              !justification.trim() ||
-              (critical && (!confirmedCritical || !password))
-            }
+            disabled={confirmationBlocked()}
             className="min-h-11 w-full rounded-xl bg-sky-500 px-5 py-2.5 font-semibold text-slate-950 transition enabled:hover:bg-sky-400 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-sky-400 disabled:cursor-not-allowed disabled:bg-slate-700 disabled:text-slate-300 sm:w-auto"
           >
             {t(
@@ -373,18 +378,18 @@ export function AdminSecurityCenter() {
                 : "securityConfig.applyRestoration",
             )}
           </button>
-        ) : null}
+        )}
       </fieldset>
-      {errorKey ? (
+      {errorKey && (
         <p
           role="alert"
           className="mt-3 rounded-xl border border-rose-500/40 bg-rose-950/30 p-3 text-sm leading-6 text-rose-200"
         >
           {errorMessage(t, errorKey)}
         </p>
-      ) : null}
-      {errorKey === "securityConfig.versionConflict" ||
-      errorKey === "securityConfig.error" ? (
+      )}
+      {(errorKey === "securityConfig.versionConflict" ||
+        errorKey === "securityConfig.error") && (
         <button
           type="button"
           className={`mt-3 ${secondaryActionClass}`}
@@ -398,8 +403,8 @@ export function AdminSecurityCenter() {
         >
           {t("securityConfig.refreshRevision")}
         </button>
-      ) : null}
-      {pending || preview.isPending ? (
+      )}
+      {(pending || preview.isPending) && (
         <output className="mt-3 block rounded-xl border border-sky-500/30 bg-sky-950/30 p-3 text-sm text-sky-100">
           {t(
             pending
@@ -407,14 +412,14 @@ export function AdminSecurityCenter() {
               : "securityConfig.previewPending",
           )}
         </output>
-      ) : null}
-      {completed && !pending ? (
+      )}
+      {completed && !pending && (
         <output className="mt-3 block rounded-xl border border-emerald-500/30 bg-emerald-950/30 p-3 text-sm text-emerald-100">
           {t(`securityConfig.completed.${completed.kind}`, {
             version: completed.version,
           })}
         </output>
-      ) : null}
+      )}
     </form>
   );
 
@@ -447,7 +452,7 @@ export function AdminSecurityCenter() {
         ))}
       </nav>
 
-      {view === "configuration" ? (
+      {view === "configuration" && (
         <ConfigurationEditor
           catalog={config.data?.catalog ?? []}
           draft={effectiveDraft}
@@ -466,9 +471,9 @@ export function AdminSecurityCenter() {
           }}
           confirmation={confirmation}
         />
-      ) : null}
+      )}
 
-      {view === "history" ? (
+      {view === "history" && (
         <>
           <History
             revisions={config.data?.revisions ?? []}
@@ -480,9 +485,9 @@ export function AdminSecurityCenter() {
           />
           {confirmation}
         </>
-      ) : null}
+      )}
 
-      {view === "audit" ? <Audit events={events.data ?? []} /> : null}
+      {view === "audit" && <Audit events={events.data ?? []} />}
     </section>
   );
 }
