@@ -133,6 +133,49 @@ describe("security configuration administration", () => {
       error: { code: "security_configuration.version_conflict" },
     });
   });
+  it.each([
+    ["reauthentication_required", "authentication.unauthorized"],
+    ["last_administrator", "administrator.last_active_access"],
+    ["unauthorized", "administrator.unauthorized"],
+  ] as const)(
+    "preserves the publication refusal %s in the result and audit",
+    async (outcome, code) => {
+      const f = await fixture();
+      const record = vi.fn();
+      const publish = vi
+        .fn<ConfigurationStore["publish"]>()
+        .mockResolvedValue(outcome);
+      const result = await new PublishSecurityConfigurationUseCase(
+        f.authorization,
+        { ...f.store, publish },
+        { verify: async () => ({ success: true as const, value: 1 }) },
+        { record },
+      ).execute({
+        actorId: f.actorId,
+        values: DEFAULT_SECURITY_POLICY,
+        expectedVersion: 3,
+        justification: "Review policy",
+        confirmedCritical: false,
+      });
+      expect(publish).toHaveBeenCalledOnce();
+      expect(result).toEqual({ success: false, error: { code } });
+      expect(record).toHaveBeenCalledExactlyOnceWith(
+        "security.config.publication-attempt",
+        "denied",
+        {
+          actorType: "administrator",
+          actorId: f.actorId,
+          subjectId: f.actorId,
+        },
+        {
+          expectedVersion: 3,
+          origin: "administration",
+          justification: "Review policy",
+          result: code,
+        },
+      );
+    },
+  );
   it("does not relabel persistence failures as business refusals", async () => {
     const f = await fixture(),
       failure = new Error("database unavailable");

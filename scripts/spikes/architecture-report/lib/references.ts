@@ -76,11 +76,11 @@ export function references(
       node: compiler.Node,
       target: compiler.Node | undefined,
       form: ReferenceForm,
-      emission: SyntaxEmission = { erased: false },
+      emission?: SyntaxEmission,
     ) => {
       const line =
         ast.getLineAndCharacterOfPosition(node.getStart(ast)).line + 1;
-      const ref = { file, line, form, ...emission };
+      const ref = { file, line, form, erased: false, ...emission };
       if (target && ts.isStringLiteralLike(target)) {
         all.push({ ...ref, specifier: target.text });
       } else {
