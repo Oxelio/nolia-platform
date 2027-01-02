@@ -27,6 +27,10 @@ The B fixture creates two distinguishable additional commits, more than a page o
 
 The fixture captures the paired source state at rest before and after the withdrawal, and restores each into a separate uniquely labelled fixture. The source and restored stores use only synthetic data. Private dumps, Git archive and secrets are never placed in CI artifacts. The old pair must remain closed even though both stores agree. The current pair must preserve the identity, repository and both commits, and remain denied to the withdrawn member after the operator reopens.
 
+## Coverage evidence
+
+The API workspace V8 report includes the three executable qualification modules for the provider/IPC, Chromium, and paired restores. Their counters come from the mandatory integration run, not from renaming the modules as tests or inferring coverage from a passed job. Browser-side document and diagram tests separately exercise the viewer implementation; Node coverage of browser-driving code does not establish browser code coverage. The candidate-bound workspace reports are still assembled and read back by the existing CI lane. Verify the external Sonar quality gate on that same commit as well as both positive and negative restore results.
+
 ## Operator recovery sequence (target procedure, not authorization)
 
 1. Shut down all project admission, API project traffic and reconciliation before backup or restoration. Keep both Nolia and Forgejo stores, Git data, the pinned provider identity and protected configuration/key material together. Record an independent trusted witness of current desired membership, in particular any revocation newer than the backup. Do not store provider tokens or personal project content in a report.

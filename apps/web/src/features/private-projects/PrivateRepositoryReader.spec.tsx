@@ -114,3 +114,118 @@ it("reopens a copied folder as a tree and keeps a document after transient asset
     vi.unstubAllGlobals();
   }
 });
+
+it("pages immutable history, opens the selected revision, and rechecks access after restoring a cached page", async () => {
+  vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
+  await i18n.changeLanguage("en");
+  const host = document.createElement("div");
+  document.body.append(host);
+  const root = createRoot(host);
+  const old = "2".repeat(40);
+  let available = true;
+  const calls: ReadQuery[] = [];
+  vi.stubGlobal("fetch", async (_url: string, init: RequestInit) => {
+    const query = JSON.parse(String(init.body)) as ReadQuery;
+    calls.push(query);
+    if (!available) {
+      return new Response(null, { status: 403 });
+    }
+    const reply = (data: unknown) => Response.json({ data });
+    if (query.kind === "open") {
+      return reply({ kind: "open", reference: ref });
+    }
+    const reference = { ...ref, commit: query.commit, path: query.path };
+    if (query.kind === "history") {
+      const first = query.page === 1;
+      return reply({
+        kind: "history",
+        reference,
+        commits: [
+          {
+            commit: first ? ref.commit : old,
+            message: first ? "Current" : "Earlier",
+          },
+        ],
+        next: first ? 2 : null,
+      });
+    }
+    return reply({
+      kind: "tree",
+      reference,
+      entries: [
+        {
+          name: query.commit === old ? "archived.txt" : "present.txt",
+          kind: "file",
+        },
+      ],
+      next: null,
+    });
+  });
+  const click = async (label: string) => {
+    const button = Array.from(host.querySelectorAll("button")).find((item) =>
+      item.textContent?.includes(label),
+    );
+    expect(button).toBeDefined();
+    await act(async () => button?.click());
+  };
+  const rendered = async (label: string) =>
+    vi.waitFor(async () => {
+      await act(async () => undefined);
+      expect(host.textContent).toContain(label);
+    });
+  try {
+    await act(async () =>
+      root.render(
+        <PrivateRepositoryReader
+          project={ref.project}
+          sessionView="fixture-session"
+        />,
+      ),
+    );
+    await rendered("present.txt");
+    await click("History");
+    await rendered("Current");
+    await click("Next page");
+    await rendered("Earlier");
+    expect(calls.at(-1)).toMatchObject({
+      kind: "history",
+      page: 2,
+      commit: ref.commit,
+    });
+    await click("Previous page");
+    await rendered("Next page");
+    expect(calls.at(-1)).toMatchObject({
+      kind: "history",
+      page: 1,
+      commit: ref.commit,
+    });
+    await click("Next page");
+    await rendered("Earlier");
+    await click("Earlier");
+    await rendered("archived.txt");
+    expect(calls.at(-1)).toMatchObject({
+      kind: "tree",
+      commit: old,
+      path: "",
+      page: 1,
+    });
+    available = false;
+    await act(async () => {
+      window.dispatchEvent(
+        new PageTransitionEvent("pageshow", { persisted: true }),
+      );
+    });
+    await rendered("Access withdrawn or repository unavailable.");
+    expect(calls.at(-1)).toMatchObject({ kind: "open" });
+    expect(host.textContent).not.toContain("archived.txt");
+    expect(host.textContent).not.toContain(old);
+    available = true;
+    await click("Latest commit");
+    await rendered("present.txt");
+    expect(calls.at(-1)).toMatchObject({ kind: "tree", commit: ref.commit });
+  } finally {
+    await act(async () => root.unmount());
+    host.remove();
+    vi.unstubAllGlobals();
+  }
+});

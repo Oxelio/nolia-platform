@@ -56,6 +56,10 @@ export default defineConfig({
         "../../packages/adapters/agent-profiles/persistence-kysely/src/**/*.ts",
         "../../packages/contexts/agent-profiles/src/**/*.ts",
         "test/manual-oauth/**/*.ts",
+        // The real qualification imports these executable fixture modules in this workspace.
+        "test/private-projects-b.mjs",
+        "test/private-projects-browser-b.mjs",
+        "test/private-projects-restore-b.mjs",
         "../../packages/adapters/audit/persistence-kysely/src/**/*.ts",
         "../../packages/adapters/iam/persistence-kysely/src/**/*.ts",
         "../../packages/adapters/notifications/persistence-kysely/src/**/*.ts",

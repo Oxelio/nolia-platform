@@ -10,7 +10,7 @@ const sha = "1".repeat(40),
 const project = "a7d95cef-822b-4dbe-a4cb-123456789012",
   name = "np-" + project.replaceAll("-", ""),
   text = "Example Markdown";
-function provider() {
+function provider(bytes: Buffer = Buffer.from(text)) {
   const rootEntries = [
     { path: "docs", type: "tree", mode: "040000", sha: docs },
     { path: "shortcut", type: "blob", mode: "120000", sha: blob, size: 1 },
@@ -19,7 +19,7 @@ function provider() {
       type: "blob",
       mode: "100644",
       sha: blob,
-      size: text.length,
+      size: bytes.length,
     })),
   ];
   const docEntries = [
@@ -28,7 +28,7 @@ function provider() {
       type: "blob",
       mode: "100644",
       sha: blob,
-      size: text.length,
+      size: bytes.length,
     },
   ];
   const fetcher = vi.fn(
@@ -81,8 +81,8 @@ function provider() {
         ["/git/blobs/" + blob]: {
           sha: blob,
           encoding: "base64",
-          size: text.length,
-          content: Buffer.from(text).toString("base64"),
+          size: bytes.length,
+          content: bytes.toString("base64"),
         },
         "/commits": [{ sha, commit: { message: "commit" } }],
       };
@@ -240,4 +240,85 @@ it("does not fetch an arbitrary blob, follow a symlink, disclose an outside comm
         String(url).includes("/git/commits/" + outside),
     ),
   ).toBe(false);
+});
+
+it.each([
+  [
+    "image/png",
+    "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAIAAACQd1PeAAAADElEQVR4nGNQaPgPAAJjAaB56d6tAAAAAElFTkSuQmCC",
+  ],
+  ["image/gif", "R0lGODlhAQABAIAAAAAAAP///ywAAAAAAQABAAACAUwAOw=="],
+  [
+    "image/jpeg",
+    "/9j/4AAQSkZJRgABAQAAAQABAAD/2wBDAAgGBgcGBQgHBwcJCQgKDBQNDAsLDBkSEw8UHRofHh0aHBwgJC4nICIsIxwcKDcpLDAxNDQ0Hyc5PTgyPC4zNDL/2wBDAQkJCQwLDBgNDRgyIRwhMjIyMjIyMjIyMjIyMjIyMjIyMjIyMjIyMjIyMjIyMjIyMjIyMjIyMjIyMjIyMjIyMjL/wAARCAABAAEDASIAAhEBAxEB/8QAFQABAQAAAAAAAAAAAAAAAAAAAAf/xAAUEAEAAAAAAAAAAAAAAAAAAAAA/8QAFAEBAAAAAAAAAAAAAAAAAAAAAP/EABQRAQAAAAAAAAAAAAAAAAAAAAD/2gAMAwEAAhEDEQA/AL+AD//Z",
+  ],
+])(
+  "previews actual %s bytes at the selected immutable reference, independent of the file extension",
+  async (mime, base64) => {
+    const { reader } = provider(Buffer.from(base64, "base64"));
+    const path = "docs/README.md";
+    expect(
+      await reader().execute({
+        kind: "file",
+        repository: "12",
+        commit: sha,
+        path,
+      }),
+    ).toEqual({
+      kind: "image",
+      reference: { project, repository: "12", commit: sha, path },
+      mime,
+      base64,
+    });
+  },
+);
+it.each<[string, Buffer, string]>([
+  ["non-text binary", Buffer.from([255, 254, 1, 0]), "unsupported"],
+  ["non-displayable text", Buffer.from("data\u0000set"), "unsupported"],
+  [
+    "large valid UTF-8 beyond the text preview budget",
+    Buffer.from("a".repeat(262145)),
+    "oversized",
+  ],
+])(
+  "returns a bounded status instead of private content for %s",
+  async (_label, data, kind) => {
+    const { reader } = provider(data);
+    const path = "docs/README.md";
+    expect(
+      await reader().execute({
+        kind: "file",
+        repository: "12",
+        commit: sha,
+        path,
+      }),
+    ).toEqual({
+      kind,
+      reference: { project, repository: "12", commit: sha, path },
+    });
+  },
+);
+it("refuses incomplete provider pagination instead of publishing a partial or wrong directory page", async () => {
+  const { reader, fetcher } = provider();
+  const actual = fetcher.getMockImplementation();
+  if (!actual) {
+    throw new Error("Missing synthetic provider");
+  }
+  fetcher.mockImplementation(async (input, init) => {
+    const response = await actual(input, init);
+    if (!String(input).includes("/git/trees/")) {
+      return response;
+    }
+    const body = (await response.json()) as { tree: unknown[] };
+    return Response.json({ ...body, tree: body.tree.slice(1) });
+  });
+  await expect(
+    reader().execute({
+      kind: "tree",
+      repository: "12",
+      commit: head,
+      path: "",
+      page: 1,
+    }),
+  ).rejects.toThrow("Private project provider state could not be verified");
 });
