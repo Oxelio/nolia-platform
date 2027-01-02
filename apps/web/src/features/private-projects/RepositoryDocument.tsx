@@ -4,8 +4,10 @@ import {
   relativeProjectPath,
   type RepositoryRead,
 } from "@nolia/project-workspaces";
-import { type ReactNode, useEffect, useRef, useState } from "react";
+import { type ReactNode, useEffect, useMemo, useRef, useState } from "react";
 import Markdown from "react-markdown";
+
+import { DocumentAssetQueue } from "./asset-queue";
 
 export type Read = (
   query: ReadQuery,
@@ -135,6 +137,7 @@ export default function RepositoryDocument({
   open: (path: string) => void;
 }) {
   const [raw, setRaw] = useState(false);
+  const assetQueue = useMemo(() => new DocumentAssetQueue(read), [read]);
   // Keep the text accessible if a document exceeds the independent rendering budget.
   const sourceOnly =
     raw ||
@@ -177,7 +180,7 @@ export default function RepositoryDocument({
                   reference={reference}
                   path={target}
                   alt={alt ?? ""}
-                  read={read}
+                  read={assetQueue.read}
                 />
               ) : (
                 <span>{alt}</span>

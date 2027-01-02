@@ -37,6 +37,8 @@ export async function witnessBrowserB({
   second,
   title,
   heartbeat,
+  withdraw,
+  restoreGrant,
 }) {
   assert.equal(process.platform, "linux");
   const dir = requireFixtureDirectory(fixture),
@@ -177,6 +179,40 @@ export async function witnessBrowserB({
     }
     await heartbeat();
     const reader = await context(B);
+    const imageRequests = new Map(),
+      activeAssets = new Set();
+    let maxAssets = 0,
+      transient = 0;
+    function asset(request) {
+      if (!request.url().endsWith("/read") || request.method() !== "POST") {
+        return null;
+      }
+      const query = request.postDataJSON();
+      return query.kind === "file" && query.path.endsWith(".png")
+        ? query.path
+        : null;
+    }
+    reader.ctx.on("request", (request) => {
+      const path = asset(request);
+      if (!path) return;
+      activeAssets.add(request);
+      imageRequests.set(path, (imageRequests.get(path) ?? 0) + 1);
+      maxAssets = Math.max(maxAssets, activeAssets.size);
+    });
+    for (const event of ["requestfinished", "requestfailed"]) {
+      reader.ctx.on(event, (request) => activeAssets.delete(request));
+    }
+    await reader.ctx.route("**/v1/me/projects/*/read", (route) => {
+      if (asset(route.request()) === "docs/transient.png") {
+        transient++;
+        return route.fulfill({
+          status: 503,
+          contentType: "application/json",
+          body: JSON.stringify({ error: { code: "project.unavailable" } }),
+        });
+      }
+      return route.fallback();
+    });
     await reader.page
       .getByRole("button", { name: P.name, exact: true })
       .click();
@@ -187,6 +223,19 @@ export async function witnessBrowserB({
     await reader.page
       .getByRole("button", { name: "nested/", exact: true })
       .click();
+    await reader.page.getByText("Stable reference", { exact: true }).click();
+    const directoryReference = await reader.page
+      .getByLabel("Current reference")
+      .inputValue();
+    await reader.page.getByLabel("Open reference").fill(directoryReference);
+    await reader.page
+      .getByRole("button", { name: "Open", exact: true })
+      .click();
+    const transientWitness = reader.page.waitForResponse(
+      (response) =>
+        asset(response.request()) === "docs/transient.png" &&
+        response.status() === 503,
+    );
     await reader.page
       .getByRole("button", { name: "guide.md", exact: true })
       .click();
@@ -200,6 +249,36 @@ export async function witnessBrowserB({
           img.alt === "Local pixel" && img.complete && img.naturalWidth === 1,
       ),
     );
+    for (let i = 0; i < 6; i++)
+      await reader.page
+        .getByRole("img", { name: "Pixel " + i, exact: true })
+        .waitFor();
+    await reader.page.getByRole("img", { name: "Repeated pixel" }).waitFor();
+    await reader.page.waitForFunction(() =>
+      Array.from(globalThis.document.images)
+        .filter(
+          (img) =>
+            img.alt === "Local pixel" ||
+            img.alt.startsWith("Pixel ") ||
+            img.alt === "Repeated pixel",
+        )
+        .every((img) => img.complete && img.naturalWidth === 1),
+    );
+    await reader.page.getByText("Temporary image", { exact: true }).waitFor();
+    assert.equal(
+      await reader.page.getByRole("img", { name: "Temporary image" }).count(),
+      0,
+    );
+    await transientWitness;
+    assert.equal(transient, 1);
+    assert.equal(imageRequests.get("docs/pixel-0.png"), 1);
+    assert.ok(
+      maxAssets <= 4 && imageRequests.size >= 8,
+      "Document must use bounded deduplicated asset requests",
+    );
+    console.log(
+      "PASS B browser: seven distinct ordinary local images, in-flight duplicate deduplicated, transient synthetic 503 affects only its own image",
+    );
     await reader.page.getByRole("img", { name: "Mermaid diagram" }).waitFor();
     await reader.page.getByText("click A callback", { exact: false }).waitFor();
     assert.equal(
@@ -207,13 +286,35 @@ export async function witnessBrowserB({
       false,
     );
     assert.ok((await reader.page.locator("body").innerText()).includes(second));
+    await heartbeat();
+    const fileReference = await reader.page
+      .getByLabel("Current reference")
+      .inputValue();
+    await reader.page
+      .getByRole("button", { name: "Parent folder", exact: true })
+      .click();
+    await reader.page
+      .getByRole("button", { name: "guide.md", exact: true })
+      .waitFor();
+    await reader.page.getByLabel("Open reference").fill(fileReference);
+    await reader.page
+      .getByRole("button", { name: "Open", exact: true })
+      .click();
+    await reader.page
+      .getByRole("heading", { name: "Nested guide revision 2" })
+      .waitFor();
+    console.log(
+      "PASS B browser: copied nested directory and file references reopen at exact selected revision",
+    );
     await reader.page
       .getByRole("button", { name: "Next chapter", exact: true })
       .click();
     await reader.page.getByRole("heading", { name: "Next chapter" }).waitFor();
+    await heartbeat();
     await reader.page
       .getByRole("button", { name: "History", exact: true })
       .click();
+    await heartbeat();
     await reader.page
       .getByRole("button", { name: new RegExp(first.slice(0, 12)) })
       .click();
@@ -228,6 +329,26 @@ export async function witnessBrowserB({
       .getByRole("button", { name: "guide.md", exact: true })
       .click();
     await reader.page.getByRole("heading", { name: title }).waitFor();
+    try {
+      await withdraw();
+      await reader.page
+        .getByRole("button", { name: "Repository tree", exact: true })
+        .click();
+      await reader.page
+        .getByText("Access withdrawn or repository unavailable.", {
+          exact: true,
+        })
+        .waitFor();
+      assert.equal(
+        await reader.page.getByRole("heading", { name: title }).count(),
+        0,
+      );
+      console.log(
+        "PASS B browser: actual membership withdrawal retires protected document",
+      );
+    } finally {
+      await restoreGrant();
+    }
     assert.deepEqual(reader.attempts, []);
     await heartbeat();
     const nonmember = await context(admin);

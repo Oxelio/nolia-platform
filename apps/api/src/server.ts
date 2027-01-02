@@ -22,7 +22,10 @@ import { buildConnectedApplicationsRoutes } from "./features/iam/routes/connecte
 import { buildIamRoutes } from "./features/iam/routes/index.js";
 import { buildSecurityRoutes } from "./features/iam/security/security.routes.js";
 import { managedRoutes } from "./features/managed-analysis/routes.js";
-import { privateProjectRoutes } from "./features/project-workspaces/routes.js";
+import {
+  privateProjectRoutes,
+  projectReadSessionStillLive,
+} from "./features/project-workspaces/routes.js";
 import {
   httpLoggingOptions,
   registerHttpRequestLogging,
@@ -166,22 +169,10 @@ export async function buildServer(
           container.projects,
           container.webOrigin,
           container.projectReader,
-          async (req) => {
-            const cookie = req.cookies[SESSION_COOKIE_NAME],
-              actor = req.auth;
-            if (!cookie || !actor) {
-              return false;
-            }
-            const current =
-              await container.iam.authentication.resolveSession.execute({
-                sessionId: cookie,
-              });
-            return (
-              current.success &&
-              current.value.userId === actor.userId &&
-              current.value.sessionId === actor.sessionId
-            );
-          },
+          projectReadSessionStillLive(
+            container.iam.authentication.resolveSession,
+            SESSION_COOKIE_NAME,
+          ),
         ),
         { prefix: "/v1/me/projects" },
       );

@@ -11,8 +11,18 @@ import RepositoryDocument, { Raster, type Read } from "./RepositoryDocument";
 
 interface View {
   reference: ContextReference;
-  kind: "tree" | "file" | "history";
+  kind: "tree" | "file" | "history" | "resolve";
   page: number;
+}
+class ProjectReadFailure extends Error {
+  readonly status: number;
+  constructor(status: number) {
+    super("project.read");
+    this.status = status;
+  }
+  get authorityLost() {
+    return [401, 403, 404, 412].includes(this.status);
+  }
 }
 export default function PrivateRepositoryReader({
   project,
@@ -45,7 +55,7 @@ export default function PrivateRepositoryReader({
         body: JSON.stringify(query),
       });
       if (!response.ok) {
-        throw Error("project.read");
+        throw new ProjectReadFailure(response.status);
       }
       return ((await response.json()) as { data: RepositoryRead }).data;
     },
@@ -54,7 +64,11 @@ export default function PrivateRepositoryReader({
   const assetRead = useCallback<Read>(
     (query, signal) =>
       read(query, signal).catch((error) => {
-        if (!signal.aborted) {
+        if (
+          !signal.aborted &&
+          error instanceof ProjectReadFailure &&
+          error.authorityLost
+        ) {
           setResult(null);
           setFailure(true);
         }
@@ -95,8 +109,8 @@ export default function PrivateRepositoryReader({
     const abort = new AbortController();
     const { repository, commit, path } = view.reference;
     const query: ReadQuery =
-      view.kind === "file"
-        ? { kind: "file", repository, commit, path }
+      view.kind === "file" || view.kind === "resolve"
+        ? { kind: view.kind, repository, commit, path }
         : { kind: view.kind, repository, commit, path, page: view.page };
     void read(query, abort.signal).then(
       (r) => {
@@ -128,7 +142,7 @@ export default function PrivateRepositoryReader({
     return () => window.removeEventListener("pageshow", invalidate);
   }, []);
   const ref = view?.reference;
-  const open = (path: string, kind: View["kind"] = "file") => {
+  const open = (path: string, kind: View["kind"] = "resolve") => {
     if (ref) {
       navigate({ ...ref, path }, kind);
     }
@@ -232,7 +246,7 @@ export default function PrivateRepositoryReader({
                   ) {
                     throw Error();
                   }
-                  navigate(value, value.path ? "file" : "tree");
+                  navigate(value, "resolve");
                 } catch {
                   setFailure(true);
                   setResult(null);
@@ -275,7 +289,7 @@ export default function PrivateRepositoryReader({
               {view.page > 1 && (
                 <button
                   type="button"
-                  onClick={() => navigate(ref, view.kind, view.page - 1)}
+                  onClick={() => navigate(ref, result.kind, view.page - 1)}
                 >
                   {word("Page précédente", "Previous page")}
                 </button>
@@ -283,7 +297,7 @@ export default function PrivateRepositoryReader({
               {result.next !== null && (
                 <button
                   type="button"
-                  onClick={() => navigate(ref, view.kind, result.next ?? 1)}
+                  onClick={() => navigate(ref, result.kind, result.next ?? 1)}
                 >
                   {word("Page suivante", "Next page")}
                 </button>

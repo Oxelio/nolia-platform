@@ -52,17 +52,31 @@ interface Item extends TreeItem {
   sha: string;
   size: number;
 }
-function items(data: unknown): { entries: Item[]; more: boolean } {
-  const x = obj(data);
+function items(
+  data: unknown,
+  id: string,
+  page: number,
+): { entries: Item[]; more: boolean } {
+  const x = obj(data),
+    total = num(x.total_count);
+  const offset = (page - 1) * readerLimits.page;
+  const expected = Math.min(readerLimits.page, Math.max(0, total - offset));
+  // Forgejo 15.0.15 sets truncated on ALL nonempty pages when total > per_page,
+  // and returns a null tree for a page beyond the total. Count and page are authoritative.
   if (
-    !Array.isArray(x.tree) ||
-    x.tree.length > readerLimits.page ||
-    typeof x.truncated !== "boolean"
+    x.sha !== id ||
+    x.page !== page ||
+    typeof x.truncated !== "boolean" ||
+    (x.tree !== null && !Array.isArray(x.tree))
   ) {
     throw new ProviderUncertain();
   }
+  const entries = x.tree ?? [];
+  if (entries.length !== expected) {
+    throw new ProviderUncertain();
+  }
   return {
-    entries: x.tree.map((raw) => {
+    entries: entries.map((raw: unknown) => {
       const e = obj(raw),
         name = repositoryPath(e.path);
       if (!name || name.includes("/")) {
@@ -76,7 +90,7 @@ function items(data: unknown): { entries: Item[]; more: boolean } {
         size: kind === "file" ? num(e.size ?? 0) : 0,
       };
     }),
-    more: x.truncated || x.tree.length === readerLimits.page,
+    more: offset + expected < total,
   };
 }
 function dimensions(bytes: Buffer): {
@@ -228,7 +242,7 @@ export class RepositoryObjects {
     if (result === null) {
       throw new ProviderUncertain();
     }
-    return items(result);
+    return items(result, id, page);
   }
   private async find(id: string, name: string) {
     for (let page = 1; page <= readerLimits.pages; page++) {
@@ -265,8 +279,20 @@ export class RepositoryObjects {
   }
   async execute(query: ReadQuery): Promise<RepositoryRead> {
     await this.verifyBinding();
-    const result = await this.observe(query);
+    const head = await this.managedHead();
+    if (query.kind !== "open") {
+      if (query.repository !== this.repo) {
+        throw new ProjectError("not_found");
+      }
+      await this.assertReachable(query.commit, head);
+    }
+    const result = await this.observe(query, head);
     await this.verifyBinding();
+    const latest = await this.managedHead();
+    if (latest !== head) {
+      // A force-replaced line must not make an in-flight response eligible.
+      await this.assertReachable(result.reference.commit, latest);
+    }
     return result;
   }
   private async verifyBinding() {
@@ -278,25 +304,47 @@ export class RepositoryObjects {
       this.orgId,
     );
   }
-  private async observe(query: ReadQuery): Promise<RepositoryRead> {
-    if (query.kind === "open") {
-      const branch = obj(await this.read("branches/main"));
-      return {
-        kind: "open",
-        reference: this.reference(sha(obj(branch.commit).id)),
-      };
+  private async managedHead() {
+    const branch = obj(await this.read("branches/main"));
+    return sha(obj(branch.commit).id);
+  }
+  private async assertReachable(selected: string, head: string) {
+    if (selected === head) {
+      return;
     }
-    if (query.repository !== this.repo) {
+    // Forgejo 15.0.15 commits?sha=A&not=B lists commits reachable from A but not B.
+    // The difference is empty precisely when A is an ancestor of B. The returned
+    // commit data is never exposed; an absent or outside commit yields one refusal.
+    const difference = await this.read(
+      "commits?sha=" +
+        selected +
+        "&not=" +
+        head +
+        "&page=1&limit=1&stat=false&verification=false&files=false",
+    );
+    if (!Array.isArray(difference) || difference.length !== 0) {
       throw new ProjectError("not_found");
     }
+  }
+  private async observe(
+    query: ReadQuery,
+    head: string,
+  ): Promise<RepositoryRead> {
+    if (query.kind === "open") {
+      return { kind: "open", reference: this.reference(head) };
+    }
     const reference = this.reference(query.commit, query.path);
-    const selected = await this.read("git/commits/" + query.commit);
+    const selected = await this.read(
+      "git/commits/" +
+        query.commit +
+        "?stat=false&verification=false&files=false",
+    );
     if (selected === null) {
-      return { kind: "missing", reference };
+      throw new ProjectError("not_found");
     }
     const commit = obj(selected);
     if (commit.sha !== query.commit) {
-      throw new ProviderUncertain();
+      throw new ProjectError("not_found");
     }
     if (query.kind === "history") {
       return this.history(query, reference);
@@ -306,19 +354,23 @@ export class RepositoryObjects {
     if (typeof selectedPath === "string") {
       return { kind: selectedPath, reference };
     }
-    if (query.kind === "tree") {
+    if (
+      query.kind === "tree" ||
+      (query.kind === "resolve" && selectedPath.kind === "directory")
+    ) {
       if (selectedPath.kind !== "directory") {
         return { kind: "unsupported", reference };
       }
-      const { entries, more } = await this.tree(selectedPath.sha, query.page);
-      if (more && query.page === readerLimits.pages) {
+      const page = query.kind === "tree" ? query.page : 1;
+      const { entries, more } = await this.tree(selectedPath.sha, page);
+      if (more && page === readerLimits.pages) {
         return { kind: "incomplete", reference };
       }
       return {
         kind: "tree",
         reference,
         entries: entries.map(({ name, kind }) => ({ name, kind })),
-        next: more ? query.page + 1 : null,
+        next: more ? page + 1 : null,
       };
     }
     if (selectedPath.kind !== "file") {
@@ -344,7 +396,8 @@ export class RepositoryObjects {
         "&limit=" +
         readerLimits.page +
         "&page=" +
-        query.page,
+        query.page +
+        "&stat=false&verification=false&files=false",
     );
     if (data === null) {
       return { kind: "missing", reference };
@@ -433,6 +486,8 @@ export class PrivateRepositoryReader {
         this.fetcher,
       ).execute(query);
     } catch (error) {
+      // A revoked ordinary token may first manifest as a provider error.
+      await assertReadStamp(this.db, subject, project, stamp);
       if (error instanceof ProjectError) {
         throw error;
       }

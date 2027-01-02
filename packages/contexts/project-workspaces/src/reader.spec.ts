@@ -13,6 +13,9 @@ it("accepts only canonical immutable repository selections", () => {
       page: 2,
     }),
   ).toMatchObject({ page: 2 });
+  expect(
+    parseRead({ kind: "resolve", repository: "12", commit, path: "docs" }),
+  ).toMatchObject({ kind: "resolve" });
   for (const input of [
     { kind: "open", url: "https://outside.invalid" },
     { kind: "file", repository: "12", commit: "main", path: "docs/README.md" },

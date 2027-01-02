@@ -197,6 +197,12 @@ export class RepositoryReaderClient {
     if (query.kind !== "open" && query.repository !== admitted.repo) {
       throw new ProjectError("not_found");
     }
+    const recheck = async () => {
+      if (!(await sessionStillLive())) {
+        throw new ProjectError("not_found");
+      }
+      await assertReadStamp(this.db, subject, project, stamp);
+    };
     let result: RepositoryRead;
     try {
       result = await sendReader(
@@ -204,15 +210,15 @@ export class RepositoryReaderClient {
         JSON.stringify({ subject, project, stamp, query }),
       );
     } catch (error) {
+      // An error at the provider/IPC boundary is not a reason to keep stale
+      // authority. Classify real session/member loss before transient failure.
+      await recheck();
       if (error instanceof ProjectError) {
         throw error;
       }
       throw new ProjectError("unavailable");
     }
-    if (!(await sessionStillLive())) {
-      throw new ProjectError("not_found");
-    }
-    await assertReadStamp(this.db, subject, project, stamp);
+    await recheck();
     if (
       result.reference.project !== project ||
       result.reference.repository !== admitted.repo ||

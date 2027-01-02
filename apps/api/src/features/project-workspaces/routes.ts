@@ -1,3 +1,4 @@
+import type { ResolveSession } from "@architecture/iam/application";
 import {
   type PrivateProjects,
   ProjectError,
@@ -90,6 +91,26 @@ async function respond(
       )
       .send({ error: { code: "project." + err.code } });
   }
+}
+/** The originating authenticated session, not the subject identifier, must
+ * still be the same eligible session after the protected bytes are read. */
+export function projectReadSessionStillLive(
+  resolveSession: ResolveSession,
+  cookieName: string,
+) {
+  return async (req: FastifyRequest): Promise<boolean> => {
+    const cookie = req.cookies[cookieName],
+      actor = req.auth;
+    if (!cookie || !actor) {
+      return false;
+    }
+    const current = await resolveSession.execute({ sessionId: cookie });
+    return (
+      current.success &&
+      current.value.userId === actor.userId &&
+      current.value.sessionId === actor.sessionId
+    );
+  };
 }
 export function privateProjectRoutes(
   projects: PrivateProjects,

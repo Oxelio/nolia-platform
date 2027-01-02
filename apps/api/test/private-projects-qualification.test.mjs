@@ -9,7 +9,10 @@ import { randomUUID, createHash } from "node:crypto";
 import Fastify from "fastify";
 import { authPlugin } from "#app/auth";
 import { sessionView } from "#helpers/session-view";
-import { privateProjectRoutes } from "../src/features/project-workspaces/routes.ts";
+import {
+  privateProjectRoutes,
+  projectReadSessionStillLive,
+} from "../src/features/project-workspaces/routes.ts";
 import { sql } from "kysely";
 import { UserIdentifierValueObject } from "@architecture/iam/domain";
 import { RequestAccountDeletionUseCase } from "@architecture/iam/application";
@@ -739,30 +742,34 @@ export async function runQualification(raw, adapter = installedAdapter) {
       secret,
       sessionView,
       hold,
-      webFactory: async (app, origin, client) => {
+      webFactory: async (app, origin, client, sessionBindings) => {
+        const resolver = {
+          async execute({ sessionId }) {
+            const userId =
+              sessionBindings?.get(sessionId) ??
+              (sessions.has(sessionId) ? sessionId : null);
+            return userId
+              ? {
+                  success: true,
+                  value: {
+                    userId,
+                    sessionId,
+                    role: userId === admin ? "admin" : "user",
+                  },
+                }
+              : { success: false, error: { code: "session.unauthorized" } };
+          },
+        };
         await app.register(authPlugin, {
           sessionCookieName: "sid",
-          resolveSession: {
-            async execute({ sessionId }) {
-              return sessions.has(sessionId)
-                ? {
-                    success: true,
-                    value: {
-                      userId: sessionId,
-                      sessionId,
-                      role: sessionId === admin ? "admin" : "user",
-                    },
-                  }
-                : { success: false, error: { code: "session.unauthorized" } };
-            },
-          },
+          resolveSession: resolver,
         });
         await app.register(
           privateProjectRoutes(
             service,
             origin,
             client,
-            async (req) => !!req.auth && sessions.has(req.auth.sessionId),
+            projectReadSessionStillLive(resolver, "sid"),
           ),
           { prefix: "/v1/me/projects" },
         );

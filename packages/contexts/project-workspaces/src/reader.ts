@@ -21,7 +21,12 @@ export type ReadQuery =
       path: string;
       page: number;
     }
-  | { kind: "file"; repository: string; commit: string; path: string };
+  | {
+      kind: "file" | "resolve";
+      repository: string;
+      commit: string;
+      path: string;
+    };
 export interface ContextReference {
   project: string;
   repository: string;
@@ -95,11 +100,16 @@ export function parseRead(value: unknown): ReadQuery {
   if (kind === "open" && Object.keys(x).length === 1) {
     return { kind };
   }
-  if (kind !== "tree" && kind !== "history" && kind !== "file") {
+  if (
+    kind !== "tree" &&
+    kind !== "history" &&
+    kind !== "file" &&
+    kind !== "resolve"
+  ) {
     throw new ProjectError("invalid");
   }
   if (
-    Object.keys(x).length !== (kind === "file" ? 4 : 5) ||
+    Object.keys(x).length !== (kind === "file" || kind === "resolve" ? 4 : 5) ||
     typeof x.repository !== "string" ||
     !/^[1-9]\d{0,18}$/u.test(x.repository)
   ) {
@@ -108,8 +118,8 @@ export function parseRead(value: unknown): ReadQuery {
   const commit = gitSha(x.commit),
     path = repositoryPath(x.path),
     repository = x.repository;
-  if (kind === "file") {
-    if (!path) {
+  if (kind === "file" || kind === "resolve") {
+    if (kind === "file" && !path) {
       throw new ProjectError("invalid");
     }
     return { kind, commit, path, repository };
